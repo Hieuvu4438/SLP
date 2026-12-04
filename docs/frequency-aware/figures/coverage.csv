@@ -1,0 +1,7 @@
+dataset,split,sampled,usable,strict,fps_min,fps_max,median_duration_ratio
+csl,train,1000,898,898,30.0,30.0,
+csl,val,1000,937,937,30.0,30.0,
+how2sign,train,1000,842,319,23.0,60.0,0.9832981956042909
+how2sign,val,1000,824,250,24.0,60.0,0.8994053375702316
+phoenix,train,1000,922,922,25.0,25.0,
+phoenix,val,519,457,457,25.0,25.0,
