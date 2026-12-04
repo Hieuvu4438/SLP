@@ -1,0 +1,192 @@
+{
+  "phoenix": {
+    "fit_aligned": {
+      "clips": 1931,
+      "signers": 9,
+      "distinct_substitutions": 35,
+      "instances": 37,
+      "matched": {
+        "every_sentence_pair": {
+          "by_context": 37,
+          "caption_pairs": 37,
+          "contexts": 33
+        },
+        "shared_signer": {
+          "by_context": 17,
+          "caption_pairs": 17,
+          "contexts": 17
+        },
+        "two_shared_signers": {
+          "by_context": 0,
+          "caption_pairs": 0,
+          "contexts": 0
+        }
+      }
+    },
+    "dev_aligned": {
+      "clips": 185,
+      "signers": 9,
+      "distinct_substitutions": 1,
+      "instances": 1,
+      "matched": {
+        "every_sentence_pair": {
+          "by_context": 1,
+          "caption_pairs": 1,
+          "contexts": 1
+        },
+        "shared_signer": {
+          "by_context": 0,
+          "caption_pairs": 0,
+          "contexts": 0
+        },
+        "two_shared_signers": {
+          "by_context": 0,
+          "caption_pairs": 0,
+          "contexts": 0
+        }
+      }
+    },
+    "train_full": {
+      "clips": 7092,
+      "signers": 9,
+      "distinct_substitutions": 133,
+      "instances": 165,
+      "matched": {
+        "every_sentence_pair": {
+          "by_context": 165,
+          "caption_pairs": 163,
+          "contexts": 107
+        },
+        "shared_signer": {
+          "by_context": 61,
+          "caption_pairs": 61,
+          "contexts": 54
+        },
+        "two_shared_signers": {
+          "by_context": 0,
+          "caption_pairs": 0,
+          "contexts": 0
+        }
+      }
+    },
+    "dev_full": {
+      "clips": 519,
+      "signers": 9,
+      "distinct_substitutions": 3,
+      "instances": 4,
+      "matched": {
+        "every_sentence_pair": {
+          "by_context": 4,
+          "caption_pairs": 4,
+          "contexts": 3
+        },
+        "shared_signer": {
+          "by_context": 0,
+          "caption_pairs": 0,
+          "contexts": 0
+        },
+        "two_shared_signers": {
+          "by_context": 0,
+          "caption_pairs": 0,
+          "contexts": 0
+        }
+      }
+    },
+    "dev_aligned_substitutions_unseen_in_fit": 1
+  },
+  "csl": {
+    "fit_aligned": {
+      "clips": 12930,
+      "signers": 10,
+      "distinct_substitutions": 21,
+      "instances": 22,
+      "matched": {
+        "every_sentence_pair": {
+          "by_context": 22,
+          "caption_pairs": 22,
+          "contexts": 10
+        },
+        "shared_signer": {
+          "by_context": 18,
+          "caption_pairs": 18,
+          "contexts": 10
+        },
+        "two_shared_signers": {
+          "by_context": 17,
+          "caption_pairs": 17,
+          "contexts": 9
+        }
+      }
+    },
+    "dev_aligned": {
+      "clips": 823,
+      "signers": 10,
+      "distinct_substitutions": 0,
+      "instances": 0,
+      "matched": {
+        "every_sentence_pair": {
+          "by_context": 0,
+          "caption_pairs": 0,
+          "contexts": 0
+        },
+        "shared_signer": {
+          "by_context": 0,
+          "caption_pairs": 0,
+          "contexts": 0
+        },
+        "two_shared_signers": {
+          "by_context": 0,
+          "caption_pairs": 0,
+          "contexts": 0
+        }
+      }
+    },
+    "train_full": {
+      "clips": 18399,
+      "signers": 10,
+      "distinct_substitutions": 32,
+      "instances": 34,
+      "matched": {
+        "every_sentence_pair": {
+          "by_context": 34,
+          "caption_pairs": 34,
+          "contexts": 14
+        },
+        "shared_signer": {
+          "by_context": 34,
+          "caption_pairs": 34,
+          "contexts": 14
+        },
+        "two_shared_signers": {
+          "by_context": 27,
+          "caption_pairs": 27,
+          "contexts": 12
+        }
+      }
+    },
+    "dev_full": {
+      "clips": 1077,
+      "signers": 10,
+      "distinct_substitutions": 0,
+      "instances": 0,
+      "matched": {
+        "every_sentence_pair": {
+          "by_context": 0,
+          "caption_pairs": 0,
+          "contexts": 0
+        },
+        "shared_signer": {
+          "by_context": 0,
+          "caption_pairs": 0,
+          "contexts": 0
+        },
+        "two_shared_signers": {
+          "by_context": 0,
+          "caption_pairs": 0,
+          "contexts": 0
+        }
+      }
+    },
+    "dev_aligned_substitutions_unseen_in_fit": 0
+  }
+}

@@ -23,7 +23,7 @@ method:
   export_predictions: true
 
   latent:
-    kind: jepa                 # jepa | ae | vae | raw (controls of paper Table 3 / Tab. S1)
+    kind: jepa                 # jepa | ae | vae | random (frozen random encoder) | raw
     dim: 64                    # [ours] 133 true DoF; paper 32 (64 equivalent on HumanML3D)
     min_std: 0.01              # floor of the per-channel flow standardisation
     recalibrate: true          # with init_ae: recompute flow statistics on this train split
@@ -58,7 +58,7 @@ method:
   ae:                          # compact latent, paper Sec. 3.2
     compressor: {attn_width: 3072, heads: 24, rope: true}
     decoder: {width: 512, depth: 4, heads: 8}
-    kl_weight: 1.0e-4          # used by kind jepa / vae
+    kl_weight: 1.0e-4          # used by kind jepa / vae / random
     part_weights: [1, 1, 1, 1] # body / lhand / rhand / face
     velocity_weight: 0.0
     fk_weight: 0.0             # [ours] ablation A2: SOKE joint positions (cm) via exact SMPL-X FK

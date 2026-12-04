@@ -1,0 +1,527 @@
+{
+  "state": "complete",
+  "created_at": "2026-11-29T21:41:38.336038+07:00",
+  "v3_519clip_phoenix_dev": {
+    "soke_dtw_jpe_body": 5.177,
+    "soke_dtw_jpe_hand": 6.902,
+    "soke_dtw_pa_jpe_hand": 1.345
+  },
+  "v3_source": "outputs/morae_slp/job_v3/phoenix_euler_dev.log",
+  "runs": [
+    {
+      "group": "phoenix_seed0_5k",
+      "arm": "iid",
+      "run": "outputs/runs/phoenix_seed0_5k_iid/morae_slp/seed0_20261128-220137-307781",
+      "selection_reason": "worse than V3 on all three recorded geometry indicators, 519-clip dev",
+      "metrics": {
+        "soke_dtw_jpe_body": 5.2496401460371285,
+        "soke_dtw_jpe_hand": 6.939796393154314,
+        "soke_dtw_pa_jpe_body": 5.918313099869569,
+        "soke_dtw_pa_jpe_body_ua": 4.626338446983605,
+        "soke_dtw_pa_jpe_hand": 1.3665828015460575,
+        "soke_speed_ratio_body": 0.7793138163366841,
+        "soke_speed_ratio_hand": 0.8350070408633569,
+        "soke_accel_ratio_body": 0.6897282051632414,
+        "soke_accel_ratio_hand": 0.7594687854247213
+      },
+      "retained": {
+        "metrics.json": "9a3a0ce14f0527edc311e0e12c228ef95d75a9ce06593e5a57435ce6e9011852",
+        "meta.json": "f3b33061e0436659ec5e06b6e0a4eee5ac869eb842ae644e8f19eae2cbfce125",
+        "config.yaml": "6da58c42e8c5e86cf14d5c74456b725acb0f489cd0eb1bc58b9e861562ab8bd0"
+      },
+      "removed": [
+        {
+          "path": "outputs/runs/phoenix_seed0_5k_iid/morae_slp/seed0_20261128-220137-307781/checkpoints/model.pt",
+          "bytes": 1025343051,
+          "allocated_bytes": 1025351680
+        },
+        {
+          "path": "outputs/runs/phoenix_seed0_5k_iid/morae_slp/seed0_20261128-220137-307781/checkpoints/ae.pt",
+          "bytes": 316739399,
+          "allocated_bytes": 316743680
+        }
+      ]
+    },
+    {
+      "group": "phoenix_seed0_5k",
+      "arm": "colored",
+      "run": "outputs/runs/phoenix_seed0_5k_colored/morae_slp/seed0_20261128-223544-908778",
+      "selection_reason": "worse than V3 on all three recorded geometry indicators, 519-clip dev",
+      "metrics": {
+        "soke_dtw_jpe_body": 5.252823366060766,
+        "soke_dtw_jpe_hand": 6.962594145575804,
+        "soke_dtw_pa_jpe_body": 5.924043677233708,
+        "soke_dtw_pa_jpe_body_ua": 4.630935341072665,
+        "soke_dtw_pa_jpe_hand": 1.3720201697383116,
+        "soke_speed_ratio_body": 0.761778953717997,
+        "soke_speed_ratio_hand": 0.8204379435330947,
+        "soke_accel_ratio_body": 0.673330224627794,
+        "soke_accel_ratio_hand": 0.7401487958201749
+      },
+      "retained": {
+        "metrics.json": "2edabb7f3299de7b4450a4b16ae5ca1c36e14a9d2442fac000a9e1db5defc0d0",
+        "meta.json": "0b679bdfa6958f747fdfd86cdec8cc6a3561d70d75dd50c26c53ceceee885396",
+        "config.yaml": "826e109df610ef60666adaf6414db85e3fceaf5ac47deb49bd082b1c8bfb22b9"
+      },
+      "removed": [
+        {
+          "path": "outputs/runs/phoenix_seed0_5k_colored/morae_slp/seed0_20261128-223544-908778/checkpoints/model.pt",
+          "bytes": 1025343051,
+          "allocated_bytes": 1025351680
+        },
+        {
+          "path": "outputs/runs/phoenix_seed0_5k_colored/morae_slp/seed0_20261128-223544-908778/checkpoints/ae.pt",
+          "bytes": 316739399,
+          "allocated_bytes": 316743680
+        }
+      ]
+    },
+    {
+      "group": "phoenix_seed0_5k",
+      "arm": "band_clock",
+      "run": "outputs/runs/phoenix_seed0_5k_band_clock/morae_slp/seed0_20261128-230915-024658",
+      "selection_reason": "worse than V3 on all three recorded geometry indicators, 519-clip dev",
+      "metrics": {
+        "soke_dtw_jpe_body": 5.223795690763569,
+        "soke_dtw_jpe_hand": 6.950307218237537,
+        "soke_dtw_pa_jpe_body": 5.892101706530227,
+        "soke_dtw_pa_jpe_body_ua": 4.608580922101086,
+        "soke_dtw_pa_jpe_hand": 1.3663513291845462,
+        "soke_speed_ratio_body": 0.7517730996925522,
+        "soke_speed_ratio_hand": 0.8078794148142622,
+        "soke_accel_ratio_body": 0.6558421577918498,
+        "soke_accel_ratio_hand": 0.7218546873507717
+      },
+      "retained": {
+        "metrics.json": "50baceeb42a4fed119f6e4c8d0240c16fdd24bff593739f0e837bad6fe03b544",
+        "meta.json": "747543322f92504b15e8c1a09c783d083cfc22db73996794849c18b7c609c9e9",
+        "config.yaml": "d85e25e162f8774ac0268fd523f9f2063004468c49196aeb3449d036dc5aa7d6"
+      },
+      "removed": [
+        {
+          "path": "outputs/runs/phoenix_seed0_5k_band_clock/morae_slp/seed0_20261128-230915-024658/checkpoints/model.pt",
+          "bytes": 1025343051,
+          "allocated_bytes": 1025351680
+        },
+        {
+          "path": "outputs/runs/phoenix_seed0_5k_band_clock/morae_slp/seed0_20261128-230915-024658/checkpoints/ae.pt",
+          "bytes": 316739399,
+          "allocated_bytes": 316743680
+        }
+      ]
+    },
+    {
+      "group": "phoenix_seed0_5k",
+      "arm": "common_clock",
+      "run": "outputs/runs/phoenix_seed0_5k_common_clock/morae_slp/seed0_20261128-234441-033579",
+      "selection_reason": "worse than V3 on all three recorded geometry indicators, 519-clip dev",
+      "metrics": {
+        "soke_dtw_jpe_body": 5.276967546044592,
+        "soke_dtw_jpe_hand": 6.947090571601761,
+        "soke_dtw_pa_jpe_body": 5.9449239735806385,
+        "soke_dtw_pa_jpe_body_ua": 4.647747930711148,
+        "soke_dtw_pa_jpe_hand": 1.3668210974049142,
+        "soke_speed_ratio_body": 0.7688777517465575,
+        "soke_speed_ratio_hand": 0.8146783842875377,
+        "soke_accel_ratio_body": 0.6669133348744212,
+        "soke_accel_ratio_hand": 0.7286166132447766
+      },
+      "retained": {
+        "metrics.json": "930e71a93ae54c4d798e1a066038a79003d4d0375b91123825f74f0c4bdd2417",
+        "meta.json": "ec878a319108cf8baf767cda8d1695e71994d93cfc0178a65dd7eb61a9cdebdb",
+        "config.yaml": "57672f7006b350af6d049583d4e2077f872fff9dfab006b4dc5161d84740161c"
+      },
+      "removed": [
+        {
+          "path": "outputs/runs/phoenix_seed0_5k_common_clock/morae_slp/seed0_20261128-234441-033579/checkpoints/model.pt",
+          "bytes": 1025343051,
+          "allocated_bytes": 1025351680
+        },
+        {
+          "path": "outputs/runs/phoenix_seed0_5k_common_clock/morae_slp/seed0_20261128-234441-033579/checkpoints/ae.pt",
+          "bytes": 316739399,
+          "allocated_bytes": 316743680
+        }
+      ]
+    },
+    {
+      "group": "phoenix_seed0_5k",
+      "arm": "fixed_covariance",
+      "run": "outputs/runs/phoenix_seed0_5k_fixed_covariance/morae_slp/seed0_20261129-001818-057298",
+      "selection_reason": "worse than V3 on all three recorded geometry indicators, 519-clip dev",
+      "metrics": {
+        "soke_dtw_jpe_body": 5.2496381544811515,
+        "soke_dtw_jpe_hand": 6.9397498236578175,
+        "soke_dtw_pa_jpe_body": 5.918217381514546,
+        "soke_dtw_pa_jpe_body_ua": 4.6263136303864565,
+        "soke_dtw_pa_jpe_hand": 1.3664847567034115,
+        "soke_speed_ratio_body": 0.7792773235217753,
+        "soke_speed_ratio_hand": 0.8349528666669375,
+        "soke_accel_ratio_body": 0.6897369227933005,
+        "soke_accel_ratio_hand": 0.7594594316708604
+      },
+      "retained": {
+        "metrics.json": "850d43e49931a29a51666b6d8b8819b498cc120dd344c8bccf01a9b88d83b0fb",
+        "meta.json": "103197aae3f1bcbc25caa85dec68c67b0e7e8ed1850af13779636c987737ca36",
+        "config.yaml": "fb53b9132bf6fe57a212a5d31b72e9c2651bcf53c8dd32747d7957e2f5a384d6"
+      },
+      "removed": [
+        {
+          "path": "outputs/runs/phoenix_seed0_5k_fixed_covariance/morae_slp/seed0_20261129-001818-057298/checkpoints/model.pt",
+          "bytes": 1025343051,
+          "allocated_bytes": 1025347584
+        },
+        {
+          "path": "outputs/runs/phoenix_seed0_5k_fixed_covariance/morae_slp/seed0_20261129-001818-057298/checkpoints/ae.pt",
+          "bytes": 316739399,
+          "allocated_bytes": 316743680
+        }
+      ]
+    },
+    {
+      "group": "phoenix_seed0_5k",
+      "arm": "phase_covariance",
+      "run": "outputs/runs/phoenix_seed0_5k_phase_covariance/morae_slp/seed0_20261129-005248-091907",
+      "selection_reason": "worse than V3 on all three recorded geometry indicators, 519-clip dev",
+      "metrics": {
+        "soke_dtw_jpe_body": 5.249323492516706,
+        "soke_dtw_jpe_hand": 6.939857844560366,
+        "soke_dtw_pa_jpe_body": 5.917949731533779,
+        "soke_dtw_pa_jpe_body_ua": 4.626065784529232,
+        "soke_dtw_pa_jpe_hand": 1.3664134858573094,
+        "soke_speed_ratio_body": 0.779357260204567,
+        "soke_speed_ratio_hand": 0.8349999654449233,
+        "soke_accel_ratio_body": 0.689765022365512,
+        "soke_accel_ratio_hand": 0.7594577609328859
+      },
+      "retained": {
+        "metrics.json": "8f666b32b6772850833cc807684faa3d4eed418d81b74e5e5fa0a79c32e3eeb8",
+        "meta.json": "6bda6df2f8c6eb34082894189a8e2ac26dde0454fa032eed0f737d191f19e6ed",
+        "config.yaml": "0d4f51eccbf2d9ecb018a9c779d112c94522aefecf4a3f7b8bd39abde049a591"
+      },
+      "removed": [
+        {
+          "path": "outputs/runs/phoenix_seed0_5k_phase_covariance/morae_slp/seed0_20261129-005248-091907/checkpoints/model.pt",
+          "bytes": 1025343051,
+          "allocated_bytes": 1025351680
+        },
+        {
+          "path": "outputs/runs/phoenix_seed0_5k_phase_covariance/morae_slp/seed0_20261129-005248-091907/checkpoints/ae.pt",
+          "bytes": 316739399,
+          "allocated_bytes": 316743680
+        }
+      ]
+    },
+    {
+      "group": "phoenix_seed0_5k",
+      "arm": "shuffled_phase",
+      "run": "outputs/runs/phoenix_seed0_5k_shuffled_phase/morae_slp/seed0_20261129-012405-744899",
+      "selection_reason": "worse than V3 on all three recorded geometry indicators, 519-clip dev",
+      "metrics": {
+        "soke_dtw_jpe_body": 5.249740489424833,
+        "soke_dtw_jpe_hand": 6.939648062397405,
+        "soke_dtw_pa_jpe_body": 5.918221724511603,
+        "soke_dtw_pa_jpe_body_ua": 4.626248899873675,
+        "soke_dtw_pa_jpe_hand": 1.366400840807222,
+        "soke_speed_ratio_body": 0.7793499494821925,
+        "soke_speed_ratio_hand": 0.8350450339131046,
+        "soke_accel_ratio_body": 0.6897355315226255,
+        "soke_accel_ratio_hand": 0.7595010184688458
+      },
+      "retained": {
+        "metrics.json": "fd5cb41be75f8d584b38fef9142eb61e7bd66e2979002ee8d167ca30fdee0b48",
+        "meta.json": "4763c4c078b0f887466f1c687af85f8a2002ea7251d2e01a985b1cf0cc25baa6",
+        "config.yaml": "0215fb4788f8fc22f72672e23e2cffb058d7d2411c4d534335c3c13aff13cacb"
+      },
+      "removed": [
+        {
+          "path": "outputs/runs/phoenix_seed0_5k_shuffled_phase/morae_slp/seed0_20261129-012405-744899/checkpoints/model.pt",
+          "bytes": 1025343051,
+          "allocated_bytes": 1025351680
+        },
+        {
+          "path": "outputs/runs/phoenix_seed0_5k_shuffled_phase/morae_slp/seed0_20261129-012405-744899/checkpoints/ae.pt",
+          "bytes": 316739399,
+          "allocated_bytes": 316743680
+        }
+      ]
+    },
+    {
+      "group": "phoenix_latent_flow_smoke",
+      "arm": "iid",
+      "run": "outputs/runs/phoenix_latent_flow_smoke_iid/morae_slp/seed0_20261128-215859-517619",
+      "selection_reason": "completed smoke, 6 clips",
+      "metrics": {
+        "soke_dtw_jpe_body": 4.776689787737873,
+        "soke_dtw_jpe_hand": 6.291035345832603,
+        "soke_dtw_pa_jpe_body": 5.364891246665633,
+        "soke_dtw_pa_jpe_body_ua": 4.281088169260462,
+        "soke_dtw_pa_jpe_hand": 1.2264008841870482,
+        "soke_speed_ratio_body": 0.688773971327642,
+        "soke_speed_ratio_hand": 0.7543697757786396,
+        "soke_accel_ratio_body": 0.609390341756453,
+        "soke_accel_ratio_hand": 0.6966135240710316
+      },
+      "retained": {
+        "metrics.json": "fba1634194c6edf667ebf81533267367086a49c6c6178caf10747cec0c4b57b0",
+        "meta.json": "70896b060c22ada15f6c23eaf9c8191dca274ad451babdd58af48ae257b66ef9",
+        "config.yaml": "25713fe18a1ece6b5b8c7c105b097ef8a95a71dba65da74cd5450d232706c2b2"
+      },
+      "removed": [
+        {
+          "path": "outputs/runs/phoenix_latent_flow_smoke_iid/morae_slp/seed0_20261128-215859-517619/checkpoints/model.pt",
+          "bytes": 1025343051,
+          "allocated_bytes": 1025351680
+        },
+        {
+          "path": "outputs/runs/phoenix_latent_flow_smoke_iid/morae_slp/seed0_20261128-215859-517619/checkpoints/ae.pt",
+          "bytes": 316739399,
+          "allocated_bytes": 316743680
+        }
+      ]
+    },
+    {
+      "group": "phoenix_latent_flow_smoke",
+      "arm": "colored",
+      "run": "outputs/runs/phoenix_latent_flow_smoke_colored/morae_slp/seed0_20261128-215914-326306",
+      "selection_reason": "completed smoke, 6 clips",
+      "metrics": {
+        "soke_dtw_jpe_body": 4.888919711108662,
+        "soke_dtw_jpe_hand": 6.617224129397978,
+        "soke_dtw_pa_jpe_body": 5.499421932683915,
+        "soke_dtw_pa_jpe_body_ua": 4.381438095999227,
+        "soke_dtw_pa_jpe_hand": 1.2819771375535816,
+        "soke_speed_ratio_body": 0.7583112832089791,
+        "soke_speed_ratio_hand": 0.8478986962890361,
+        "soke_accel_ratio_body": 0.676280247356238,
+        "soke_accel_ratio_hand": 0.7761834231291612
+      },
+      "retained": {
+        "metrics.json": "df4a31c1b1b10bafb938842bf7c2c74e3a6836092454f414708ef88aa51dff34",
+        "meta.json": "830287d40680e22c737aa8cb1a4a65201c8a5f1038331f3d3f0161d28a7a774f",
+        "config.yaml": "1c45d96a783679327ad07029cdbc3820af2c3ede7fcf47df6b0c0510bdf11c35"
+      },
+      "removed": [
+        {
+          "path": "outputs/runs/phoenix_latent_flow_smoke_colored/morae_slp/seed0_20261128-215914-326306/checkpoints/model.pt",
+          "bytes": 1025343051,
+          "allocated_bytes": 1025351680
+        },
+        {
+          "path": "outputs/runs/phoenix_latent_flow_smoke_colored/morae_slp/seed0_20261128-215914-326306/checkpoints/ae.pt",
+          "bytes": 316739399,
+          "allocated_bytes": 316743680
+        }
+      ]
+    },
+    {
+      "group": "phoenix_latent_flow_smoke",
+      "arm": "band_clock",
+      "run": "outputs/runs/phoenix_latent_flow_smoke_band_clock/morae_slp/seed0_20261128-215926-692923",
+      "selection_reason": "completed smoke, 6 clips",
+      "metrics": {
+        "soke_dtw_jpe_body": 4.785001317476397,
+        "soke_dtw_jpe_hand": 6.278887851392203,
+        "soke_dtw_pa_jpe_body": 5.3721544920341815,
+        "soke_dtw_pa_jpe_body_ua": 4.288934859021018,
+        "soke_dtw_pa_jpe_hand": 1.2254400392039644,
+        "soke_speed_ratio_body": 0.689518567323474,
+        "soke_speed_ratio_hand": 0.756564843287949,
+        "soke_accel_ratio_body": 0.6108045548955615,
+        "soke_accel_ratio_hand": 0.6986875217075496
+      },
+      "retained": {
+        "metrics.json": "2198fb0525aed5fe4abe530fa9a36d63da78b4dbce52a5c91716360351a83bae",
+        "meta.json": "ee219725162f66891ad0627f5ef4cf46cf05dc57a8afb099efb778b57b6bd584",
+        "config.yaml": "fb0774755c051976d14135e3c009c7c9ee8705b2b7f179e5710714ea02f4c3e5"
+      },
+      "removed": [
+        {
+          "path": "outputs/runs/phoenix_latent_flow_smoke_band_clock/morae_slp/seed0_20261128-215926-692923/checkpoints/model.pt",
+          "bytes": 1025343051,
+          "allocated_bytes": 1025355776
+        },
+        {
+          "path": "outputs/runs/phoenix_latent_flow_smoke_band_clock/morae_slp/seed0_20261128-215926-692923/checkpoints/ae.pt",
+          "bytes": 316739399,
+          "allocated_bytes": 316743680
+        }
+      ]
+    },
+    {
+      "group": "phoenix_latent_flow_smoke",
+      "arm": "common_clock",
+      "run": "outputs/runs/phoenix_latent_flow_smoke_common_clock/morae_slp/seed0_20261128-215942-903535",
+      "selection_reason": "completed smoke, 6 clips",
+      "metrics": {
+        "soke_dtw_jpe_body": 4.770947486165698,
+        "soke_dtw_jpe_hand": 6.288370942491721,
+        "soke_dtw_pa_jpe_body": 5.360053694930104,
+        "soke_dtw_pa_jpe_body_ua": 4.27814210679056,
+        "soke_dtw_pa_jpe_hand": 1.225219218103496,
+        "soke_speed_ratio_body": 0.6859145916462829,
+        "soke_speed_ratio_hand": 0.7496344586880197,
+        "soke_accel_ratio_body": 0.6038018218997497,
+        "soke_accel_ratio_hand": 0.6899322130583654
+      },
+      "retained": {
+        "metrics.json": "1811d712054a2072c4612b28ec440c7ec7f02a1bac12cbb9e9383c868d819ad4",
+        "meta.json": "133e8608ef42c30bd15986ad61c38b6157da7660148be16e845768783359a53a",
+        "config.yaml": "3a5f7f5596484456104088f5b40fbc4977e15ea3585034f906c3861ecbbd0b07"
+      },
+      "removed": [
+        {
+          "path": "outputs/runs/phoenix_latent_flow_smoke_common_clock/morae_slp/seed0_20261128-215942-903535/checkpoints/model.pt",
+          "bytes": 1025343051,
+          "allocated_bytes": 1025351680
+        },
+        {
+          "path": "outputs/runs/phoenix_latent_flow_smoke_common_clock/morae_slp/seed0_20261128-215942-903535/checkpoints/ae.pt",
+          "bytes": 316739399,
+          "allocated_bytes": 316743680
+        }
+      ]
+    },
+    {
+      "group": "phoenix_latent_flow_smoke",
+      "arm": "fixed_covariance",
+      "run": "outputs/runs/phoenix_latent_flow_smoke_fixed_covariance/morae_slp/seed0_20261128-215953-086813",
+      "selection_reason": "completed smoke, 6 clips",
+      "metrics": {
+        "soke_dtw_jpe_body": 4.776320707989714,
+        "soke_dtw_jpe_hand": 6.290227326365191,
+        "soke_dtw_pa_jpe_body": 5.364197796839574,
+        "soke_dtw_pa_jpe_body_ua": 4.280522759778149,
+        "soke_dtw_pa_jpe_hand": 1.2264060352351642,
+        "soke_speed_ratio_body": 0.6887805292487768,
+        "soke_speed_ratio_hand": 0.7544766227597868,
+        "soke_accel_ratio_body": 0.6094232830022992,
+        "soke_accel_ratio_hand": 0.6966477335046231
+      },
+      "retained": {
+        "metrics.json": "263cc9bdfecc87656237c8b8f301782e3fdf764c21e22216fcfb455d4c9b429f",
+        "meta.json": "1856a3149a850a1f3f40f312cee376e514ab8cd14da22032222340f7b3bf24cd",
+        "config.yaml": "0b3f07b16b20ecfbbd70a63a8d32a5a5d5d0560c0d9934be64cc789f33b20571"
+      },
+      "removed": [
+        {
+          "path": "outputs/runs/phoenix_latent_flow_smoke_fixed_covariance/morae_slp/seed0_20261128-215953-086813/checkpoints/model.pt",
+          "bytes": 1025343051,
+          "allocated_bytes": 1025351680
+        },
+        {
+          "path": "outputs/runs/phoenix_latent_flow_smoke_fixed_covariance/morae_slp/seed0_20261128-215953-086813/checkpoints/ae.pt",
+          "bytes": 316739399,
+          "allocated_bytes": 316743680
+        }
+      ]
+    },
+    {
+      "group": "phoenix_latent_flow_smoke",
+      "arm": "phase_covariance",
+      "run": "outputs/runs/phoenix_latent_flow_smoke_phase_covariance/morae_slp/seed0_20261128-220013-269546",
+      "selection_reason": "completed smoke, 6 clips",
+      "metrics": {
+        "soke_dtw_jpe_body": 4.7761585602018615,
+        "soke_dtw_jpe_hand": 6.290167184351862,
+        "soke_dtw_pa_jpe_body": 5.364227622228935,
+        "soke_dtw_pa_jpe_body_ua": 4.28067658431053,
+        "soke_dtw_pa_jpe_hand": 1.2264301043185244,
+        "soke_speed_ratio_body": 0.6886712467862243,
+        "soke_speed_ratio_hand": 0.7543828129056364,
+        "soke_accel_ratio_body": 0.6093128470767348,
+        "soke_accel_ratio_hand": 0.696517125422869
+      },
+      "retained": {
+        "metrics.json": "7f098971346a7c08a144a7a4dd422f6e37026d0e2ae6f168d7329d64689e6821",
+        "meta.json": "26b61eea77560f0f831c0f23771208c249a78a9087e5799115a608eba640dd26",
+        "config.yaml": "d4fc68a2d060d400f30d62dcdba2a5488023263bcf4ffd11110fec90ce6ba9d3"
+      },
+      "removed": [
+        {
+          "path": "outputs/runs/phoenix_latent_flow_smoke_phase_covariance/morae_slp/seed0_20261128-220013-269546/checkpoints/model.pt",
+          "bytes": 1025343051,
+          "allocated_bytes": 1025368064
+        },
+        {
+          "path": "outputs/runs/phoenix_latent_flow_smoke_phase_covariance/morae_slp/seed0_20261128-220013-269546/checkpoints/ae.pt",
+          "bytes": 316739399,
+          "allocated_bytes": 316743680
+        }
+      ]
+    },
+    {
+      "group": "phoenix_latent_flow_smoke",
+      "arm": "shuffled_phase",
+      "run": "outputs/runs/phoenix_latent_flow_smoke_shuffled_phase/morae_slp/seed0_20261128-220031-580710",
+      "selection_reason": "completed smoke, 6 clips",
+      "metrics": {
+        "soke_dtw_jpe_body": 4.776200135022303,
+        "soke_dtw_jpe_hand": 6.290593279073607,
+        "soke_dtw_pa_jpe_body": 5.364316979369629,
+        "soke_dtw_pa_jpe_body_ua": 4.280596736041331,
+        "soke_dtw_pa_jpe_hand": 1.226350636345727,
+        "soke_speed_ratio_body": 0.6887129765728652,
+        "soke_speed_ratio_hand": 0.7544909441037466,
+        "soke_accel_ratio_body": 0.6092945895884087,
+        "soke_accel_ratio_hand": 0.6967112421040981
+      },
+      "retained": {
+        "metrics.json": "91461ef68ba2f7bb6e85d9cef3f201a8b8c7826ed5457927997086a009331d12",
+        "meta.json": "39653c3ce5a9835c15d6d2f2c5ac17f905f3c4b8e826a2d5699fc243b07c4dd6",
+        "config.yaml": "cee3f3a8f1b174f1fb2173a5cabb411d0d50814e8b08b3a606278b073ab1b56f"
+      },
+      "removed": [
+        {
+          "path": "outputs/runs/phoenix_latent_flow_smoke_shuffled_phase/morae_slp/seed0_20261128-220031-580710/checkpoints/model.pt",
+          "bytes": 1025343051,
+          "allocated_bytes": 1025351680
+        },
+        {
+          "path": "outputs/runs/phoenix_latent_flow_smoke_shuffled_phase/morae_slp/seed0_20261128-220031-580710/checkpoints/ae.pt",
+          "bytes": 316739399,
+          "allocated_bytes": 316751872
+        }
+      ]
+    }
+  ],
+  "incomplete_download": {
+    "path": "outputs/morae_slp/handshape_condition/aslcitizen_3d/data/val-00001.tar.partial",
+    "bytes": 96575488,
+    "allocated_bytes": 96579584
+  },
+  "before_available_bytes": 7656984576,
+  "actually_removed": [
+    "outputs/runs/phoenix_seed0_5k_iid/morae_slp/seed0_20261128-220137-307781/checkpoints/model.pt",
+    "outputs/runs/phoenix_seed0_5k_iid/morae_slp/seed0_20261128-220137-307781/checkpoints/ae.pt",
+    "outputs/runs/phoenix_seed0_5k_colored/morae_slp/seed0_20261128-223544-908778/checkpoints/model.pt",
+    "outputs/runs/phoenix_seed0_5k_colored/morae_slp/seed0_20261128-223544-908778/checkpoints/ae.pt",
+    "outputs/runs/phoenix_seed0_5k_band_clock/morae_slp/seed0_20261128-230915-024658/checkpoints/model.pt",
+    "outputs/runs/phoenix_seed0_5k_band_clock/morae_slp/seed0_20261128-230915-024658/checkpoints/ae.pt",
+    "outputs/runs/phoenix_seed0_5k_common_clock/morae_slp/seed0_20261128-234441-033579/checkpoints/model.pt",
+    "outputs/runs/phoenix_seed0_5k_common_clock/morae_slp/seed0_20261128-234441-033579/checkpoints/ae.pt",
+    "outputs/runs/phoenix_seed0_5k_fixed_covariance/morae_slp/seed0_20261129-001818-057298/checkpoints/model.pt",
+    "outputs/runs/phoenix_seed0_5k_fixed_covariance/morae_slp/seed0_20261129-001818-057298/checkpoints/ae.pt",
+    "outputs/runs/phoenix_seed0_5k_phase_covariance/morae_slp/seed0_20261129-005248-091907/checkpoints/model.pt",
+    "outputs/runs/phoenix_seed0_5k_phase_covariance/morae_slp/seed0_20261129-005248-091907/checkpoints/ae.pt",
+    "outputs/runs/phoenix_seed0_5k_shuffled_phase/morae_slp/seed0_20261129-012405-744899/checkpoints/model.pt",
+    "outputs/runs/phoenix_seed0_5k_shuffled_phase/morae_slp/seed0_20261129-012405-744899/checkpoints/ae.pt",
+    "outputs/runs/phoenix_latent_flow_smoke_iid/morae_slp/seed0_20261128-215859-517619/checkpoints/model.pt",
+    "outputs/runs/phoenix_latent_flow_smoke_iid/morae_slp/seed0_20261128-215859-517619/checkpoints/ae.pt",
+    "outputs/runs/phoenix_latent_flow_smoke_colored/morae_slp/seed0_20261128-215914-326306/checkpoints/model.pt",
+    "outputs/runs/phoenix_latent_flow_smoke_colored/morae_slp/seed0_20261128-215914-326306/checkpoints/ae.pt",
+    "outputs/runs/phoenix_latent_flow_smoke_band_clock/morae_slp/seed0_20261128-215926-692923/checkpoints/model.pt",
+    "outputs/runs/phoenix_latent_flow_smoke_band_clock/morae_slp/seed0_20261128-215926-692923/checkpoints/ae.pt",
+    "outputs/runs/phoenix_latent_flow_smoke_common_clock/morae_slp/seed0_20261128-215942-903535/checkpoints/model.pt",
+    "outputs/runs/phoenix_latent_flow_smoke_common_clock/morae_slp/seed0_20261128-215942-903535/checkpoints/ae.pt",
+    "outputs/runs/phoenix_latent_flow_smoke_fixed_covariance/morae_slp/seed0_20261128-215953-086813/checkpoints/model.pt",
+    "outputs/runs/phoenix_latent_flow_smoke_fixed_covariance/morae_slp/seed0_20261128-215953-086813/checkpoints/ae.pt",
+    "outputs/runs/phoenix_latent_flow_smoke_phase_covariance/morae_slp/seed0_20261128-220013-269546/checkpoints/model.pt",
+    "outputs/runs/phoenix_latent_flow_smoke_phase_covariance/morae_slp/seed0_20261128-220013-269546/checkpoints/ae.pt",
+    "outputs/runs/phoenix_latent_flow_smoke_shuffled_phase/morae_slp/seed0_20261128-220031-580710/checkpoints/model.pt",
+    "outputs/runs/phoenix_latent_flow_smoke_shuffled_phase/morae_slp/seed0_20261128-220031-580710/checkpoints/ae.pt",
+    "outputs/morae_slp/handshape_condition/aslcitizen_3d/data/val-00001.tar.partial"
+  ],
+  "after_available_bytes": 26542899200,
+  "removed_allocated_bytes": 18885939200
+}

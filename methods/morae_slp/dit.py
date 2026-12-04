@@ -207,7 +207,12 @@ class LatentDiT(nn.Module):
         if x.shape[1] > len(self.positions):
             raise ValueError(f"sequence of {x.shape[1]} frames exceeds max_frames")
         c = condition["cond"] + self.time(t)
-        h = self.pos_drop(self.inp(x) + self.positions[: x.shape[1]].to(x.dtype))
+        h = self.inp(x) + self.positions[: x.shape[1]].to(x.dtype)
+        if (frame_hints := condition.get("frame_hints")) is not None:
+            if frame_hints.shape != h.shape:
+                raise ValueError("Expected a frame hint of the DiT width at every latent frame")
+            h = h + frame_hints.to(h.dtype) * valid.unsqueeze(-1)
+        h = self.pos_drop(h)
         for block in self.blocks:
             h = block(h, c, valid, condition["context"], condition["context_valid"])
         return self.final(h, c)

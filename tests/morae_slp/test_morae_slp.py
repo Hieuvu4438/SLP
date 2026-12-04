@@ -141,7 +141,7 @@ def test_encoders_ignore_padding(small_cpu):
 
 
 # ----------------------------------------------------------------------------- latent space
-@pytest.mark.parametrize("kind", ["jepa", "ae", "vae", "raw"])
+@pytest.mark.parametrize("kind", ["jepa", "ae", "vae", "random", "raw"])
 def test_latent_space_losses_and_parameters(kind, small_cpu):
     torch.manual_seed(0)
     space = LatentSpace(kind, **TINY_SPACE)
@@ -163,6 +163,10 @@ def test_latent_space_losses_and_parameters(kind, small_cpu):
     out = autoencoder_losses(space, poses, lengths, AE_CFG)
     assert torch.isfinite(out["loss"]) and ("kl" in out) == (kind != "ae")
     out["loss"].backward()
+    if kind == "random":
+        assert all(not p.requires_grad and p.grad is None for p in space.encoder.parameters())
+        assert any(p.grad is not None for p in space.compressor.parameters())
+        assert any(p.grad is not None for p in space.decoder.parameters())
 
 
 def test_flow_standardisation_round_trip():
@@ -296,7 +300,7 @@ def test_fit_predict_export_reload_and_reuse(tmp_path, small_cpu):
             torch.testing.assert_close(value, second.space.state_dict()[key])
 
 
-@pytest.mark.parametrize("kind", ["raw", "vae"])
+@pytest.mark.parametrize("kind", ["raw", "vae", "random"])
 def test_controls_fit_and_predict(kind, tmp_path, small_cpu):
     cfg = _tiny_cfg(f"method.latent.kind={kind}", "method.sampler.solver=euler",
                     "method.sampler.cfg_scale=1.0", "method.flow.text_mode=adaln")
@@ -308,6 +312,19 @@ def test_controls_fit_and_predict(kind, tmp_path, small_cpu):
     assert model.space.latent_dim == (POSE_DIM if kind == "raw" else 4)
     pred = model.predict(inputs[:2])
     assert len(pred) == 2 and all(np.isfinite(p).all() for p in pred)
+    if kind == "random":
+        from methods.morae_slp.stages import load_space
+
+        trained, spec = load_space(model.ctx.ckpt_dir / "ae.pt", torch.device("cpu"))
+        torch.manual_seed(1)
+        initial = LatentSpace(**spec)
+        for expected, actual in zip(initial.encoder.parameters(), trained.encoder.parameters()):
+            torch.testing.assert_close(expected, actual, rtol=0, atol=0)
+        model.save()
+        restored = cls(cfg, model.ctx)
+        restored.load(model.ctx.ckpt_dir)
+        for before, after in zip(pred, restored.predict(inputs[:2]), strict=True):
+            np.testing.assert_allclose(before, after)
 
 
 def test_config_validation_rejects_bad_sampler(tmp_path):

@@ -24,12 +24,11 @@ import json
 import socket
 import sys
 from datetime import datetime
-from pathlib import Path
 
 import torch
 
 from slp import config as config_lib
-from slp.data import load_dataset
+from slp.data.sign_smplx import load_sign_smplx_split
 from slp.tracking.run import RunContext
 from slp.utils.git import git_diff, git_info
 from slp.utils.logging import get_logger
@@ -60,9 +59,8 @@ def load_union(names: list[str], overrides: list[str]):
     for name in names:
         cfg = config_lib.compose("morae_slp", name, overrides)
         stats.add(cfg["data"]["stats"])
-        data = load_dataset(cfg)
-        trains.append(data.train)
-        vals.append(data.val)
+        trains.append(load_sign_smplx_split(cfg, "train"))
+        vals.append(load_sign_smplx_split(cfg, "val"))
     if len(stats) != 1:
         raise ValueError(f"All datasets must share one pose normalisation, got {sorted(stats)}")
     return cfg, ConcatSplit(trains), ConcatSplit(vals), stats.pop()

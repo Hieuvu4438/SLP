@@ -133,6 +133,9 @@ def train_stage(name: str, train: DataLoader, cfg: dict, optimizer: torch.optim.
             running[key] = running.get(key, 0) + value
         running["grad_norm"] = running.get("grad_norm", 0) + grad_norm.detach().float()
         since += 1
+        if step == 0 and cfg["eval_every"] > 1 and total > 1:
+            ctx.logger.info("%s: first optimizer update finished (loss=%.4g, grad_norm=%.4g)",
+                            name, losses["loss"].item(), grad_norm.item())
         if snapshot is not None and step + 1 in snapshots:
             snapshot(step + 1)
         if (step + 1) % cfg["eval_every"] == 0 or step + 1 == total:

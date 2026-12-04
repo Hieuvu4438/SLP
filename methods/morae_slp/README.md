@@ -9,7 +9,15 @@ Text-to-sign (Phoenix-2014T, CSL-Daily, How2Sign; SOKE SMPL-X 133-D) generated i
 latent of a self-supervised **Sign-JEPA** encoder, following
 [MoRAE](https://arxiv.org/abs/2607.29180) (`third_party/MoRAE`, inference-only release). The full
 design, the paper-vs-ours decisions, the experiment plan and the risks are in
-[PLAN.md](PLAN.md) (Vietnamese).
+[PLAN.md](docs/PLAN.md) (Vietnamese).
+
+**V5 proposal (2026-12-02):** [RESEARCH_V5.md](docs/RESEARCH_V5.md), MBF-Sign (Metric-Bayes Manifold Flow),
+with the evidence from the V5 pilots (`configs/experiments/morae_slp/pilot_v5_*.py`, outputs in
+`outputs/morae_slp/v5_probes/`).
+
+The follow-on research keeps SignRAE as a baseline. See the
+[timing study](docs/RESEARCH_REPEAT_TIMING_FLOW.md) and the
+[conditional handshape and palm orientation study](docs/RESEARCH_CONDITIONAL_HANDSHAPE_FLOW.md).
 
 ## Hypothesis
 
@@ -32,7 +40,7 @@ prediction 0.0253 vs AE 0.0349 vs raw 0.25.
    H = LN(Σ last 4 teacher layers) into a diagonal Gaussian with d = 64.
    - A 4×512 RoPE decoder maps it straight back to the pose.
    - Loss: MSE + 1e-4 KL. The checkpoint with the lowest validation MSE is kept.
-   - Controls: `latent.kind` = `ae` / `vae` / `raw`.
+   - Controls include `latent.kind=vae` and `latent.kind=random` for the Sign-JEPA ablation.
 3. **Latent flow** (`dit.py`, `flow.py`): DiT-M (12×512, adaLN-zero on time + pooled mBART +
    language) plus token cross-attention to frozen SOKE mBART.
    - Linear-path velocity MSE in per-channel standardised coordinates, 10% text dropout, EMA 0.9999.
@@ -72,6 +80,105 @@ PLAN.md §7. It runs one process at a time, seed 0, on dev.
   with small widths. `method.text.backend=bytes` avoids loading mBART.
 - **Tuning budget:** every arm (jepa / ae / raw latent) gets the same sampler grid
   {w ∈ 1.5…6.5, steps ∈ {5, 8}, τ ∈ {1.0, 0.8, 0.6}} and the same number of updates.
+
+## Sign-JEPA ablation
+
+### MoRAE Table 3 in SignRAE V3
+
+Use `--table3` for the objective comparison in [MoRAE §4.3 and Appendix D](https://arxiv.org/pdf/2607.29180).
+JEPA learns by masked feature prediction for 60k updates, then fits the compressor and decoder
+for 30k updates with the teacher frozen. AE and VAE train the same motion encoder, compressor
+and decoder jointly from random initialization for 30k updates. AE decodes the deterministic
+latent and minimizes pose MSE. VAE and the JEPA codec decode posterior samples during training
+and add a KL penalty with weight `1e-4`. All codecs train on the three-dataset union and are
+selected by validation pose MSE using the latent mean. The comparison estimates the effect of
+the representation training recipe, including JEPA's additional pretraining budget.
+
+All three arms use V3's framewise 64-D bottleneck, per-dataset train-only normalization,
+DiT-M velocity flow, mBART fine-tuning, and fixed Euler-5 sampling without guidance
+(`cfg_scale=1`). The seed-0 dev queue trains one stage at a time, with 30k flow updates on
+PHOENIX, 60k + 40k on CSL-Daily, and 40k on How2Sign. All arms in a dataset share a noise
+temperature of 1.0 (PHOENIX and How2Sign) or 0.7 (CSL-Daily).
+
+```bash
+python -u -m configs.experiments.morae_slp.sign_jepa_ablation \
+  --name table3_v3_seed0 --table3 --seeds 0 \
+  --data phoenix_smplx,csl_smplx,how2sign_smplx_soke --matched-length
+```
+
+The primary comparison is hand DTW-JPE on the full dev split, with each arm predicting its
+own lengths. Read it alongside body and hand speed ratios, using V3's minimum of 0.5 for
+both. `--matched-length` also evaluates both controls at JEPA's predicted lengths with the
+same per-clip sampling seed. The paired bootstrap interval reflects the dev clips
+conditional on seed 0. `--plan` prints the resolved recipe without starting training.
+
+### Frozen random encoder comparison
+
+| Arm | Stage 1 | Stage 2 on the three training splits |
+| --- | --- | --- |
+| JEPA | 60k masked-prediction updates | Freeze the EMA teacher and fit compressor + decoder |
+| Reconstruction VAE | Skip | Fit the same encoder architecture, compressor and decoder jointly |
+| Frozen random | Skip | Freeze the randomly initialized encoder and fit compressor + decoder |
+
+Every codec receives 30k updates with pose MSE and KL weight `1e-4`. All three arms use the
+same pose and velocity inputs, the same layer aggregation and a 64-D posterior per frame.
+Each flow learns on the posterior mean standardized with that codec's target-dataset train
+statistics. All arms use DiT-M and the same mBART fine-tuning, seed, dataset-specific update
+schedule and inference settings. PHOENIX uses 30k flow updates, How2Sign 40k, and CSL-Daily a full
+60k first phase followed by 40k from its validation-selected checkpoint. Each sampler uses one
+draw and Euler-5 with CFG 1. Temperature is 0.7 for CSL-Daily and 1.0 for the other two datasets.
+
+The command below runs the first comparison on PHOENIX dev with the archived seed-0 JEPA codec.
+Run it from the repository root.
+
+```bash
+python -m configs.experiments.morae_slp.sign_jepa_ablation \
+  --name ssl_phoenix_pilot --main-only --reuse-seed0-codec --matched-length
+```
+
+Omit `--main-only` for all three arms. Use `--seeds 0,1,2` for a repeated ablation, or
+`0,1,2,3,4` for the main table. Use `--data phoenix_smplx,csl_smplx,how2sign_smplx_soke`
+for the full matrix. For reportable runs, omit `--reuse-seed0-codec` to rebuild every codec from
+the committed source. Choose `--split test` from that source after fixing the recipe on dev.
+`--matched-length` is a dev diagnostic that gives both controls the JEPA arm's predicted lengths
+for the same seed and clips. Append `--plan` to inspect the recipe, or use `--smoke` with a
+separate experiment name to verify the training and evaluation paths on CPU.
+
+Results are under `outputs/morae_slp/ssl_ablation/<name>/`. The runner reuses completed stages
+when repeated with the same recipe. `summary.csv` reports mean and sample SD across training
+seeds. `summary.json` also reports codec reconstruction, gloss probe mAP on PHOENIX and
+CSL-Daily dev, and timings. For hand DTW-JPE (primary) and hand DTW-PA-JPE, the effect is
+control minus JEPA, so a positive value favors JEPA. The clip-cluster bootstrap averages
+the paired seed effects for each clip before resampling sentence clusters. Its interval is
+conditional on the fitted seeds. The seed deltas and their SD show training variability.
+Use body and hand speed ratios to check for differences in motion magnitude.
+
+JEPA versus VAE measures the end-to-end value of the JEPA training recipe relative to
+reconstruction on the same data. JEPA versus frozen random measures the value of the learned
+frozen features. JEPA receives an extra pretraining stage in these comparisons. A claim about
+performance at equal compute would require a budget-matched comparison.
+
+### Time budget on one RTX 5880 Ada
+
+A full-width BF16 timing check on the union used batch 128, microbatch 32, and 40 measured
+updates per arm after 10 warm-up updates. With other processes using the GPU and data loaded
+with zero workers, frozen random averaged 0.289 s/update (2.4 h projected for 30k) and
+VAE averaged 0.551 s/update (4.6 h). These projections cover training steps. The staged
+estimates include validation and train-latent calibration. Historical runs took 6 h 25 min
+for JEPA, 1 h 37 min for its codec, 1 h 33 min for PHOENIX flow plus scoring, and 7 h 31 min
+for How2Sign flow plus scoring. The full CSL budget projects from the historical first 20k
+and the completed 40k continuation.
+
+| Experiment, run serially | Approximate elapsed time |
+| --- | --- |
+| PHOENIX dev, JEPA vs VAE, seed 0, archived JEPA codec | 7–11 h |
+| PHOENIX dev, all three arms, seed 0, archived JEPA codec | 10–17 h |
+| All three datasets, JEPA vs VAE, three seeds, fresh codecs | 135–175 h (about 6–7 days) |
+| All three datasets, all three arms, three seeds, fresh codecs | 190–245 h (about 8–10 days) |
+
+These are estimates for a busy single GPU and exclude time waiting for GPU access. A full
+three-arm matrix with three seeds writes 36 flow checkpoints including CSL first phases,
+about 45 GiB before union codecs and prediction exports.
 
 ## v3 options (PLAN_V3.md; implemented, not yet run)
 
@@ -164,11 +271,11 @@ although it lowered the validation flow loss (0.921 vs 0.973)
 
 ## Notes / log
 
-- 2026-11-26: **v3 plan** in [PLAN_V3.md](PLAN_V3.md) (Vietnamese): gap analysis against the SignNMFlow paper and a gated
+- 2026-11-26: **v3 plan** in [PLAN_V3.md](docs/PLAN_V3.md) (Vietnamese): gap analysis against the SignNMFlow paper and a gated
   improvement plan (target prediction, metric-frame FK loss, gloss-consistency, train-only retrieval, MBR/DBA decoding),
   revised after an independent read-only review.
 
-- 2026-11-25: **v1 diagnosis and v2 plan** in [PLAN_V2.md](PLAN_V2.md) (Vietnamese).
+- 2026-11-25: **v1 diagnosis and v2 plan** in [PLAN_V2.md](docs/PLAN_V2.md) (Vietnamese).
   - The v1 flow memorised the Phoenix sentences. On train clips it reaches JPE 2.24 / 3.26. On dev, the
     latent flow loss *with* text is worse than with null text (1.31 vs 0.94 at 60k; +0.011 gain at 20k).
   - DTW-JPE rewards shrinkage toward the mean.
@@ -188,3 +295,43 @@ although it lowered the validation flow loss (0.921 vs 0.973)
   - The released checkpoint uses DiT-XL, a two-stage decoder and Euler 24 steps. We follow the
     paper's main configuration instead: DiT-M, a single-stage decoder and RK4-5.
   - Paper-silent choices are listed in PLAN.md §2.3.
+
+## Phoenix assignment pilot
+
+[RESEARCH_SYSTEM_REDESIGN.md](docs/RESEARCH_SYSTEM_REDESIGN.md) defines the pair assignment objective,
+the codec links and the velocity difference target. Run the single-process seed-0 pilot from the
+repository root.
+
+```bash
+python -u configs/experiments/morae_slp/system_redesign_phoenix.py --name phoenix_seed0
+```
+
+Use `--plan` to print the recipe or `--smoke --name phoenix_smoke` to exercise every branch on a small
+train/dev subset. The main pilot uses the 64-channel codec. `--rate` also accepts 32 and 96 for separate
+rate runs. The job uses the released Phoenix train/dev manifests and keeps calibration and independent
+scorer broadcasts out of encoder, codec and flow training. Because the official dev broadcasts
+also occur in train, the pilot reserves a sixth group partition for the official dev assignment
+and direction audits. Geometry is measured on all official dev clips. Generated outputs use shared predicted
+durations, one Gaussian sample per sentence and Euler with 5 or 20 velocity evaluations.
+
+The job fits three cross-fitted clean teachers and an independent convolutional scorer. It compares
+four encoder/codec combinations, then tests the codec link and the gradient loss in a 2×2
+generator experiment. Reverse-gradient, hard-label critic and shuffled-posterior branches use the
+same flow budget. The job selects time bins on train calibration for both codecs before directional
+training and records dev confirmation for each bin. If no bin is shared, both CFM controls still
+produce dev predictions. The reported clean-scorer and codec gates indicate whether the pilot
+supports increasing the training budget.
+
+Under `outputs/morae_slp/system_redesign/<name>/`, `plan.json` contains input and code hashes.
+`status.json` and `progress.jsonl` track the stages. `results.json` contains gate results,
+per-branch metrics and paired comparisons. `pairs.npz` records the held-out clip assignments.
+Each generator branch saves its checkpoint and predictions at both NFE budgets. Load a checkpoint
+with `methods.morae_slp.redesign_flow.RedesignGenerator` and call
+`predict(inputs, nfe=5, seed=0)`. Inputs use the repository's named text format with language or
+source metadata. The report's assignment scores are a one-seed automatic diagnostic.
+
+After the shared codec and critic checkpoints are ready, a stopped pilot can continue on up to
+two processes. Run `configs/experiments/morae_slp/resume_redesign_phoenix.py` with the same job name,
+distinct `--lane` values (1 or 2), and disjoint `--arms` lists. Continuation verifies the original
+source hashes and reuses fitted heads, saved generators and completed dev evaluations. The lane
+directories record individual progress and both lanes publish to the original `results.json`.

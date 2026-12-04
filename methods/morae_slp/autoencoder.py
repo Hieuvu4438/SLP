@@ -6,6 +6,7 @@ to the 133-D pose (single-stage decoding, the paper's better variant).
   jepa  frozen Sign-JEPA teacher features -> compressor -> decoder (MoRAE)
   ae    same encoder architecture trained jointly by reconstruction, deterministic latent
   vae   as ae with a sampled posterior and KL (paper's reconstruction controls, Table 3)
+  random  frozen, randomly initialized frame encoder with the same posterior as jepa
   raw   the normalised 133-D pose itself (uncompressed control); decoder = identity
 """
 
@@ -19,7 +20,7 @@ from .data import PART_SLICES, POSE_DIM, valid_frames, with_velocity
 from .jepa import FrameEncoder, SignJEPA, frame_features
 from .layers import Attention, Transformer, init_weights, masked_mean
 
-KINDS = ("jepa", "ae", "vae", "raw")
+KINDS = ("jepa", "ae", "vae", "random", "raw")
 
 
 class Compressor(nn.Module):
@@ -76,7 +77,7 @@ class LatentSpace(nn.Module):
                                          decoder["heads"])
             for module in (self.encoder, self.compressor, self.decoder):
                 init_weights(module)
-            if kind == "jepa":
+            if not self.trains_encoder:
                 self.encoder.requires_grad_(False)
         self.register_buffer("latent_mean", torch.zeros(self.latent_dim))
         self.register_buffer("latent_std", torch.ones(self.latent_dim))
@@ -87,7 +88,7 @@ class LatentSpace(nn.Module):
 
     @property
     def stochastic(self) -> bool:
-        return self.kind in ("jepa", "vae")
+        return self.kind in ("jepa", "vae", "random")
 
     def load_teacher(self, jepa: SignJEPA) -> None:
         if self.kind != "jepa":

@@ -28,7 +28,7 @@ import torch
 from scipy.stats import spearmanr
 
 from slp import config as config_lib
-from slp.data import load_dataset
+from slp.data.sign_smplx import load_sign_smplx_split
 from slp.evaluation import evaluate
 from slp.evaluation.metrics import (directional_loadings, latent_spectrum,
                                     multilabel_average_precision)
@@ -256,29 +256,31 @@ def main(argv=None) -> None:
     p.add_argument("--seed", type=int, default=20261124)
     p.add_argument("--out", required=True)
     args = p.parse_args(argv)
+    torch.manual_seed(args.seed)
     if (args.spectrum or args.recon or args.probe) and not args.ae:
         sys.exit("--spectrum/--recon/--probe need --ae")
 
     cfg = config_lib.compose("morae_slp", args.data, [])
-    data = load_dataset(cfg)
+    train = load_sign_smplx_split(cfg, "train")
+    val = load_sign_smplx_split(cfg, "val") if args.recon or args.probe else None
     device = torch.device(("cuda" if torch.cuda.is_available() else "cpu")
                           if args.device == "auto" else args.device)
     result: dict = {"data": args.data, "ae": args.ae, "seed": args.seed}
     if args.raw_cp:
-        result["raw_cp"] = raw_cp(data.train, np.random.default_rng(args.seed), args.clips // 2,
+        result["raw_cp"] = raw_cp(train, np.random.default_rng(args.seed), args.clips // 2,
                                   args.frames)
     if args.ae:
         space, spec = load_space(args.ae, device)
         result["space"] = {"kind": spec["kind"], "latent_dim": space.latent_dim}
         if args.spectrum:
-            result["spectrum"] = spectrum(space, data.train, device,
+            result["spectrum"] = spectrum(space, train, device,
                                           np.random.default_rng(args.seed + 1), args.clips,
                                           args.frames, workers=0)
         if args.recon:
-            result["reconstruction"] = reconstruction(space, data.val, device, args.recon,
+            result["reconstruction"] = reconstruction(space, val, device, args.recon,
                                                       cfg["eval"]["metrics"])
         if args.probe:
-            result["gloss_probe"] = gloss_probe(space, data.train, data.val, device,
+            result["gloss_probe"] = gloss_probe(space, train, val, device,
                                                 np.random.default_rng(args.seed + 2),
                                                 args.probe_clips, args.top_glosses)
     out = resolve(args.out)
