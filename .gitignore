@@ -46,3 +46,12 @@ data/pretrained/
 # Independent upstream checkouts used for method research.
 third_party/MoGeFlow/
 third_party/MoRAE/
+
+# Independent upstream checkout for the SignFlow baseline.
+third_party/SignFlow/
+
+# Independent upstream back-translation evaluator.
+third_party/SignSparK_BT/
+
+# Independent upstream checkout for FlashMo research.
+third_party/FlashMo/
