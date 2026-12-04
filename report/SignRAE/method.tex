@@ -38,6 +38,9 @@
     \enspace $\cdot$ \enspace \href{https://arxiv.org/abs/2210.02747}{Flow Matching (ICLR 2023)}}
 \end{frame}
 
+\input{background.tex}
+
+\section{Phương pháp SignRAE}
 \begin{frame}{Ba giai đoạn của SignRAE}
   \centering
   \begin{tikzpicture}[stagebox/.append style={minimum height=1.58cm}]
@@ -65,33 +68,45 @@
 \end{frame}
 
 \subsection{SignJEPA}
-\begin{frame}{SignJEPA học từ phần chuyển động còn thấy}
-  \lead{Che cả quỹ đạo để mô hình phải suy từ các phần cơ thể còn lại.}
-  \begin{columns}[T,onlytextwidth]
-    \begin{column}{.53\textwidth}
+\begin{frame}{SignJEPA che quỹ đạo theo nhóm giải phẫu}
+  \lead{Mỗi clip chọn ngẫu nhiên một kiểu che.}
+  133 kênh pose được chia thành 42 nhóm gồm 41 nhóm góc xoay khớp và 1 nhóm biểu cảm.
+  \par\medskip
+  {\small
+  \renewcommand{\arraystretch}{1.13}
+  \begin{tabular}{@{}p{2.43cm}p{2.05cm}>{\raggedright\arraybackslash}p{9.30cm}@{}}
+    \toprule
+    \textbf{Kiểu che} & \textbf{Xác suất chọn} & \textbf{Đơn vị có thể che} \\
+    \midrule
+    Từng nhóm & 40\% ($0{,}4$) & Từng khớp thân trên, từng khớp ngón tay, hàm hoặc nhóm biểu cảm. \\
+    Chuỗi khớp & 40\% ($0{,}4$) & Từng chuỗi xương đòn--vai--khuỷu--cổ tay, chuỗi cổ--đầu--hàm, từng ngón tay (3 khớp) hoặc nhóm biểu cảm. \\
+    Cả bàn tay & 20\% ($0{,}2$) & Mỗi bàn tay trái hoặc phải là một đơn vị 15 khớp. Các khớp thân trên, hàm và nhóm biểu cảm vẫn được chọn riêng. \\
+    \bottomrule
+  \end{tabular}}
+  \medskip
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{.61\textwidth}
+      \begin{block}{Cùng một mặt nạ cho mọi frame}
+        Chọn ngẫu nhiên nguyên đơn vị tới khi che ít nhất \textbf{13/42 nhóm} (mốc 30\% sau làm tròn). Thay pose và sai phân giữa các frame bằng giá trị mask học được.
+      \end{block}
+    \end{column}
+    \begin{column}{.35\textwidth}
       \centering
-      \begin{tikzpicture}[x=.64cm,y=.52cm]
-        \foreach \row/\name in {0/Thân,1/Cánh tay trái,2/Bàn tay trái,3/Bàn tay phải,4/Mặt}{
+      \begin{tikzpicture}[x=.48cm,y=.38cm]
+        \foreach \row/\name in {0/Bàn tay trái,1/Nhóm còn lại}{
           \node[tensor,anchor=east,inner sep=3pt] at (0,-\row-.5) {\name};
           \foreach \frameindex in {0,...,6}{
-            \ifnum\row=2
+            \ifnum\row=0
               \path[maskedcell] (\frameindex,-\row) rectangle ++(1,-1);
             \else
               \path[visiblecell] (\frameindex,-\row) rectangle ++(1,-1);
             \fi
           }
         }
-        \draw[stagearrow] (0,-5.32) -- (7,-5.32) node[midway,below,tensor]{Frame theo thời gian};
+        \draw[stagearrow] (0,-2.35) -- (7,-2.35) node[midway,below,tensor]{Frame theo thời gian};
       \end{tikzpicture}
       \par\smallskip
-      \hint{Ví dụ che bàn tay trái trong cả clip.}
-    \end{column}
-    \begin{column}{.42\textwidth}
-      \methodpoint{Ba mức che}{Một khớp, một chuỗi động học như ngón tay hoặc cánh tay, hoặc cả bàn tay.}
-      \medskip
-      \methodpoint{Che xuyên suốt clip}{Dùng cùng mặt nạ cho pose và độ thay đổi pose giữa hai frame.}
-      \medskip
-      \methodpoint{Ngữ cảnh còn lại}{Cánh tay, thân và tay đối diện gợi ý chuyển động của bàn tay đã che.}
+      \hint{Ví dụ che bàn tay trái (15 nhóm).}
     \end{column}
   \end{columns}
 \end{frame}
@@ -169,87 +184,193 @@
 \end{frame}
 
 \subsection{Latent Flow Matching}
-\begin{frame}{Flow Matching học hướng từ nhiễu}
-  \lead{Khi huấn luyện, ta biết cả nhiễu bắt đầu lẫn latent đích.}
-  \centering
-  \begin{tikzpicture}[stagebox/.append style={minimum height=1.33cm}]
-    \node[stagebox,text width=2.90cm] (noise) at (0,0) {Nhiễu $\epsilon$\\Bắt đầu};
-    \node[orangebox,text width=3.20cm] (mix) at (4.60,0) {Latent trộn $z_t$\\Điểm bất kỳ trên đường};
-    \node[stagebox,text width=2.90cm] (motion) at (9.20,0) {Latent thật $z$\\Đích};
-    \motionflowarrow{noise}{mix}
-    \motionflowarrow{mix}{motion}
-  \end{tikzpicture}
-  \[
-    z_t=(1-t)\epsilon+tz,\qquad
-    \underbrace{z-\epsilon}_{\text{vận tốc mục tiêu}}.
-  \]
-  \raggedright
-  \methodpoint{Bài toán học}{Lấy một mức trộn $t$ từ 0 đến 1 cho cả clip. DiT dùng $z_t$, $t$, câu và ngôn ngữ để dự đoán hướng đi.}
-  \smallskip
-  \hint{MSE so vận tốc dự đoán với vận tốc mục tiêu. $t$ là tiến độ sinh, tính chung cho toàn bộ chuỗi frame.}
-\end{frame}
-
-\begin{frame}{Câu văn bản đi vào DiT theo hai đường}
+\begin{frame}{mBART mã hóa câu nguồn theo ngữ cảnh}
+  \lead{Một câu cho ra cả chuỗi token và một vector tóm tắt.}
   \centering
   \begin{tikzpicture}
-    \node[stagebox,text width=1.66cm] (sentence) at (0,0) {Câu nguồn};
-    \node[orangebox,text width=2.15cm] (mbart) at (2.78,0) {\textbf{mBART}};
-    \node[stagebox,text width=2.74cm] (tokens) at (6.06,0) {Token văn bản};
-    \node[orangebox,text width=3.06cm] (cross) at (10.51,0) {\textbf{Cross-attention}\\Đọc từng phần của câu};
-    \node[stagebox,text width=2.74cm] (global) at (6.06,-1.60) {Vector câu, ngôn ngữ\\và tiến độ sinh};
-    \node[orangebox,text width=3.06cm] (adaln) at (10.51,-1.60) {\textbf{adaLN}\\Điều chỉnh cả block};
+    \node[stagebox,text width=2.39cm] (sentence) at (0,0) {Câu nguồn\\kèm mã tiếng viết};
+    \node[orangebox,text width=2.42cm] (mbart) at (3.35,0) {\textbf{Encoder mBART}};
+    \node[stagebox,text width=2.68cm] (tokens) at (7.05,0) {Vector từng token\\có ngữ cảnh};
+    \node[stagebox,text width=2.83cm] (pool) at (10.83,0) {Vector toàn câu\\trung bình token hợp lệ};
     \motionflowarrow{sentence}{mbart}
     \motionflowarrow{mbart}{tokens}
-    \motionflowarrow{tokens}{cross}
-    \draw[stagearrow] (tokens.south) -- (global.north);
-    \motionflowarrow{global}{adaln}
+    \motionflowarrow{tokens}{pool}
   \end{tikzpicture}
-  \par\vspace{.38cm}\raggedright
-  \methodpoint{Theo từng frame}{Cross-attention cho phép các frame đọc những phần khác nhau của câu.}
+  \par\vspace{.36cm}\raggedright
+  \methodpoint{Mã tiếng viết}{Cho mBART biết cách đọc câu tiếng Đức, Trung hoặc Anh. Vector mỗi token giữ thông tin về phần câu và ngữ cảnh xung quanh.}
   \medskip
-  \methodpoint{Theo cả chuỗi}{Vector gộp của câu, mã ngôn ngữ và tiến độ sinh điều chỉnh cách DiT xử lý chuyển động qua adaLN.}
+  \methodpoint{Mã ký hiệu đích}{Một embedding học được biểu thị DGS, CSL hoặc ASL. Mã này đi vào bộ sinh và bộ dự đoán độ dài qua đường riêng.}
   \smallskip
-  \hint{DiT cũng dùng self-attention giữa các frame để dự đoán vận tốc cho cả chuỗi.}
+  \hint{Dùng encoder mBART đa ngôn ngữ, tối đa 128 token. Tinh chỉnh cùng bộ sinh ở $0{,}1\times$ tốc độ học của DiT.}
+  \hint{\href{https://aclanthology.org/2020.tacl-1.47/}{Liu et al., mBART (TACL 2020)}.}
 \end{frame}
 
-\begin{frame}{Học nội dung chuyển động và độ dài}
-  \lead{Hai nhánh dùng chung bộ mã hóa câu mBART và có hai mục tiêu học.}
-  \vspace{.18cm}
+\begin{frame}{Điều kiện đi vào DiT theo hai đường}
+  \lead{Token cho ngữ cảnh từng phần, vector gộp điều chỉnh cả clip.}
+  {\small
+  \renewcommand{\arraystretch}{1.22}
+  \begin{tabular}{@{}p{3.42cm}p{2.90cm}>{\raggedright\arraybackslash}p{7.40cm}@{}}
+    \toprule
+    \textbf{Thành phần} & \textbf{Đi vào} & \textbf{Vai trò} \\
+    \midrule
+    Token từ mBART & Cross-attention & Token được chiếu $1024\to512$ chiều làm khóa và giá trị. Mỗi frame truy vấn các phần phù hợp của câu. \\
+    Vector trung bình của câu & adaLN & Cung cấp nội dung tổng thể cho cả chuỗi chuyển động. \\
+    Mã ký hiệu đích $\ell$ & adaLN & Chỉ rõ ngôn ngữ cần sinh, ví dụ ASL. \\
+    Embedding tiến độ $t$ & adaLN & Báo trạng thái đang gần nhiễu ($t=0$) hay gần chuyển động ($t=1$). \\
+    \bottomrule
+  \end{tabular}}
+  \begin{block}{Điều kiện toàn chuỗi}
+    \centering
+    $c_t=\mathrm{Proj}(\text{vector câu})+e_{\ell}+e_t\in\mathbb R^{512}$.\par\smallskip
+    \raggedright
+    Từ $c_t$, adaLN học cách co giãn, dịch và điều tiết các nhánh trong mỗi khối DiT.
+  \end{block}
+  \hint{$t$ là tiến độ sinh của cả clip. Vị trí của từng frame được mã hóa riêng trên chuỗi latent.}
+\end{frame}
+
+\begin{frame}{DiT dự đoán vận tốc cho cả chuỗi latent}
+  \lead{Mỗi frame cần ngữ cảnh từ các frame khác và từ câu.}
+  \centering
+  \begin{tikzpicture}[stagebox/.append style={minimum height=1.55cm}]
+    \node[stagebox,text width=2.59cm] (in) at (0,0) {Latent $z_t$\\$T\times64$};
+    \node[stagebox,text width=2.60cm] (proj) at (3.47,0) {Chiếu lên 512 chiều\\Cộng vị trí frame};
+    \node[orangebox,text width=3.25cm] (dit) at (7.25,0) {\textbf{12 khối DiT}\\Self-attention, cross-attention\\và mạng truyền thẳng};
+    \node[stagebox,text width=2.42cm] (out) at (11.10,0) {Vận tốc $v_\theta$\\$T\times64$};
+    \motionflowarrow{in}{proj}
+    \motionflowarrow{proj}{dit}
+    \motionflowarrow{dit}{out}
+  \end{tikzpicture}
+  \par\vspace{.33cm}\raggedright
+  \methodpoint{Vì sao dùng DiT?}{Self-attention cho mỗi frame nhìn các frame hợp lệ trong clip để phối hợp chuyển động theo thời gian, chẳng hạn chuyển từ ký hiệu này sang ký hiệu tiếp theo.}
+  \medskip
+  \methodpoint{Điều kiện ở từng khối}{Cross-attention đọc token câu. adaLN dùng $c_t$ để điều biến self-attention và mạng truyền thẳng.}
+  \smallskip
+  \hint{SignRAE dùng DiT làm mạng tham số hóa trường vận tốc. Tham khảo \href{https://www.wpeebles.com/DiT}{Peebles và Xie (ICCV 2023)} và \href{https://diffusion.csail.mit.edu/2026/docs/20260128_Lecture_04_edited.pdf}{MIT CSAIL 6.S184, bài 4}.}
+\end{frame}
+
+\begin{frame}{Tạo một mẫu huấn luyện từ nhiễu và latent thật}
+  \centering
+  \begin{tikzpicture}[stagebox/.append style={minimum height=1.29cm}]
+    \node[stagebox,text width=2.91cm] (noise) at (0,0) {Nhiễu $\epsilon$\\$t=0$};
+    \node[orangebox,text width=3.39cm] (state) at (4.70,0) {\textbf{Latent trộn $z_t$}\\$t$ lấy ngẫu nhiên};
+    \node[stagebox,text width=2.91cm] (clean) at (9.40,0) {Latent thật $z$\\$t=1$};
+    \motionflowarrow{noise}{state}
+    \motionflowarrow{state}{clean}
+  \end{tikzpicture}
+  \[
+    z_t=(1-t)\epsilon+t z,\qquad
+    v^{\star}=\frac{d z_t}{dt}=z-\epsilon.
+  \]
+  \raggedright
+  \methodpoint{Lấy mẫu}{AE cố định cung cấp $z$ đã chuẩn hóa. Lấy nhiễu Gaussian chuẩn $\epsilon$ cùng kích thước $T\times64$ và chọn đều một $t\in[0,1]$ cho cả clip.}
+  \medskip
+  \methodpoint{Vector đích $v^{\star}$}{Hiệu giữa latent thật và nhiễu cho biết hướng và độ lớn cần dịch chuyển trên đoạn thẳng. Cặp $(z,\epsilon)$ cố định có cùng vector đích ở mọi $t$.}
+  \smallskip
+  \hint{$v^{\star}$ mô tả thay đổi latent theo tiến độ sinh. \href{https://diffusion.csail.mit.edu/2026/docs/20260122_Lecture_02.pdf}{MIT CSAIL 6.S184, bài 2, Straight Line Schedule}.}
+\end{frame}
+
+\begin{frame}{Mục tiêu Flow Matching của SignRAE}
+  Với clip $b$, DiT nhận trạng thái trộn $z_{b,t_b}$, tiến độ $t_b$, câu $s_b$ và ngôn ngữ ký hiệu $\ell_b$. Ký hiệu $i$ chọn vector vận tốc tại frame $i$.
+  \[
+    \mathcal L_{\mathrm{FM}}=
+    \frac{1}{64\,|\mathcal I|}
+    \sum_{(b,i)\in\mathcal I}
+    \Bigl\|
+      \underbrace{v_\theta(z_{b,t_b},t_b,s_b,\ell_b)_i}_{\text{vận tốc DiT dự đoán}}
+      -
+      \underbrace{(z_{bi}-\epsilon_{bi})}_{\text{vận tốc đích của cặp mẫu}}
+    \Bigr\|_2^2 .
+  \]
+  \begin{itemize}\setlength{\itemsep}{.15cm}
+    \item \textbf{Trường vận tốc $v_\theta$.} Từ trạng thái, tiến độ và điều kiện, mạng gán một hướng và độ lớn cập nhật cho từng frame latent.
+    \item \textbf{Vector đích $v^\star$.} Tính trực tiếp từ hai đầu của cặp huấn luyện để giám sát dự đoán.
+    \item \textbf{Sai số bình phương.} Lấy trung bình sai số trên 64 chiều và các frame hợp lệ $\mathcal I$ trong batch. Frame đệm bị loại khỏi loss.
+  \end{itemize}
+  \smallskip
+  \hint{\href{https://arxiv.org/abs/2210.02747}{Lipman et al., Flow Matching (ICLR 2023)}\quad $\cdot$\quad
+    \href{https://diffusion.csail.mit.edu/2026/docs/20260122_Lecture_02.pdf}{MIT CSAIL 6.S184, bài 2}.}
+\end{frame}
+
+\subsection{Độ dài và CFG}
+\begin{frame}{Bộ dự đoán độ dài xác định số frame cần sinh}
+  \centering
+  \begin{tikzpicture}[stagebox/.append style={minimum height=1.29cm}]
+    \node[stagebox,text width=3.55cm] (cond) at (0,0) {Vector trung bình của câu\\và mã ký hiệu đích};
+    \node[orangebox,text width=3.27cm] (head) at (4.70,0) {\textbf{Duration head}\\MLP hai lớp};
+    \node[stagebox,text width=3.22cm] (pred) at (9.40,0) {Dự đoán $\widehat{\log T}$\\Đổi về số frame $\widehat T$};
+    \motionflowarrow{cond}{head}
+    \motionflowarrow{head}{pred}
+  \end{tikzpicture}
+  \par\vspace{.32cm}\raggedright
+  \methodpoint{Khi học}{So $\widehat{\log T}$ với log số frame thật bằng L1. Thang log giúp biểu diễn sai lệch theo tỷ lệ. Flow dùng số frame thật để xác định các frame hợp lệ.}
+  \[
+    \mathcal L_{\mathrm{dur}}=\frac{1}{B}\sum_{b=1}^B
+       \bigl|\widehat{\log T_b}-\log T_b\bigr|,
+    \qquad
+    \mathcal L_{\mathrm{gen}}=\mathcal L_{\mathrm{FM}}+\mathcal L_{\mathrm{dur}}.
+  \]
+  \methodpoint{Khi sinh}{Lấy hàm mũ, làm tròn và giới hạn trong 40--400 frame. Ví dụ $\widehat{\log T}=4{,}5$ cho 90 frame, nên khởi tạo ma trận nhiễu $90\times64$.}
+  \smallskip
+  \hint{Hai mục tiêu cùng cập nhật encoder mBART. Nhánh độ dài có embedding ngôn ngữ riêng.}
+\end{frame}
+
+\begin{frame}{Huấn luyện DiT có câu và bỏ cả câu}
+  \lead{Một mạng học cả hai cách dự đoán để hỗ trợ CFG.}
   \begin{columns}[T,onlytextwidth]
-    \begin{column}{.48\textwidth}
-      \begin{block}{DiT dự đoán vận tốc}
-        Nhận latent đang trộn, tiến độ sinh và điều kiện văn bản. Trả về một vector vận tốc cho từng frame.\\[6pt]
-        \textbf{Loss flow} so vận tốc dự đoán với hướng từ nhiễu tới latent thật.
+    \begin{column}{.46\textwidth}
+      \begin{block}{Bỏ một số token trong câu}
+        Mỗi token đã mã hóa bị che với xác suất 10\%. Mặt nạ áp dụng cho cả trung bình câu và cross-attention. Khi mọi token bị che, khôi phục mặt nạ ban đầu.
       \end{block}
     \end{column}
-    \begin{column}{.48\textwidth}
-      \begin{block}{Duration head dự đoán số frame}
-        Nhận vector câu và mã ngôn ngữ. Trả về một giá trị log độ dài để xác định kích thước chuỗi cần sinh.\\[6pt]
-        \textbf{Loss độ dài} so với log số frame của clip thật bằng sai số tuyệt đối.
+    \begin{column}{.50\textwidth}
+      \begin{block}{Bỏ điều kiện cả câu ở 10\% clip}
+        DiT bỏ phần vector gộp từ mBART trước khi chiếu. Cross-attention đọc một token rỗng học được. Mạng vẫn nhận mã ngôn ngữ ký hiệu và tiến độ sinh.
       \end{block}
     \end{column}
   \end{columns}
-  \vspace{.20cm}
-  \hint{Huấn luyện trên cặp câu--pose. Hai loss được cộng để học bộ sinh trong khi autoencoder giữ cố định.}
+  \vspace{.25cm}
+  \methodpoint{Nhánh độ dài}{Vẫn dùng câu sau khi che ở mức token, kể cả khi bỏ cả câu ở riêng nhánh DiT. Khi sinh, nhánh độ dài đọc tất cả token hợp lệ.}
+  \smallskip
+  \hint{Hai phép bỏ điều kiện được lấy mẫu riêng. \href{https://arxiv.org/abs/2207.12598}{Ho và Salimans, Classifier-Free Diffusion Guidance}.}
+\end{frame}
+
+\begin{frame}{Classifier-Free Guidance khi sinh}
+  \lead{Dùng chênh lệch vận tốc để điều chỉnh ảnh hưởng của câu.}
+  \[
+    v_{\mathrm{CFG}}=
+    \underbrace{v_{\varnothing}}_{\text{bỏ câu}}
+    +w\bigl(\underbrace{v_s}_{\text{có câu}}-v_{\varnothing}\bigr).
+  \]
+  \begin{itemize}\setlength{\itemsep}{.15cm}
+    \item Cả hai dự đoán dùng cùng latent hiện tại, cùng $t$ và cùng mã ký hiệu đích. Chênh lệch $v_s-v_{\varnothing}$ đo phần cập nhật do câu mang lại.
+    \item $w=0$ lấy vận tốc khi bỏ câu. $w=1$ lấy đúng vận tốc có câu. $w>1$ khuếch đại phần cập nhật do câu mang lại.
+  \end{itemize}
+  \begin{block}{Cấu hình dùng trong báo cáo}
+    SignRAE chọn $w=1$ trên cả ba bộ dữ liệu. Bộ sinh dùng trực tiếp $v_s$ với một lần gọi DiT mỗi bước Euler.
+  \end{block}
+  \hint{\href{https://arxiv.org/abs/2207.12598}{Ho và Salimans, CFG}\quad $\cdot$\quad
+    \href{https://diffusion.csail.mit.edu/2026/docs/20260123_Lecture_03.pdf}{MIT CSAIL 6.S184, bài 3}.}
 \end{frame}
 
 \subsection{Suy luận}
 \begin{frame}{Từ câu đến chuỗi ký hiệu}
-  \lead{Dự đoán độ dài trước, sinh latent theo độ dài đó, rồi dựng pose.}
+  \lead{Dự đoán số frame, chạy flow rồi giải mã chuyển động.}
   \centering
-  \begin{tikzpicture}[stagebox/.append style={minimum height=1.43cm}]
-    \node[stagebox,text width=2.64cm] (text) at (0,0) {Câu và ngôn ngữ\\Dự đoán số frame};
-    \node[stagebox,text width=2.30cm] (noise) at (3.18,0) {Khởi tạo nhiễu\\Theo độ dài đã chọn};
-    \node[orangebox,text width=2.80cm] (ode) at (6.62,0) {\textbf{Flow có điều kiện}\\5 bước Euler};
-    \node[orangebox,text width=2.58cm] (dec) at (10.40,0) {\textbf{Decoder}\\Chuỗi pose SMPL-X};
-    \motionflowarrow{text}{noise}
+  \begin{tikzpicture}[stagebox/.append style={minimum height=1.31cm}]
+    \node[stagebox,text width=2.45cm] (len) at (0,0) {Câu và ngôn ngữ\\Dự đoán $\widehat T$};
+    \node[stagebox,text width=2.45cm] (noise) at (3.43,0) {Khởi tạo nhiễu\\$\widehat T\times64$};
+    \node[orangebox,text width=2.78cm] (ode) at (6.92,0) {\textbf{Flow có điều kiện}\\5 bước Euler};
+    \node[orangebox,text width=2.88cm] (dec) at (10.59,0) {\textbf{Decoder}\\Pose $\widehat T\times133$};
+    \motionflowarrow{len}{noise}
     \motionflowarrow{noise}{ode}
     \motionflowarrow{ode}{dec}
-    \node[tensor,above=.44cm of ode] (condition) {Câu và ngôn ngữ dẫn hướng từng bước};
-    \draw[stagearrow] (condition.south) -- (ode.north);
   \end{tikzpicture}
-  \par\vspace{.45cm}\raggedright
-  \methodpoint{Flow}{Ở mỗi bước, DiT dự đoán hướng đi từ trạng thái hiện tại và Euler tiến thêm một đoạn theo hướng đó.}
-  \smallskip
-  \methodpoint{Decoder}{Hoàn nguyên chuẩn hóa latent cuối rồi dựng pose. Số frame đầu ra bằng độ dài đã dự đoán.}
+  \[
+    z_{t+0{,}2}=z_t+0{,}2\,v_\theta(z_t,t,s,\ell),
+    \qquad t\in\{0,\,0{,}2,\,0{,}4,\,0{,}6,\,0{,}8\}.
+  \]
+  \raggedright
+  \methodpoint{Mỗi bước Euler}{Dự đoán lại vận tốc từ trạng thái hiện tại, rồi cập nhật toàn bộ $\widehat T$ frame latent.}
+  \medskip
+  \methodpoint{Sau bước cuối}{Hoàn nguyên chuẩn hóa latent rồi giải mã. Mỗi latent cho một frame pose SMPL-X.}
 \end{frame}

@@ -1,0 +1,170 @@
+% Figure 3 is cropped from the CVPR proceedings PDF linked on the slide.
+\newcommand{\jeparef}{\href{https://openreview.net/pdf/315d43ba26f55357a84cec9a7ed15a6610094f79.pdf}{LeCun (2022), A Path Towards Autonomous Machine Intelligence, §4.4}}
+\newcommand{\ijeparef}[1]{\href{https://openaccess.thecvf.com/content/CVPR2023/papers/Assran_Self-Supervised_Learning_From_Images_With_a_Joint-Embedding_Predictive_Architecture_CVPR_2023_paper.pdf}{Assran et al. (CVPR 2023), #1}}
+\newcommand{\fmref}[1]{\href{https://openreview.net/pdf?id=PqvMRDCJT9t}{Lipman et al. (ICLR 2023), Flow Matching for Generative Modeling, #1}}
+
+\section{Kiến thức nền tảng}
+\subsection{JEPA}
+\begin{frame}{Vì sao dùng JEPA để sinh ký hiệu?}
+  \begin{tabular}{@{}>{\raggedright\arraybackslash}p{.20\textwidth}@{\hspace{.025\textwidth}}>{\raggedright\arraybackslash}p{.77\textwidth}@{}}
+    \tier{JEPA} &
+    \textbf{Dự đoán pixel.} Các cách tái tạo vùng bị che, như MAE, tính sai số trên từng điểm ảnh. Mô hình phải học cả chi tiết khó suy ra hoặc ít liên quan, như hoa văn vỉa hè.\par\smallskip
+    \textbf{Dự đoán đặc trưng.} JEPA cho phép encoder lược bỏ các chi tiết đó và giữ thông tin như vị trí, hướng của xe. Với 1\% nhãn ImageNet, đặc trưng học từ pixel cho độ chính xác phân loại thấp hơn.\par\smallskip
+    {\footnotesize\color{Muted}\href{https://openreview.net/pdf/315d43ba26f55357a84cec9a7ed15a6610094f79.pdf}{LeCun (2022), §4.4}\quad $\cdot$\quad \href{https://arxiv.org/html/2301.08243}{Assran et al., I-JEPA (CVPR 2023), Bảng 7}.} \\
+    \midrule
+    \tier{Motion-JEPA} &
+    MoRAE che \textbf{cả quỹ đạo khớp} để bỏ đường tắt từ frame lân cận và buộc mô hình suy từ các khớp còn lại. Đặc trưng học được cho độ chính xác nhận diện hành động cao hơn đặc trưng học bằng tái tạo với cùng kiến trúc.\par\smallskip
+    {\footnotesize\color{Muted}\href{https://arxiv.org/html/2607.29180v2}{Zhu et al. (2026), MoRAE preprint v2, §1, §3.1 và §4.1}.} \\
+    \midrule
+    \tier{SignRAE} &
+    Ký hiệu cần cả hình dạng bàn tay, chuyển động thân và nét mặt. SignRAE che một ngón để học hình dạng bàn tay, hoặc che cả bàn tay để học phối hợp với tay kia và thân. Biểu diễn này phục vụ sinh ký hiệu từ câu.\par\smallskip
+    {\footnotesize\color{Muted}\href{https://openaccess.thecvf.com/content/CVPR2024/html/Baltatzis_Neural_Sign_Actors_A_Diffusion_Model_for_3D_Sign_Language_CVPR_2024_paper.html}{Neural Sign Actors (CVPR 2024)}\quad $\cdot$\quad SignRAE, mục 1 và 2.2.}
+  \end{tabular}
+\end{frame}
+
+\begin{frame}{JEPA dự đoán trong không gian biểu diễn}
+  \lead{Joint-Embedding Predictive Architecture (JEPA)}
+  \centering
+  \begin{tikzpicture}[stagebox/.append style={minimum height=.83cm}]
+    \node[stagebox,text width=2.52cm] (x) at (0,0) {Ngữ cảnh $x$};
+    \node[orangebox,text width=2.50cm] (ex) at (3.25,0) {Encoder ngữ cảnh};
+    \node[orangebox,text width=2.25cm] (pred) at (7.27,0) {Predictor};
+    \node[stagebox,text width=2.60cm] (dist) at (10.94,-.69) {So khớp đặc trưng};
+    \node[stagebox,text width=2.52cm] (y) at (0,-1.38) {Dữ liệu đích $y$};
+    \node[stagebox,text width=2.50cm] (ey) at (3.25,-1.38) {Encoder đích};
+    \draw[stagearrow] (x) -- (ex);
+    \draw[stagearrow] (y) -- (ey);
+    \draw[stagearrow] (ex) -- node[above,tensor]{$s_x$} (pred);
+    \draw[stagearrow] (pred.east) -- node[above,tensor]{$\hat s_y$} (10.94,0) -- (dist.north);
+    \draw[stagearrow] (ey.east) -- node[above,tensor]{$s_y$} (10.94,-1.38) -- (dist.south);
+  \end{tikzpicture}
+  \par\vspace{.32cm}\raggedright
+  \begin{itemize}\setlength{\itemsep}{.12cm}
+    \item \textbf{Embedding} là vector đặc trưng do encoder tạo ra. JEPA buộc đặc trưng của ngữ cảnh $s_x$ mang thông tin để dự đoán đặc trưng đích $s_y$.
+    \item \textbf{Tự giám sát} vì ngữ cảnh và đích có sẵn trong dữ liệu. Ví dụ, lấy hai đoạn liên tiếp của video để dự đoán đặc trưng về vị trí và hướng của xe.
+    \item Dự đoán trong không gian đặc trưng cho phép encoder lược bỏ chi tiết như hoa văn trên vỉa hè.
+  \end{itemize}
+  \smallskip
+  \hint{Sơ đồ giản lược từ \jeparef, Hình 12.}
+\end{frame}
+
+\begin{frame}{I-JEPA học từ những vùng ảnh bị che}
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{.46\textwidth}
+      \centering
+      \includegraphics[width=.97\linewidth,height=5.6cm,keepaspectratio]{ijepa-figure-3.png}
+      \par\smallskip
+      \hint{Hình 3 từ \ijeparef{Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture}.}
+    \end{column}
+    \begin{column}{.50\textwidth}
+      \begin{enumerate}\setlength{\itemsep}{.21cm}
+        \item \textbf{Nhánh ngữ cảnh} mã hóa các patch nhìn thấy. Phần trùng với các vùng đích được bỏ khỏi ngữ cảnh.
+        \item \textbf{Predictor} dùng đặc trưng ngữ cảnh và token vị trí để dự đoán đặc trưng của từng vùng đích (xanh, đỏ, vàng).
+        \item \textbf{Nhánh đích} mã hóa toàn ảnh rồi chọn đặc trưng tại các patch đích. Loss $L_2$ so từng đặc trưng dự đoán với đặc trưng tương ứng.
+      \end{enumerate}
+      \smallskip
+      \hint{Patch là một ô nhỏ của ảnh. Mỗi vùng đích gồm nhiều patch.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Từ I-JEPA đến SignJEPA}
+  \begin{block}{Teacher tạo đích từ dữ liệu đầy đủ}
+    Loss cập nhật encoder ngữ cảnh (student) và predictor qua gradient. Encoder đích (teacher) đi theo student bằng trung bình trượt hàm mũ (EMA).
+    \[
+      \theta_{\mathrm{teacher}}\leftarrow
+      m\,\theta_{\mathrm{teacher}}+(1-m)\,\theta_{\mathrm{student}}.
+    \]
+    Với $m$ gần 1, tham số teacher thay đổi dần qua nhiều bước.
+  \end{block}
+  \vspace{.18cm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.46\textwidth}
+      \tier{I-JEPA trên ảnh}\par\smallskip
+      Che các vùng ảnh. So khớp embedding tại các patch đích bằng $L_2$.
+    \end{column}
+    \begin{column}{.50\textwidth}
+      \tier{SignJEPA trên chuyển động}\par\smallskip
+      Che cùng nhóm khớp suốt clip. So khớp đặc trưng từng frame với teacher đọc clip đầy đủ bằng Smooth L1.
+    \end{column}
+  \end{columns}
+  \vspace{.35cm}
+  \hint{\ijeparef{§3}\quad $\cdot$\quad SignRAE, mục 2.2.}
+\end{frame}
+
+\subsection{Flow Matching}
+\begin{frame}{Flow Matching biến nhiễu thành dữ liệu}
+  \lead{Mô hình học trường vận tốc để di chuyển các mẫu.}
+  \centering
+  \begin{tikzpicture}[
+    x=1cm,y=.88cm,
+    panel/.style={draw=Rule,fill=MyOrangeLight!40!white,rounded corners=3pt},
+    point/.style={circle,fill=DeepOrange!80,inner sep=1.4pt}
+  ]
+    \foreach \offset/\flowtime/\distribution in {0/$t=0$/Nhiễu Gaussian,4.75/$0<t<1$/Phân phối trung gian,9.5/$t=1$/Latent chuyển động}{
+      \draw[panel] (\offset,0) rectangle ++(3.35,1.58);
+      \node[font=\small\bfseries,DeepOrange] at (\offset+1.675,-.25) {\flowtime};
+      \node[font=\small] at (\offset+1.675,-.63) {\distribution};
+    }
+    \foreach \xpos/\ypos in {1.10/.97,1.35/.68,1.44/1.23,1.58/.89,1.73/.45,1.79/1.07,1.94/.70,2.05/1.24,2.24/.89,2.28/.58}{
+      \node[point] at (\xpos,\ypos) {};
+    }
+    \foreach \xpos/\ypos/\dx/\dy in {.75/1.04/-.18/.10,1.04/.62/-.19/.15,1.26/1.26/-.2/-.09,1.34/.83/-.19/.07,1.56/.49/.18/-.10,1.74/1.10/.21/-.17,1.94/.74/.22/-.12,2.11/1.23/.2/-.21,2.35/.65/.17/-.13,2.52/.93/.19/-.23}{
+      \node[point] at (4.75+\xpos,\ypos) {};
+      \draw[-{Latex[length=1.1mm]},DeepOrange] (4.75+\xpos,\ypos) -- ++(\dx,\dy);
+    }
+    \foreach \xpos/\ypos in {.56/1.1,.69/.89,.80/1.25,.95/.99,1.04/1.17,2.15/.56,2.30/.77,2.49/.46,2.62/.64,2.74/.44}{
+      \node[point] at (9.5+\xpos,\ypos) {};
+    }
+    \draw[stagearrow] (3.58,.79) -- (4.52,.79);
+    \draw[stagearrow] (8.33,.79) -- (9.27,.79);
+  \end{tikzpicture}
+  \par\vspace{.20cm}\raggedright
+  \begin{itemize}\setlength{\itemsep}{.11cm}
+    \item Mỗi chấm là một mẫu. Mũi tên chỉ hướng và tốc độ tại vị trí của mẫu ở tiến độ đang xét.
+    \item Trong SignRAE, mỗi frame có một \textbf{latent} (vector đặc trưng đã nén). Flow Matching học sinh cả chuỗi vector theo câu và ngôn ngữ đích.
+  \end{itemize}
+  \smallskip
+  \hint{$t$ là tiến độ sinh từ 0 đến 1. Thứ tự các frame nằm trên một trục thời gian khác. \fmref{§2--3}.}
+\end{frame}
+
+\begin{frame}{Huấn luyện Flow Matching bằng vận tốc đích}
+  \begin{enumerate}\setlength{\itemsep}{.08cm}
+    \item Lấy latent thật $z$ đi với điều kiện $c$ (câu, ngôn ngữ đích). Lấy nhiễu $\epsilon\sim\mathcal N(0,I)$ cùng kích thước và $t\sim\mathcal U[0,1]$.
+    \item Nội suy theo đường thẳng để có điểm huấn luyện và vận tốc tại điểm đó.
+    \[
+      \underbrace{z_t=(1-t)\epsilon+t z}_{\text{trạng thái đưa vào mô hình}}
+      \qquad
+      \underbrace{\frac{d z_t}{dt}=z-\epsilon}_{\text{vận tốc đích của cặp mẫu}}
+    \]
+    \item Dùng sai số bình phương để học $v_\theta(z_t,t,c)$ từ các vận tốc đích.
+    \[
+      \mathcal L_{\mathrm{CFM}}
+      =\mathbb E\big[\|v_\theta(z_t,t,c)-(z-\epsilon)\|^2\big].
+    \]
+  \end{enumerate}
+  \begin{block}{Từ từng cặp mẫu đến trường vận tốc}
+    Nhiều cặp có thể đi qua cùng một trạng thái. Với loss bình phương, mô hình học vận tốc trung bình của các cặp ứng với $(z_t,t,c)$. Tính trực tiếp $z_t$ giúp huấn luyện mà không cần giải ODE.
+  \end{block}
+  \hint{\fmref{§3.2 và §4.1}. Công thức trên dùng đường nội suy tuyến tính của SignRAE.}
+\end{frame}
+
+\begin{frame}{Khi suy luận, vận tốc được tính lại ở mỗi bước}
+  \lead{Bắt đầu từ nhiễu và dùng trường vận tốc đã học để sinh latent mới.}
+  \[
+    z_0=\epsilon,\qquad
+    \underbrace{\frac{dz_t}{dt}=v_\theta(z_t,t,c)}_{\text{phương trình vi phân (ODE)}}
+    \qquad
+    \underbrace{z_{t+\Delta t}\approx z_t+\Delta t\,v_\theta(z_t,t,c)}_{\text{một bước Euler}}
+  \]
+  \begin{enumerate}\setlength{\itemsep}{.17cm}
+    \item \textbf{Khởi tạo} nhiễu theo số frame dự đoán từ câu và ngôn ngữ đích.
+    \item \textbf{Tiến từng bước.} Mô hình đọc trạng thái hiện tại $z_t$ và điều kiện $c$, rồi cập nhật $z_t$ theo vận tốc dự đoán.
+    \item \textbf{Giải mã.} Tới $t=1$, hoàn nguyên chuẩn hóa latent rồi đưa qua decoder để dựng chuỗi pose.
+  \end{enumerate}
+  \vspace{.15cm}
+  \begin{block}{Thiết lập của SignRAE}
+    Dùng 5 bước Euler đều nhau ($\Delta t=0{,}2$). Mỗi bước cập nhật toàn bộ chuỗi latent cùng lúc.
+  \end{block}
+  \hint{\fmref{§2}\quad $\cdot$\quad SignRAE, mục 2.5.}
+\end{frame}

@@ -1,0 +1,204 @@
+% Figures 1, 2(a), and 3(a,b) are cropped from the arXiv PDF cited on the slides.
+\newcommand{\hiflowref}[1]{\href{https://arxiv.org/pdf/2604.23264}{Li et al., MotionHiFlow (CVPR 2026), #1}}
+
+\section{Hướng phát triển / cải tiến}
+\begin{frame}{Vì sao MotionHiFlow sinh từ thô đến tinh?}
+  \lead{Từ một câu mô tả, sinh chuyển động người 3D đúng ý và liền mạch.}
+  \centering
+  \includegraphics[width=.92\linewidth,height=3.15cm,keepaspectratio]{motionhiflow-figure-1.png}
+  \par\smallskip
+  \hint{\hiflowref{Hình 1 và §1}. Trái là ví dụ đi vòng tròn. Phải là độ chính xác ghép câu với chuyển động khi giảm số khung hình.}
+  \vspace{.13cm}
+  \raggedright
+  \begin{itemize}\setlength{\itemsep}{.09cm}
+    \item \textbf{Động lực.} Ở một mức thời gian, bộ sinh phải học cả quỹ đạo lớn lẫn động tác nhỏ. Bớt một nửa số khung trong hình, ta vẫn nhận ra quỹ đạo vòng tròn.
+    \item \textbf{Mục tiêu.} Dựng quỹ đạo và động tác chính ở chuỗi thưa, rồi tăng số khung để tinh chỉnh bước chân và chuyển tiếp giữa các tư thế.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Các mô-đun nối với nhau như thế nào?}
+  \tier{Khi huấn luyện}\par\smallskip
+  \centering
+  \begin{tikzpicture}[stagebox/.append style={minimum height=.96cm}]
+    \node[stagebox,text width=2.64cm] (clip) at (0,0) {Clip chuyển động thật};
+    \node[orangebox,text width=2.32cm] (vae) at (3.40,0) {\textbf{Motion VAE}\\Nén clip};
+    \node[stagebox,text width=2.28cm] (target) at (6.70,0) {Latent đích};
+    \node[orangebox,text width=2.57cm] (fit) at (10.06,0) {\textbf{TMDiT}\\Học hướng cập nhật};
+    \node[tensor,anchor=north] (sentence) at (10.06,-1.05) {Câu mô tả};
+    \draw[stagearrow] (clip) -- (vae);
+    \draw[stagearrow] (vae) -- (target);
+    \draw[stagearrow] (target) -- (fit);
+    \draw[stagearrow] (sentence.north) -- (fit.south);
+  \end{tikzpicture}
+  \par\vspace{.45cm}\raggedright
+  \tier{Khi sinh}\par\smallskip
+  \centering
+  \begin{tikzpicture}[stagebox/.append style={minimum height=.96cm}]
+    \node[stagebox,text width=2.64cm] (input) at (0,0) {Câu và nhiễu ban đầu};
+    \node[orangebox,text width=2.54cm] (flow) at (3.40,0) {\textbf{Flow phân cấp}\\Dùng TMDiT};
+    \node[orangebox,text width=2.29cm] (decode) at (6.70,0) {\textbf{Decoder VAE}\\Dựng lại các khớp};
+    \node[stagebox,text width=2.57cm] (output) at (10.06,0) {Chuỗi tư thế 3D};
+    \draw[stagearrow] (input) -- (flow);
+    \draw[stagearrow] (flow) -- (decode);
+    \draw[stagearrow] (decode) -- (output);
+  \end{tikzpicture}
+  \par\vspace{.35cm}\raggedright
+  \hint{Sơ đồ giản lược theo \hiflowref{Hình 2 và §3.2--3.6}. Motion VAE được học trước, rồi giữ cố định khi học TMDiT.}
+\end{frame}
+
+\begin{frame}{Motion VAE nén cả thời gian lẫn khung xương}
+  \lead{Bộ sinh làm việc trên latent, một chuỗi đặc trưng gọn hơn pose.}
+  \centering
+  \begin{tikzpicture}[stagebox/.append style={minimum height=1.24cm}]
+    \node[stagebox,text width=3.40cm] (pose) at (0,0) {\textbf{Clip thật}\\120 khung hình pose};
+    \node[orangebox,text width=3.34cm] (lat) at (4.72,0) {\textbf{Latent}\\30 khung, mỗi khung 6 vùng};
+    \node[stagebox,text width=3.40cm] (recon) at (9.44,0) {\textbf{Clip dựng lại}\\120 khung hình pose};
+    \draw[stagearrow] (pose) -- node[above,tensor]{Encoder} (lat);
+    \draw[stagearrow] (lat) -- node[above,tensor]{Decoder} (recon);
+  \end{tikzpicture}
+  \par\vspace{.35cm}\raggedright
+  \begin{itemize}\setlength{\itemsep}{.12cm}
+    \item \textbf{Theo thời gian.} Encoder tổng hợp chuyển động qua nhiều khung. Chuỗi đầu ra ngắn khoảng bốn lần.
+    \item \textbf{Theo khung xương.} Encoder dùng các liên kết giữa khớp rồi gom thành sáu vùng latent gồm thân, chậu, hai tay và hai chân.
+    \item \textbf{Vì sao?} Bộ sinh xử lý ít vị trí hơn mà biểu diễn vẫn phân biệt được các vùng cơ thể để dựng lại chuyển động.
+  \end{itemize}
+  \hint{Số khung trong sơ đồ là ví dụ minh họa. \hiflowref{§3.5 và §4.1}.}
+\end{frame}
+
+\begin{frame}{VAE học dựng lại clip ở nhiều độ dài}
+  \lead{Decoder cần dựng được chuyển động từ latent ở nhiều độ dài.}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.47\textwidth}
+      \begin{block}{Tái tạo ở độ dài gốc}
+        Nén clip 120 khung pose thành 30 khung latent. Decoder dựng lại clip 120 khung và so với clip thật.
+      \end{block}
+    \end{column}
+    \begin{column}{.49\textwidth}
+      \begin{block}{Tái tạo sau khi giảm khung}
+        Trên một phần batch, giảm số khung latent và pose thật theo cùng tỷ lệ. Ví dụ, giải mã 15 khung latent thành 60 khung pose và so với clip thật đã giảm còn 60 khung.
+      \end{block}
+    \end{column}
+  \end{columns}
+  \vspace{.26cm}
+  \raggedright
+  Khi VAE đã học xong, encoder tạo latent đích cho flow. Decoder được dùng lại ở cuối quá trình sinh.
+  \par\medskip
+  \hint{\hiflowref{§3.6, mục huấn luyện hai giai đoạn}.}
+\end{frame}
+
+\begin{frame}{TMDiT quyết định cập nhật chuyển động ra sao}
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{.53\textwidth}
+      \begin{itemize}\setlength{\itemsep}{.17cm}
+        \item \textbf{Đầu vào.} Latent hiện tại và các token câu do CLIP mã hóa. Mạng cũng nhận mức thời gian và tiến độ sinh.
+        \item \textbf{Vì sao có hai nhánh?} Câu và chuyển động có đặc trưng riêng. Attention chung giúp nối cụm “đi theo vòng tròn” với diễn biến của quỹ đạo.
+        \item \textbf{Xử lý riêng rồi chia sẻ.} Các lớp đầu có tham số riêng theo từng nhánh. Các lớp cuối chia sẻ tham số để học biểu diễn chung.
+        \item \textbf{Đầu ra.} Nhánh chuyển động dự đoán vận tốc trong không gian latent. Flow dùng dự đoán này để cập nhật chuỗi một bước.
+      \end{itemize}
+    \end{column}
+    \begin{column}{.42\textwidth}
+      \centering
+      \includegraphics[width=\linewidth,height=4.85cm,keepaspectratio]{motionhiflow-figure-3a.png}
+      \par\smallskip
+      \hint{\hiflowref{Hình 3(a) và §3.5}. Hai nhánh gặp nhau ở khối Attention.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Joint RoPE cho TMDiT biết vị trí của khớp}
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{.58\textwidth}
+      \lead{Ba thông tin đi cùng mỗi token chuyển động.}
+      \begin{enumerate}\setlength{\itemsep}{.14cm}
+        \item \textbf{Khi nào?} Vị trí của token trong chuỗi thời gian.
+        \item \textbf{Ở đâu?} Tọa độ 2D so với chậu trong tư thế tham chiếu chữ T.
+        \item \textbf{Cách gốc bao nhiêu bậc?} Độ sâu của khớp tính theo các kết nối từ gốc chậu.
+      \end{enumerate}
+      \smallskip
+      \hint{Vị trí thời gian giúp liên hệ bước chân trước với bước sau. Tọa độ và độ sâu cho attention thêm thông tin về quan hệ giữa các vùng cơ thể.}
+    \end{column}
+    \begin{column}{.38\textwidth}
+      \centering
+      \includegraphics[width=.94\linewidth,height=5.10cm,keepaspectratio]{motionhiflow-figure-3.png}
+      \par\smallskip
+      \hint{\hiflowref{Hình 3(b) và §3.5}.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Flow Matching chia quá trình sinh thành ba mức}
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{.58\textwidth}
+      \lead{Số khung latent tăng qua mỗi mức.}
+      \begin{enumerate}\setlength{\itemsep}{.15cm}
+        \item \textbf{Thô, 10 khung.} Từ nhiễu, hình thành hướng di chuyển và các tư thế chính.
+        \item \textbf{Giữa, 20 khung.} Bổ sung các trạng thái giữa những tư thế đã có.
+        \item \textbf{Đầy đủ, 30 khung.} Tinh chỉnh chi tiết và hoàn tất chuỗi để giải mã.
+      \end{enumerate}
+      \smallskip
+      \hint{Ví dụ theo tỷ lệ $1/3$, $2/3$ và $1$ của bài báo. Ở mỗi mức, TMDiT được gọi nhiều lần để cập nhật toàn bộ chuỗi theo cùng câu mô tả.}
+    \end{column}
+    \begin{column}{.37\textwidth}
+      \centering
+      \includegraphics[width=.96\linewidth,height=5.40cm,keepaspectratio]{motionhiflow-figure-2.png}
+      \par\smallskip
+      \hint{\hiflowref{trích Hình 2(a), §3.4 và §4.1}.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Flow học gì ở một mức?}
+  \lead{Ví dụ ở mức giữa. Cả hai đầu đoạn có 20 khung latent.}
+  \centering
+  \begin{tikzpicture}[stagebox/.append style={minimum height=1.58cm}]
+    \node[stagebox,text width=4.20cm] (start) at (0,0) {\textbf{Điểm đầu}\\Latent thô của clip thật\\tăng số khung, còn nhiều nhiễu};
+    \node[orangebox,text width=2.50cm] (sample) at (4.90,0) {\textbf{Điểm học}\\Trộn giữa hai đầu};
+    \node[stagebox,text width=4.20cm] (end) at (9.80,0) {\textbf{Điểm cuối}\\Latent thật ở mức giữa,\\ít nhiễu hơn};
+    \draw[stagearrow] (start) -- (sample);
+    \draw[stagearrow] (sample) -- (end);
+  \end{tikzpicture}
+  \par\vspace{.31cm}\raggedright
+  \begin{itemize}\setlength{\itemsep}{.12cm}
+    \item Từ một clip thật và một mẫu nhiễu, dựng cả hai đầu của đoạn flow. Điểm đầu dùng chuyển động từ mức trước. Điểm cuối dùng chi tiết ở mức hiện tại.
+    \item Chọn một điểm giữa hai đầu. TMDiT đọc điểm đó và câu mô tả, rồi học dự đoán hướng dịch từ đầu đến cuối đoạn.
+  \end{itemize}
+  \hint{Ở mức đầu tiên, điểm đầu chỉ là nhiễu. \hiflowref{Hình 2(b) và §3.4}.}
+\end{frame}
+
+\begin{frame}{Cách bàn giao giữa hai mức khi sinh}
+  \lead{Khi chuyển từ 10 lên 20 khung, đầu ra mức thô vẫn còn nhiễu.}
+  \centering
+  \begin{tikzpicture}[stagebox/.append style={minimum height=1.62cm}]
+    \node[stagebox,text width=3.63cm] (clean) at (0,0) {\textbf{1. Tách nhiễu}\\Ước lượng phần chuyển động đã hình thành};
+    \node[orangebox,text width=3.64cm] (up) at (4.71,0) {\textbf{2. Tăng số khung}\\Nội suy phần chuyển động lên 20 khung};
+    \node[stagebox,text width=3.64cm] (noise) at (9.42,0) {\textbf{3. Trộn lại nhiễu}\\Lấy nhiễu ở độ dài mới từ cùng mẫu ban đầu};
+    \draw[stagearrow] (clean) -- (up);
+    \draw[stagearrow] (up) -- (noise);
+  \end{tikzpicture}
+  \par\vspace{.37cm}\raggedright
+  \begin{block}{Vì sao tách rồi mới trộn lại?}
+    Hai mức dùng chuỗi nhiễu có độ dài khác nhau. Nội suy trên phần chuyển động giữ lại bố cục đã có. Trộn với nhiễu ở độ dài mới tạo điểm bắt đầu giống cách mức tiếp theo đã được huấn luyện.
+  \end{block}
+  \smallskip
+  \hint{\hiflowref{§3.4 và Thuật toán 1}.}
+\end{frame}
+
+\begin{frame}{Ví dụ sinh một người đi theo vòng tròn}
+  \centering
+  \begin{tikzpicture}[stagebox/.append style={minimum height=1.50cm}]
+    \node[stagebox,text width=2.67cm] (coarse) at (0,0) {\textbf{10 khung latent}\\Dựng đường vòng};
+    \node[orangebox,text width=2.67cm] (mid) at (3.37,0) {\textbf{20 khung latent}\\Tinh chỉnh chuyển tiếp};
+    \node[orangebox,text width=2.67cm] (fine) at (6.74,0) {\textbf{30 khung latent}\\Hoàn thiện bước chân};
+    \node[stagebox,text width=2.67cm] (pose) at (10.11,0) {\textbf{120 khung pose}\\Chuỗi 3D đầu ra};
+    \draw[stagearrow] (coarse) -- (mid);
+    \draw[stagearrow] (mid) -- (fine);
+    \draw[stagearrow] (fine) -- (pose);
+  \end{tikzpicture}
+  \par\vspace{.40cm}\raggedright
+  \begin{enumerate}\setlength{\itemsep}{.15cm}
+    \item Từ câu mô tả và một mẫu nhiễu, chạy flow mức thô. TMDiT dự đoán các cập nhật để chuyển động dần bám theo quỹ đạo vòng tròn.
+    \item Chuyển lên 20 rồi 30 khung latent. Ở mỗi mức, TMDiT tiếp tục đọc cùng câu và tinh chỉnh chuỗi nhận từ mức trước.
+    \item Decoder đổi chuỗi latent hoàn chỉnh thành các tư thế 3D liên tiếp.
+  \end{enumerate}
+  \hint{Đây là ví dụ minh họa luồng sinh. \hiflowref{Hình 1--2 và §3.6}.}
+\end{frame}
