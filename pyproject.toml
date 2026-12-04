@@ -49,6 +49,16 @@ articulatory-hierarchical-flow-matching = [
     "sacrebleu>=2.3,<3",
 ]
 
+articulator-spectral-flow = [
+    "torch>=2.6",
+    "transformers>=4.45,<6",
+    "sentencepiece>=0.2",
+    "smplx>=0.1.28",
+    "scipy>=1.10",
+    "sacrebleu>=2.3,<3",
+    "scikit-learn>=1.4",
+]
+
 slp-multirate = [
     "torch>=2.2",
     "transformers>=4.45,<6",
@@ -58,9 +68,10 @@ slp-multirate = [
 
 [tool.setuptools.packages.find]
 where = ["src", "."]
-include = ["slp", "slp.*", "methods", "methods.slp_multirate", "methods.slp_multirate.*", "methods.relikflow", "methods.relikflow.*", "methods.articulatory_hierarchical_flow_matching"]
+include = ["slp", "slp.*", "methods", "methods.slp_multirate", "methods.slp_multirate.*", "methods.relikflow", "methods.relikflow.*", "methods.articulatory_hierarchical_flow_matching", "methods.articulator_spectral_flow"]
 
 [tool.setuptools.package-data]
+"methods.articulator_spectral_flow" = ["config.yaml", "*.md"]
 "methods.articulatory_hierarchical_flow_matching" = ["config.yaml", "*.md"]
 "methods.relikflow" = ["config.yaml", "assets.lock.json"]
 "methods.slp_multirate" = ["configs/*.yaml", "configs/pilots/*.yaml", "configs/variants/*.yaml"]

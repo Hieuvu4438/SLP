@@ -1,0 +1,86 @@
+eval:
+  metrics: [soke_dtw_jpe_body, soke_dtw_jpe_hand, soke_dtw_pa_jpe_body, soke_dtw_pa_jpe_hand]
+  primary_metric: soke_dtw_pa_jpe_hand
+  higher_is_better: false
+
+train:
+  deterministic: false
+
+method:
+  device: cuda
+  export_predictions: true
+  retrieval_tokens: 0
+  retrieval_representative: first
+  retrieval_source_time: 0.0
+  retrieval_source_dropout: 0.0
+  retrieval_source_uniform_mix: 0.0
+  retrieval_proximal_gain: 1.0
+  retrieval_dc_gain: 1.0
+  retrieval_dynamics_gain: 1.0
+  text:
+    backend: mbart
+    model: third_party/SOKE/deps/mbart-h2s-csl-phoenix
+    max_tokens: 128
+    finetune: false
+    byte_dim: 96
+  model:
+    mode: spectral
+    width: 256
+    depth: 6
+    heads: 8
+    dropout: 0.1
+    event_gate: false
+  flow:
+    prediction: target
+    rotation_path: linear
+    cutoff_hz: 3.0
+    coupling: independent
+    spectral_ot_strength: 0.02
+    band_normalization: false
+    text_dropout: 0.1
+    semantic_weight: 0.0
+    semantic_checkpoint: null
+    detail_weight: 0.25
+    rotation_weight: 0.1
+    fk_weight: 0.05
+    handshape_weight: 0.0
+    endpoint_jpe_weight: 0.0
+    trajectory_weight: 0.0
+    caption_response_weight: 0.0
+    caption_response_pairs: 4
+    fk_frames: 10
+  optimization:
+    batch_size: 16
+    bucket_window_batches: 0
+    text_cache_mib: 0
+    text_last_layers: 0
+    epochs: 100
+    resume_from: null
+    initialize_from: null
+    selection: best_flow
+    multilingual: false
+    lr: 0.0002
+    text_lr: 0.00002
+    weight_decay: 0.01
+    length_weight: 1.0
+    grad_clip: 1.0
+    scale_clips: 1024
+    train_limit: null
+    val_limit: null
+    log_every: 50
+    bf16: true
+  sampler:
+    use_retrieval: true
+    retrieval_gain: 1.0
+    retrieval_dc_gain: 1.0
+    retrieval_dc_part: all
+    retrieval_dynamics_gain: 1.0
+    steps: 5
+    solver: euler
+    guidance: 1.0
+    detail_guidance: null
+    guidance_steps: null
+    time_grid_power: 1.0
+    batch_size: 16
+    min_frames: 40
+    max_frames: 400
