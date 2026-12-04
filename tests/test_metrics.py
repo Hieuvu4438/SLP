@@ -23,7 +23,7 @@ def test_evaluate_length_mismatch():
 import numpy as np  # noqa: E402
 
 from slp.evaluation.metrics import (  # noqa: E402
-    _pairwise_jpe, dtw_cost, dtw_jpe, dtw_jpe_norm, sibleu4, sibleu_unigram)
+    _dtw, _pairwise_jpe, dtw_cost, dtw_jpe, dtw_jpe_norm, sibleu4, sibleu_unigram)
 
 
 def _seq(T, J=4, seed=0):
@@ -49,6 +49,12 @@ def test_dtw_cost_known_example():
     cost = np.array([[1.0, 2.0], [3.0, 4.0]])
     acc, n = dtw_cost(cost)  # diagonal 1+4=5 (vs 1+2+4, 1+3+4)
     assert acc == pytest.approx(5.0) and n == 2
+
+
+@pytest.mark.parametrize("shape", [(1, 7), (12, 1), (15, 13), (13, 15)])
+def test_dtw_rows_match_vectorized_trace_with_ties(shape):
+    costs = np.random.default_rng(523).integers(0, 5, size=shape).astype(float)
+    assert dtw_cost(costs) == _dtw(costs, trace=True)[:2]
 
 
 def test_dtw_norm_equals_accumulated_over_path():

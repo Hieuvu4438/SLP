@@ -23,6 +23,7 @@ class TextEncoder(nn.Module):
         self.backend = backend
         self.max_tokens = max_tokens
         self.finetune = finetune
+        self.tuned_tail = 0
         self.id_map = None
         if backend == "bytes":
             self.encoder = nn.Embedding(258, byte_dim)
@@ -55,13 +56,23 @@ class TextEncoder(nn.Module):
         else:
             raise ValueError("text.backend must be mbart or bytes")
 
+    def unfreeze_last_layers(self, count: int) -> None:
+        """Train a frozen mBART suffix with deterministic encoder features."""
+        if self.backend != "mbart" or self.finetune or not 1 <= count <= len(self.encoder.layers):
+            raise ValueError("partial text tuning requires a frozen mBART and a valid layer count")
+        self.tuned_tail = count
+        for layer in self.encoder.layers[-count:]:
+            layer.requires_grad_(True)
+        self.encoder.layer_norm.requires_grad_(True)
+        self.encoder.eval()
+
     @property
     def trained(self) -> bool:
-        return self.backend == "bytes" or self.finetune
+        return self.backend == "bytes" or self.finetune or self.tuned_tail > 0
 
     def train(self, mode: bool = True):
         super().train(mode)
-        if not self.trained:
+        if not self.trained or self.tuned_tail:
             self.encoder.eval()
         return self
 

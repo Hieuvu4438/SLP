@@ -9,6 +9,11 @@ from typing import Callable
 
 import numpy as np
 
+try:
+    from numba import njit
+except ImportError:  # The reference NumPy implementation works without Numba.
+    njit = None
+
 
 def accuracy(preds, targets) -> float:
     preds, targets = np.asarray(preds), np.asarray(targets)
@@ -49,8 +54,40 @@ def _pairwise_jpe(gen: np.ndarray, ref: np.ndarray, align_idx: int = 0) -> np.nd
 
 def dtw_cost(cost: np.ndarray) -> tuple[float, int]:
     """Exact DTW on a cost matrix. Returns (accumulated cost, warping-path length)."""
+    cost = np.asarray(cost, dtype=np.float64)
+    if _fast_dtw_cost is not None and cost.ndim == 2 and cost.size and np.isfinite(cost).all():
+        return _fast_dtw_cost(np.ascontiguousarray(cost))
     value, length, _ = _dtw(cost, trace=False)
     return value, length
+
+
+def _dtw_cost_rows(cost: np.ndarray) -> tuple[float, int]:
+    """Row-buffered form of the same recursion and diagonal/up/left tie break."""
+    r, c = cost.shape
+    prev = np.full(c + 1, np.inf)
+    row = np.full(c + 1, np.inf)
+    prev_len = np.zeros(c + 1, dtype=np.int64)
+    row_len = np.zeros(c + 1, dtype=np.int64)
+    prev[0] = 0.
+    for i in range(r):
+        for j in range(1, c + 1):
+            best = prev[j - 1]
+            length = prev_len[j - 1]
+            if prev[j] < best:
+                best = prev[j]
+                length = prev_len[j]
+            if row[j - 1] < best:
+                best = row[j - 1]
+                length = row_len[j - 1]
+            row[j] = cost[i, j - 1] + best
+            row_len[j] = length + 1
+        prev, row = row, prev
+        prev_len, row_len = row_len, prev_len
+        row[0] = np.inf
+    return prev[c], prev_len[c]
+
+
+_fast_dtw_cost = njit(_dtw_cost_rows) if njit is not None else None
 
 
 def dtw_path(cost: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -350,9 +387,9 @@ def soke_kinematics(seqs, sigma: float = 2.0) -> dict[str, np.ndarray]:
     fk = default_fk()
     out = {k: [] for k in ("body_speed", "body_accel", "hand_speed", "hand_accel")}
     for x in seqs:
-        j, l, r = (a.cpu().numpy() for a in fk(np.asarray(x)))
-        body = j[:, UPPER_BODY_IDX] - j[:, :1]
-        hand = np.concatenate([l - l[:, :1], r - r[:, :1]], 1)
+        joints, left, right = (a.cpu().numpy() for a in fk(np.asarray(x)))
+        body = joints[:, UPPER_BODY_IDX] - joints[:, :1]
+        hand = np.concatenate([left - left[:, :1], right - right[:, :1]], 1)
         for part, pts in (("body", body), ("hand", hand)):
             sp, ac = lowpass_kinematics(pts, sigma)
             out[f"{part}_speed"].append(sp)

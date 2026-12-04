@@ -14,6 +14,21 @@ import torch.nn.functional as F
 EPS = 1e-8
 
 
+def quat_product(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    """Hamilton product with broadcastable leading dimensions and scalar-first inputs."""
+    a, b = torch.broadcast_tensors(a, b)
+    aw, av = a[..., :1], a[..., 1:]
+    bw, bv = b[..., :1], b[..., 1:]
+    w = aw * bw - (av * bv).sum(-1, keepdim=True)
+    v = aw * bv + bw * av + torch.linalg.cross(av, bv, dim=-1)
+    return torch.cat((w, v), dim=-1)
+
+
+def quat_inverse(q: torch.Tensor) -> torch.Tensor:
+    """Inverse of a unit quaternion."""
+    return torch.cat((q[..., :1], -q[..., 1:]), dim=-1)
+
+
 # --------------------------------------------------------------------------- conversions
 def aa_to_quat(aa: torch.Tensor) -> torch.Tensor:
     """Axis-angle (rotation vector) -> unit quaternion (w >= 0 for |angle| <= pi)."""

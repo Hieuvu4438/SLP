@@ -52,7 +52,8 @@ class RunContext:
             json.dump(metrics, f, indent=2)
 
 
-def create_run(cfg: dict, seed: int, experiment: str, split: str) -> RunContext:
+def create_run(cfg: dict, seed: int, experiment: str, split: str, *,
+               source_git: dict | None = None) -> RunContext:
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     run_dir = RUNS_DIR / experiment / cfg["method_name"] / f"seed{seed}_{stamp}"
     run_dir.mkdir(parents=True, exist_ok=False)
@@ -60,7 +61,7 @@ def create_run(cfg: dict, seed: int, experiment: str, split: str) -> RunContext:
     cfg = {**cfg, "seed": seed, "experiment": experiment, "eval_split": split}
     config_lib.dump(cfg, run_dir / "config.yaml")
 
-    git = git_info()
+    git = git_info() if source_git is None else source_git
     meta = {
         "experiment": experiment,
         "method": cfg["method_name"],

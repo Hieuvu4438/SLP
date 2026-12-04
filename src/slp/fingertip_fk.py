@@ -10,15 +10,23 @@ from slp.evaluation.smplx_fk import SOKE_SHAPE, SMPLXJoints
 
 
 class SigningEndpointLoss(nn.Module):
-    """Use the evaluation rig, skinning only the ten evaluated fingertip vertices."""
+    """Differentiable SOKE FK on the mesh vertices required by the requested joints."""
 
-    def __init__(self, stats):
+    def __init__(self, stats, *, full_hands=False):
         super().__init__()
         ref = SMPLXJoints(device="cpu", stats=stats)
         layer = ref.layer
         tips = torch.cat((ref.lreg[4::4], ref.rreg[4::4])).argmax(1)
         # The first extra SMPL-X joint (55) is the nose in the SOKE evaluator.
         vertices = torch.cat((tips, layer.vertex_joint_selector.extra_joints_idxs[:1]))
+        hand_regressor = None
+        if full_hands:
+            regressor = torch.cat((ref.lreg, ref.rreg))
+            support = torch.nonzero(regressor.abs().sum(0), as_tuple=True)[0]
+            extra = support[~torch.isin(support, vertices)]
+            vertices = torch.cat((vertices, extra))
+            hand_regressor = regressor[:, vertices].contiguous()
+        self.register_buffer("hand_regressor", hand_regressor)
         neutral = layer.v_template + torch.einsum(
             "vcb,b->vc", layer.shapedirs, torch.as_tensor(SOKE_SHAPE)
         )
@@ -53,8 +61,7 @@ class SigningEndpointLoss(nn.Module):
             order.extend(children)
         self.register_buffer("restore_order", torch.argsort(torch.tensor(order)))
 
-    def landmarks(self, features: Tensor) -> tuple[Tensor, Tensor, Tensor]:
-        """World-space joints, ten fingertips and nose in metres, flattened over frames."""
+    def _skinned_points(self, features: Tensor) -> tuple[Tensor, Tensor]:
         from smplx.lbs import batch_rodrigues
 
         raw = features.float().reshape(-1, features.shape[-1]) * self.std + self.mean
@@ -91,7 +98,31 @@ class SigningEndpointLoss(nn.Module):
         tip_r = torch.einsum("vj,njxy->nvxy", self.point_skinning, world_r)
         tip_t = torch.einsum("vj,njx->nvx", self.point_skinning, offsets)
         points = (tip_r @ tip_v.unsqueeze(-1)).squeeze(-1) + tip_t
-        return world_t, points[:, :10].reshape(n, 2, 5, 3), points[:, 10]
+        return world_t, points
+
+    def landmarks(self, features: Tensor) -> tuple[Tensor, Tensor, Tensor]:
+        """World-space joints, ten fingertips and nose in metres, flattened over frames."""
+        world_t, points = self._skinned_points(features)
+        return world_t, points[:, :10].reshape(-1, 2, 5, 3), points[:, 10]
+
+    def hands(self, features: Tensor) -> Tensor:
+        """Regress the exact 21 SOKE mesh joints of each hand in metres."""
+        if self.hand_regressor is None:
+            raise ValueError("The rig must be initialized with full_hands=True")
+        _, points = self._skinned_points(features)
+        hands = torch.einsum("jv,nvc->njc", self.hand_regressor, points)
+        return hands.reshape(*features.shape[:-1], 2, 21, 3)
+
+    def benchmark_landmarks(self, features: Tensor) -> tuple[Tensor, Tensor]:
+        """Selected upper-body and all SOKE hand landmarks, root-relative in centimetres."""
+        if self.hand_regressor is None:
+            raise ValueError("The rig must be initialized with full_hands=True")
+        joints, points = self._skinned_points(features)
+        body = torch.cat((joints[:, [12, 16, 17, 18, 19, 20, 21]], points[:, 10:11]), dim=1)
+        body = 100 * (body - joints[:, :1])
+        hands = torch.einsum("jv,nvc->njc", self.hand_regressor, points).reshape(-1, 2, 21, 3)
+        hands = 100 * (hands - hands[:, :, :1])
+        return body.reshape(*features.shape[:-1], 8, 3), hands.reshape(*features.shape[:-1], 2, 21, 3)
 
     def positions(self, features: Tensor, *, shoulder_relative=False) -> tuple[Tensor, Tensor]:
         """Return wrist and fingertip positions relative to their anchors in centimetres."""
