@@ -106,7 +106,8 @@ class SkeletonFK(nn.Module):
         self.n_support = len(S)
 
     # ------------------------------------------------------------------ core
-    def forward(self, rotmats: torch.Tensor, expr: torch.Tensor | None = None) -> dict:
+    def forward(self, rotmats: torch.Tensor, expr: torch.Tensor | None = None, *,
+                return_transforms: bool = False) -> dict:
         """rotmats [...,41,3,3] physical joint rotations; expr [...,10] raw SMPL-X coefficients."""
         lead = rotmats.shape[:-3]
         R = rotmats.reshape(-1, N_FEAT_JOINTS, 3, 3)
@@ -140,6 +141,8 @@ class SkeletonFK(nn.Module):
         out = {"pelvis": tg[:, 0], "body": body,
                "lhand": torch.einsum("ks,nsc->nkc", self.lreg, verts),
                "rhand": torch.einsum("ks,nsc->nkc", self.rreg, verts)}
+        if return_transforms:
+            out.update(joint_positions=tg, joint_rotations=Rg)
         return {k: o.reshape(*lead, *o.shape[1:]) for k, o in out.items()}
 
     # ------------------------------------------------------------------ helpers

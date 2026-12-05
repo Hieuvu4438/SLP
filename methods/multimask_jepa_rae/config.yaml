@@ -1,0 +1,57 @@
+data:
+  name: phoenix_smplx
+
+eval:
+  metrics: [soke_dtw_jpe_body, soke_dtw_jpe_hand, soke_dtw_pa_jpe_hand,
+            soke_speed_ratio_hand, soke_accel_ratio_hand]
+  primary_metric: soke_dtw_jpe_hand
+  higher_is_better: false
+
+method:
+  device: auto
+  precision: bf16
+  fps: 20
+  source_fps: {phoenix: 25, csl: 30}
+  corpora: [phoenix_smplx, csl_smplx, how2sign_smplx_soke]
+  smplx_dir: null
+  soke_stats: null
+  patch: 2
+  crop_lengths: [64, 96, 128, 192]
+  max_frames: 640
+  min_coverage: 0.9
+  corpus_power: 0.5
+  microbatch: 4
+  clips_per_update: 32
+  token_budget: 12800  # per microbatch, padded joint-patch slots
+  bucket_frames: 32
+  train_limit: null
+  val_limit: null
+  validate_every: 2000
+  seed: 17
+  probe_clips_per_corpus: 24
+  encoder: {width: 192, heads: 6, local_blocks: 2, global_blocks: 4, dropout: 0.1}
+  predictor: {width: 128, heads: 4, blocks: 3, dropout: 0.1}
+  mask:
+    probs: {ham: 0.30, cam: 0.25, spm: 0.25, tam: 0.15, random: 0.05}
+    control: structured  # structured | random_matched | whole_joint
+    boundary: heuristic  # heuristic | random | jitter
+  codec:
+    latent_dim: 64
+    compressor_heads: 4
+    decoder: {width: 192, heads: 6, local_blocks: 2, global_blocks: 2, dropout: 0.1}
+  loss: {geo: 0.1, fk: 0.5, hand: 1.0, location: 0.5, velocity: 0.25}
+  text:
+    model: facebook/mbart-large-cc25
+    revision: f417e5563320b2cc8aabe4329d986b238809067f
+    local_files_only: true
+    max_tokens: 128
+  flow: {width: 384, depth: 8, heads: 8, dropout: 0.1, text_dropout: 0.1,
+         heun_steps: 25, cfg: 1.0}
+  optim: {betas: [0.9, 0.99], weight_decay: 0.01, grad_clip: 1.0, min_lr: 1.0e-5}
+  stages:
+    c1: {steps: 80000, warmup: 2000, lr: 2.0e-4, ema_start: 0.996, ema_end: 1.0,
+         random_encoder_control: false}
+    c2: {steps: 80000, warmup: 2000, lr: 2.0e-4}
+    c3: {steps: 15000, warmup: 500, lr: 1.0e-4, noise_stds: [0.0]}
+    c4: {steps: 100000, warmup: 3000, lr: 2.0e-4}
+    length: {steps: 10000, warmup: 500, lr: 2.0e-4}
