@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "signrae"
+version = "0.1.0"
+description = "SignRAE benchmark implementation for text-to-3D sign language production"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24,<3",
+    "torch>=2.6,<3",
+    "PyYAML>=6,<7",
+    "transformers>=4.51,<6",
+    "sentencepiece>=0.2,<1",
+    "protobuf>=4,<8",
+    "smplx==0.1.28",
+]
+
+[project.scripts]
+signrae = "signrae.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+namespaces = false
+
+[tool.setuptools.package-data]
+signrae = ["config.yaml"]
