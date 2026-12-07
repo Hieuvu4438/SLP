@@ -100,7 +100,8 @@ class Trainer:
     def make_flow(self):
         keys = ("width", "depth", "heads", "dropout")
         args = {key: self.hp["flow"][key] for key in keys}
-        return LatentFlow(self.hp["codec"]["latent_dim"], self.make_text(), **args).to(self.device)
+        return LatentFlow(self.hp["codec"]["latent_dim"], self.make_text(), **args,
+                          rotary_time=self.hp["flow"].get("rotary_time", False)).to(self.device)
 
     @torch.no_grad()
     def embed(self, items):
@@ -241,6 +242,9 @@ class Trainer:
         steps = int(opts["steps"])
         if steps < 1:
             raise ValueError(f"{name} requires at least one optimizer step")
+        snapshots = set(opts.get("snapshot_steps", ()))
+        if any(type(step) is not int or not 1 <= step <= steps for step in snapshots):
+            raise ValueError(f"{name}.snapshot_steps must be integers within the training budget")
         trainable = [p for p in model.parameters() if p.requires_grad]
         common = self.hp["optim"]
         optimizer = torch.optim.AdamW(trainable, lr=opts["lr"], betas=tuple(common["betas"]),
@@ -292,6 +296,10 @@ class Trainer:
             totals.add("observed_patches_per_update", tokens)
             if name == "c1":
                 model.update_teacher(step, steps, opts["ema_start"], opts["ema_end"])
+            if step in snapshots:
+                atomic_torch_save({"identity": self.identity, "model": model.state_dict(),
+                                   "stage": name, "step": step},
+                                  self.output / f"{name}.step{step:06d}.pt")
             if step == 1 or step % self.hp["validate_every"] == 0 or step == steps:
                 result = self.validate(name, model, source, val)
                 self.log(f"{name} step {step}/{steps} train={totals.values().get('loss'):.5f} "

@@ -5,6 +5,7 @@ from torch import nn
 from torch.nn import functional as F
 
 from slp import geometry as so3
+from slp.evaluation.smplx_fk import UPPER_BODY_IDX, _LHAND, _RHAND
 from slp.skeleton_fk import FEAT_TO_SMPLX, SkeletonFK
 
 MANUAL = tuple(FEAT_TO_SMPLX[:-1])
@@ -41,6 +42,17 @@ def export_soke(rot6, hand_mean, mean=None, std=None):
     aa = so3.matrix_to_aa(so3.rotation_6d_to_matrix(rot6.float())) - hand_mean
     raw = F.pad(aa.flatten(-2), (0, 13))
     return raw if mean is None else (raw - mean) / std
+
+
+def _hand_landmark_joint_ids():
+    """Associate each mesh fingertip with the preceding distal joint in SOKE order."""
+    result = []
+    for reg in (_LHAND, _RHAND):
+        joints = []
+        for row in reg:
+            joints.extend(row if isinstance(row, list) else [joints[-1]])
+        result.append(joints)
+    return result
 
 
 def graph_distances(parents):
@@ -150,12 +162,13 @@ class ManualGeometry(nn.Module):
             pos.append(pos[p] + (orient[p] @ (rest[j] - rest[p])))
         return torch.stack([pos[j] - pos[9] for j in WRISTS], -2)
 
-    def loss(self, pred, ref, available, confidence, stats, fps, weights, chunk=128):
+    def loss(self, pred, ref, available, confidence, stats, fps, weights, chunk=128,
+             *, frame_dt=None):
         with torch.autocast(device_type=pred.device.type, enabled=False):
             return self._loss(pred.float(), ref.float(), available, confidence.float(),
-                              stats, fps, weights, chunk)
+                              stats, fps, weights, chunk, frame_dt)
 
-    def _loss(self, pred, ref, available, confidence, stats, fps, weights, chunk):
+    def _loss(self, pred, ref, available, confidence, stats, fps, weights, chunk, frame_dt=None):
         aq = confidence * available
         raw = F.smooth_l1_loss(pred, ref, reduction="none")
         raw = (raw * stats.varying).sum(-1) / stats.varying.sum(-1).clamp_min(1)
@@ -170,6 +183,8 @@ class ManualGeometry(nn.Module):
         if not any(weights[name] for name in ("fk", "hand", "location", "velocity")):
             return losses["rot6"] + weights["geo"] * losses["geo"], losses
         index = torch.where(available.any(-1).flatten())[0]
+        if not index.numel():
+            raise ValueError("Geometry loss needs at least one observed pose")
         identity = torch.eye(3, device=pred.device)
         rot_pred = torch.where(available[..., None, None], rot_pred, identity)
         rot_ref = torch.where(available[..., None, None], rot_ref, identity)
@@ -178,7 +193,7 @@ class ManualGeometry(nn.Module):
             rows = []
             for frames in rotation.flatten(0, 1).index_select(0, index).split(chunk):
                 rows.append(self.points(frames))
-            keys = ("joint_positions", "joint_rotations", "lhand", "rhand")
+            keys = ("joint_positions", "joint_rotations", "lhand", "rhand", "body")
             result = {}
             for key in keys:
                 value = torch.cat([r[key] for r in rows])
@@ -191,8 +206,18 @@ class ManualGeometry(nn.Module):
         groups = [list(MANUAL[s]) for s in PARTS]
         coord = [d["joint_positions"] - d["joint_positions"][..., 9:10, :] for d in (p, q)]
         diff = coord[0] - coord[1]
-        losses["fk"] = part_mean([diff[..., g, :].abs().mean(-1) for g in groups],
-                                 [js[..., g] for g in groups])
+        if frame_dt is None:
+            losses["fk"] = part_mean([diff[..., g, :].abs().mean(-1) for g in groups],
+                                     [js[..., g] for g in groups])
+        else:
+            body_joints = [i if i < 55 else 15 for i in UPPER_BODY_IDX]
+            keys = ("body", "lhand", "rhand")
+            # Mesh landmark confidence follows its corresponding distal joint.
+            point_joints = [body_joints, *_hand_landmark_joint_ids()]
+            errors = [(p[k] - p["joint_positions"][..., 9:10, :]
+                       - q[k] + q["joint_positions"][..., 9:10, :]).abs().mean(-1)
+                      for k in keys]
+            losses["fk"] = part_mean(errors, [js[..., joints] for joints in point_joints])
         local_error = (self.local_fingertips(p) - self.local_fingertips(q)).abs().mean(-1)
         losses["hand"] = part_mean(local_error.unbind(-2), [js[..., tips] for tips in DISTAL_JOINTS])
         wrist = diff[..., WRISTS, :]
@@ -201,8 +226,12 @@ class ManualGeometry(nn.Module):
         loc_q = torch.cat((wq, wq.amin(-1, keepdim=True)), -1)
         losses["location"] = part_mean([wrist_diff.abs().mean(-1)], [loc_q])
         step = diff[:, 1:] - diff[:, :-1]
-        velocity = step.abs().mean(-1) * fps
         consecutive = torch.minimum(js[:, 1:], js[:, :-1])
+        if frame_dt is None:
+            velocity = step.abs().mean(-1) * fps
+        else:
+            consecutive = consecutive * (frame_dt > 0)[..., None]
+            velocity = step.abs().mean(-1) / frame_dt.clamp_min(1e-4)[..., None]
         losses["velocity"] = part_mean([velocity[..., g] for g in groups],
                                        [consecutive[..., g] for g in groups])
         total = losses["rot6"] + weights["geo"] * losses["geo"]

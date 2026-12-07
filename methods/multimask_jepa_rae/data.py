@@ -2,6 +2,7 @@
 
 import hashlib
 import math
+import os
 import pickle
 from collections import defaultdict
 from dataclasses import dataclass
@@ -130,8 +131,14 @@ def collate(samples, patch):
     return Batch(x, available, available.float(), valid, [s[2] for s in samples], lengths)
 
 
-def load_clip(clip, hand_mean, fps, crop=None, rng=None, *, start=None):
-    x, a = resample_features(torch.from_numpy(read_raw(clip.path)), hand_mean, clip.fps, fps)
+def load_clip(clip, hand_mean, fps, crop=None, rng=None, *, start=None, cache=None):
+    key = (clip.path, clip.fps)
+    if cache is not None and key in cache:
+        x, a = cache[key]
+    else:
+        x, a = resample_features(torch.from_numpy(read_raw(clip.path)), hand_mean, clip.fps, fps)
+        if cache is not None:
+            cache[key] = (x, a)
     if crop is not None and len(x) > crop:
         start = int(rng.integers(len(x) - crop + 1)) if start is None else start
         x, a = x[start:start + crop], a[start:start + crop]
@@ -144,7 +151,10 @@ class BatchSource:
     def __init__(self, clips, hand_mean, options, *, crop_lengths=()):
         self.hand_mean = hand_mean
         self.options = options
+        if os.environ.get("MULTIMASK_FAST_BATCH") == "1":
+            self.options = options | {"microbatch": 16, "token_budget": 51200}
         self.crop_lengths = crop_lengths
+        self.cache = {}
         corpora = defaultdict(list)
         for clip in clips:
             corpora[clip.corpus].append(clip)
@@ -170,7 +180,7 @@ class BatchSource:
         for bucket, assignments in buckets.items():
             size = self.capacity((bucket + 1) * self.options["bucket_frames"])
             for start in range(0, len(assignments), size):
-                samples = [load_clip(c, self.hand_mean, self.options["fps"], crop, rng)
+                samples = [load_clip(c, self.hand_mean, self.options["fps"], crop, rng, cache=self.cache)
                            for c, crop in assignments[start:start + size]]
                 yield collate(samples, self.options["patch"])
 
@@ -187,7 +197,8 @@ class BatchSource:
                     break
                 size -= 1
             samples = [load_clip(c, self.hand_mean, self.options["fps"], crop,
-                                 start=max(0, (c.length - crop) // 2) if crop else None)
+                                 start=max(0, (c.length - crop) // 2) if crop else None,
+                                 cache=self.cache)
                        for c in clips[position:position + size]]
             yield collate(samples, self.options["patch"])
             position += size

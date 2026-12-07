@@ -22,6 +22,15 @@ def mlp(width, dropout=0.0, ratio=4):
                          nn.Linear(ratio * width, width), nn.Dropout(dropout))
 
 
+def rotary(value, positions):
+    half = value.shape[-1] // 2
+    freq = torch.exp(torch.arange(half, device=value.device) * (-math.log(10_000) / half))
+    theta = positions.float()[:, None] * freq
+    a, b = value.chunk(2, -1)
+    c, s = theta.cos().to(value.dtype), theta.sin().to(value.dtype)
+    return torch.cat((a * c - b * s, b * c + a * s), -1)
+
+
 class Attention(nn.Module):
     def __init__(self, width, heads, dropout=0.0):
         super().__init__()
@@ -33,10 +42,12 @@ class Attention(nn.Module):
         self.kv = nn.Linear(width, 2 * width)
         self.out = nn.Linear(width, width)
 
-    def forward(self, query, source, keys, bias=None, compatible=None, queries=None):
+    def forward(self, query, source, keys, bias=None, compatible=None, queries=None, *, rotary_positions=None):
         q = self.q(query).unflatten(-1, (self.heads, -1)).transpose(1, 2)
         k, v = self.kv(source).unflatten(-1, (2, self.heads, -1)).unbind(-3)
         k, v = k.transpose(1, 2), v.transpose(1, 2)
+        if rotary_positions is not None:
+            q, k = rotary(q, rotary_positions), rotary(k, rotary_positions)
         allowed = keys[:, None, None, :]
         if compatible is not None:
             allowed = allowed & compatible[None, None, :, :]

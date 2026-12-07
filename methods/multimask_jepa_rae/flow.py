@@ -22,19 +22,22 @@ class FlowBlock(nn.Module):
         self.cross_norm = nn.LayerNorm(width)
         self.ffn = mlp(width, dropout)
 
-    def forward(self, x, valid, text, text_valid, cond):
+    def forward(self, x, valid, text, text_valid, cond, positions=None):
         a, b, gate, c, d, gate_ffn = self.modulation(cond[:, None]).chunk(6, -1)
         h = self.norm(x) * (1 + a) + b
-        x = x + gate * self.self_attn(h, h, valid, queries=valid)
+        x = x + gate * self.self_attn(h, h, valid, queries=valid, rotary_positions=positions)
         x = x + self.text_attn(self.cross_norm(x), text, text_valid, queries=valid)
         x = x + gate_ffn * self.ffn(self.norm(x) * (1 + c) + d)
         return x.masked_fill(~valid[..., None], 0)
 
 
 class LatentFlow(nn.Module):
-    def __init__(self, latent_dim, text_dim, width, depth, heads, dropout):
+    def __init__(self, latent_dim, text_dim, width, depth, heads, dropout, rotary_time=False):
         super().__init__()
         self.width = width
+        self.rotary_time = rotary_time
+        if rotary_time and (width // heads) % 2:
+            raise ValueError('Rotary attention requires even head dimensions')
         self.lift = nn.ModuleList(nn.Linear(latent_dim, width) for _ in PARTS)
         self.down = nn.ModuleList(nn.Linear(width, latent_dim) for _ in PARTS)
         self.part = nn.Embedding(3, width)
@@ -48,8 +51,11 @@ class LatentFlow(nn.Module):
     def forward(self, y, tau, text, text_valid, language, valid, drop=None):
         b, k, _, _ = y.shape
         x = torch.stack([layer(y[:, :, i]) for i, layer in enumerate(self.lift)], 2)
-        time = sinusoidal(torch.arange(k, device=y.device), self.width)
-        x = (x + time[:, None].to(x.dtype) + self.part.weight.to(x.dtype)).flatten(1, 2)
+        positions = torch.arange(k, device=y.device)
+        if not self.rotary_time:
+            x = x + sinusoidal(positions, self.width)[:, None].to(x.dtype)
+        x = (x + self.part.weight.to(x.dtype)).flatten(1, 2)
+        rotary_positions = positions.repeat_interleave(3) if self.rotary_time else None
         mask = valid.flatten(1)
         x = x.masked_fill(~mask[..., None], 0)
         cond = self.clock(sinusoidal(1000 * tau, self.width)) + self.lang(language)
@@ -59,7 +65,7 @@ class LatentFlow(nn.Module):
             keys = torch.where(drop[:, None, None], self.null.to(keys.dtype), keys)
             text_valid = torch.where(drop[:, None], first, text_valid)
         for layer in self.blocks:
-            x = layer(x, mask, keys, text_valid, cond)
+            x = layer(x, mask, keys, text_valid, cond, rotary_positions)
         h = self.norm(x).view(b, k, len(PARTS), self.width)
         v = torch.stack([layer(h[:, :, i]) for i, layer in enumerate(self.down)], 2)
         return v.masked_fill(~valid[..., None], 0)
@@ -76,9 +82,9 @@ class Duration(nn.Module):
         pooled = tokens.masked_fill(~mask[..., None], 0).sum(1) / mask.sum(1, keepdim=True).clamp_min(1)
         return self.head(torch.cat((pooled, self.language(language)), -1)).squeeze(-1)
 
-    def lengths(self, tokens, mask, language, max_frames):
+    def lengths(self, tokens, mask, language, max_frames, min_frames=2):
         log_frames = self(tokens, mask, language)
-        return log_frames.float().clamp(0, math.log1p(max_frames)).expm1().round().long().clamp(2, max_frames)
+        return log_frames.float().clamp(0, math.log1p(max_frames)).expm1().round().long().clamp(min_frames, max_frames)
 
 
 def linear_path(y, noise, tau, valid):
@@ -87,14 +93,25 @@ def linear_path(y, noise, tau, valid):
             (y - noise).masked_fill(~valid[..., None], 0))
 
 
-def flow_loss(model, y, valid, tokens, text_valid, language, text_dropout, generator):
+def flow_training_pair(model, y, valid, tokens, text_valid, language, text_dropout, generator):
     noise = torch.randn(y.shape, device=y.device, generator=generator)
     tau = torch.rand(len(y), device=y.device, generator=generator)
     drop = torch.rand(len(y), device=y.device, generator=generator) < text_dropout
     path, velocity = linear_path(y, noise, tau, valid)
     predicted = model(path, tau, tokens, text_valid, language, valid, drop).float()
+    return path, velocity, predicted, tau, drop
+
+
+def velocity_loss(predicted, velocity, valid):
     error = (predicted - velocity).square().mean(-1)
     return part_mean(error.unbind(-1), valid.unbind(-1))
+
+
+def flow_loss(model, y, valid, tokens, text_valid, language, text_dropout, generator):
+    _, velocity, predicted, _, _ = flow_training_pair(
+        model, y, valid, tokens, text_valid, language, text_dropout, generator
+    )
+    return velocity_loss(predicted, velocity, valid)
 
 
 def guided_velocity(model, y, tau, tokens, mask, language, valid, scale):
