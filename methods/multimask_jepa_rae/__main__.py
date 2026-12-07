@@ -18,6 +18,7 @@ from slp.utils.seed import set_seed
 from .data import index_clips, load_clip
 from .pose import export_soke
 from .method import load_inference, load_training_splits, predict, save_inference
+from .soke_eval import PHOENIX_RAW, SOKE_ROOT, evaluate_phoenix, soke_bleu_from_hypotheses
 from .training import STAGES, Trainer
 
 
@@ -67,8 +68,25 @@ def main(argv=None):
     validate.add_argument("--data", nargs="+")
     validate.add_argument("--limit", type=int, help="evenly spaced validation clips per corpus")
     validate.add_argument("--device")
+    soke = modes.add_parser("evaluate-soke", help="evaluate PHOENIX with SOKE references at 25 fps")
+    soke.add_argument("--checkpoint", type=Path, required=True)
+    soke.add_argument("--flow-checkpoint", type=Path,
+                      help="compare a C4 checkpoint from the same run")
+    soke.add_argument("--split", choices=["val", "test"], default="val")
+    soke.add_argument("--output", type=Path, required=True)
+    soke.add_argument("--limit", type=int, help="validation smoke check size")
+    soke.add_argument("--device")
+    soke.add_argument("--cpu-threads", type=int, default=4)
+    soke.add_argument("--smplx-dir", type=Path)
+    bt = modes.add_parser("score-soke-bt", help="score ID-aligned pose-to-text hypotheses with SOKE BLEU")
+    bt.add_argument("--evaluation", type=Path, required=True)
+    bt.add_argument("--hypotheses", type=Path, required=True)
+    for command in (soke, bt):
+        command.add_argument("--soke-root", type=Path, default=SOKE_ROOT)
+        command.add_argument("--raw-root", type=Path, default=PHOENIX_RAW)
     generate = modes.add_parser("generate")
     generate.add_argument("--checkpoint", type=Path, required=True)
+    generate.add_argument("--flow-checkpoint", type=Path)
     generate.add_argument("--text", required=True)
     generate.add_argument("--lang", choices=["de_DGS", "zh_CSL", "en_ASL"], required=True)
     generate.add_argument("--output", type=Path, required=True)
@@ -77,11 +95,20 @@ def main(argv=None):
     if args.command == "validate":
         print(json.dumps(validate_checkpoint(args), indent=2))
         return
+    if args.command == "evaluate-soke":
+        report = evaluate_phoenix(args)
+        print(json.dumps({k: v for k, v in report.items() if k != "ids"}, indent=2))
+        return
+    if args.command == "score-soke-bt":
+        print(json.dumps(soke_bleu_from_hypotheses(args), indent=2))
+        return
     if args.command == "generate":
-        trainer = load_inference(args.checkpoint, args.device)
+        trainer = load_inference(args.checkpoint, args.device, flow_checkpoint=args.flow_checkpoint)
         pose = predict(trainer, [{"text": args.text, "lang": args.lang}], normalized=False)[0]
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        np.savez_compressed(args.output, soke_pose=pose, fps=trainer.hp["fps"])
+        configured = trainer.hp.get("v2", {}).get("inference_fps_by_language", {})
+        np.savez_compressed(args.output, soke_pose=pose,
+                            fps=configured.get(args.lang, trainer.hp["fps"]))
         return
 
     if args.cpu_threads is not None:
