@@ -4,6 +4,10 @@ status: exploring
 
 Tiền huấn luyện encoder chỉ từ pose, sau đó sinh chuỗi SMPL-X từ text và ngôn ngữ ký hiệu đích. [Proposal C](../../docs/multi_mask_SSL/03_MultiMask_JEPA_RAE_SLP.md) mô tả các giả thuyết và kế hoạch thí nghiệm. [Đối chiếu nghiên cứu và bằng chứng triển khai](RESEARCH.md) ghi quyết định về dữ liệu, kiến trúc và kết quả pilot.
 
+Kết quả của lượt PHOENIX seed 17, chẩn đoán từng stage và số liệu đối chứng nằm trong [báo cáo kết quả](docs/PHOENIX_SEED17_RESULTS.md) và [log 148 mốc](docs/PHOENIX_SEED17_TRAINING.csv). Cách chuẩn bị pose, chọn split và chấm test được ghi trong [giao thức SOKE](docs/SOKE_EVALUATION_PROTOCOL.md).
+
+[Chẩn đoán ghép cặp trên 519 clip PHOENIX dev](docs/PHOENIX_DEV_DIAGNOSTICS.md) kiểm tra codec, flow, caption và độ dài bằng các checkpoint đã lưu. [Pilot C4](docs/PHOENIX_C4_ENDPOINT_PILOT.md) ghi thiết lập tinh chỉnh và cách chọn checkpoint bằng SOKE dev.
+
 Dữ liệu packed SOKE trong repo chứa **40 khớp manual**. Encoder đọc 10 khớp thân và 15 khớp mỗi tay, ở 240D rot6d/frame. Khi xuất 133D, ba kênh hàm và mười kênh biểu cảm bằng 0 trong không gian SOKE chưa chuẩn hóa.
 
 ## Chạy từ root của repo
@@ -38,4 +42,20 @@ python -m methods.multimask_jepa_rae validate \
 
 `generate` sinh pose với chiều dài dự đoán. NPZ gồm `soke_pose` dạng `[T,133]` chưa chuẩn hóa và `fps`. Generation tải mBART, mô hình độ dài, flow và decoder. `validate` gọi evaluator của repo trên validation từng ngôn ngữ, với cả prediction và reference ở cùng lưới 20 fps, hàm và biểu cảm trung tính. Có thể dùng `--limit 2` để kiểm tra nhanh. Do evaluator cần pose đầy đủ, lệnh báo số clip hợp lệ và số clip bị loại trong tập đã lấy. Test chính thức dùng giao thức và các đối chứng đã khóa trước khi chấm.
 
+## Chấm PHOENIX theo SOKE và chọn checkpoint
+
+```bash
+python -m methods.multimask_jepa_rae evaluate-soke \
+  --checkpoint outputs/multimask_jepa_rae_seed17/model.pt \
+  --split val --output outputs/soke_phoenix_seed17_val
+```
+
+`evaluate-soke` dùng pose tham chiếu gốc của SOKE và chấm prediction ở 25 fps. Có thể dùng `--split test` sau khi đã khóa checkpoint bằng dev. Phần hình học gồm DTW-JPE và DTW-PA-JPE thân/tay, kèm PA thân chỉ căn trên các điểm thân trên. `score-soke-bt` tính BLEU-4 từ đầu ra pose-to-text đã gắn với đúng archive prediction. Xem [giao thức SOKE](docs/SOKE_EVALUATION_PROTOCOL.md) để biết format, nguồn scorer và lệnh tái lập.
+
+Khi cần so sánh các checkpoint C4 trên dev, đặt `--override 'method.stages.c4.snapshot_steps=[10000,20000,26000,40000]'` lúc train. Lệnh chấm nhận thêm `--flow-checkpoint` trỏ đến snapshot C4 của cùng run. SHA-256 và số update của flow được lưu trong metrics. Các bước C1–C4 vẫn có thể điều chỉnh bằng `--override` trong thư mục train mới.
+
 Chạy regression tests bằng `OMP_NUM_THREADS=3 pytest -q tests/multimask_jepa_rae tests/test_geometry.py`.
+
+## Native v2 candidate study
+
+The v2 command runs the native SOKE mask audit, the staged PHOENIX candidate search, throughput profiling, and locked evaluation. [Implementation, code review, and runbook](docs/06_V2_IMPLEMENTATION_AND_REVIEW.md).
