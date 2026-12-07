@@ -1,0 +1,14 @@
+study: phx25_seed17_p0_soke_release
+corpora: [phoenix]
+candidates: [J-only, R-only, C0, C4, C7, C5]
+seed: 17
+confirm_seeds: []
+finish_reference: true
+test_d_finalists: true
+ssl_checkpoint_every: 1000
+method:
+  device: cuda
+  clips_per_update: 32
+  microbatch: 24
+  token_budget: 115200
+  geometry_chunk: 1024

@@ -1,0 +1,43 @@
+study: slp_native_soke_mask_search_v2
+candidates: [J-only, R-only, C0, C4, C7, C5]
+custom_policies: {}
+corpora: [phoenix]
+seed: 17
+confirm_seeds: [29, 43]
+screen_clips_per_corpus: 128
+probe_train_per_corpus: 1024
+audit_train_per_corpus: 1024
+audit_draws: 8
+checkpoint_eval_clips_per_corpus: 48
+cheap_heun_steps: 10
+full_heun_steps: 25
+bootstrap_draws: 2000
+holdout_confirm: false
+ridge_lambda: 0.001
+rungs:
+  A: {ssl: 8000, full: 1000, keep: 4}
+  B: {ssl: 20000, codec: 4000, flow: 8000, keep: 2}
+  C: {ssl: 40000, codec: 20000, flow: 20000, keep: 2}
+  D: {ssl: 80000, codec: 50000, flow: 40000, keep: 2}
+ssl_snapshots: [2000, 4000, 8000, 12000, 20000, 40000, 60000, 80000]
+teacher_anchor: 4000
+codec_eval_every: 2000
+codec_patience: 5
+flow_eval_every: 8000
+flow_patience: 5
+min_stage_early_stop: 10000
+length_updates: 10000
+length_eval_every: 2000
+refine_updates: 0
+method:
+  device: auto
+  fps: 25
+  min_frames: 40
+  max_frames: 400
+  crop_lengths: [80, 120, 160, 240]
+  microbatch: 8
+  token_budget: 38400
+  pose_cache_clips: 12000
+  geometry_chunk: 1024
+  codec: {compressor_heads: 6}
+  flow: {rotary_time: true}
