@@ -1,0 +1,54 @@
+# 2x2 Boundary / Sign-Phase Awareness Factorial (C0 vs C1 vs C2 vs C3) + Motion Saliency (C4 vs C8)
+study: slp_signrae_r1_factorial_c0_c3_c8
+method_name: signrae_r1_factorial
+face_policy: neutral
+fps: soke_native
+fps_overrides:
+  phoenix: 25.0
+corpora:
+  - phoenix_smplx
+candidates:
+  - J-only
+  - C0
+  - C1
+  - C2
+  - C3
+  - C4
+  - C8
+custom_policies: {}
+protected:
+  - J-only
+  - C0
+  - C1
+reference: J-only
+seed: 17
+confirm_seeds: [29, 43]
+audit_train_per_corpus: 1024
+audit_draws: 8
+probe_train_per_corpus: 1024
+screen_clips_per_corpus: 128
+holdout_confirm: false
+ridge_lambda: 0.001
+bootstrap_draws: 2000
+ssl_snapshots: [4000, 8000, 20000, 40000]
+teacher_anchor: 4000
+codec_patience: 5
+flow_patience: 5
+min_stage_early_stop: 10000
+rungs:
+  A: {ssl: 8000, full: 1000, keep: 5}
+  B: {ssl: 20000, codec: 4000, flow: 8000, keep: 4}
+  C: {ssl: 40000, codec: 20000, flow: 20000, keep: 2}
+  D: {ssl: 60000, codec: 30000, flow: 30000, keep: 2}
+method:
+  precision: bf16
+  jepa:
+    updates: 60000
+    warmup_updates: 3000
+    eval_every: 2000
+  ae:
+    updates: 30000
+    eval_every: 2000
+  flow:
+    updates: 30000
+    eval_every: 2000
