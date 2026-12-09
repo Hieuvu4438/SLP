@@ -63,9 +63,9 @@ NEEDS_SIDECAR = {"Mj", "KA", "KB", "K0A", "K0B", "Gnear"}
 SAFE = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
 
 
-def config(path):
+def config(path, *, overrides=None):
     defaults = yaml.safe_load((ROOT / "study.yaml").read_text())
-    cfg = merge(defaults, yaml.safe_load(Path(path).read_text()) if path else {})
+    cfg = merge(merge(defaults, overrides or {}), yaml.safe_load(Path(path).read_text()) if path else {})
     a, b, c, d = (cfg["rungs"][r] for r in "ABCD")
     if not 1 <= a["ssl"] <= b["ssl"] <= c["ssl"] <= d["ssl"]:
         raise ValueError("SSL budgets must be positive and cumulative on one schedule")
@@ -392,8 +392,15 @@ def calibrate_random(trainer, source, train, count, draws, seed):
 class AffinityStudy(TrackRuns, Study):
     """v2 ``Study`` with the protocol-07 recipe, sampler, measurement and rung logic."""
 
+    load_config = staticmethod(config)
+    trainer_class = AffinityTrainer
+    protocol = "07 affinity-guided multi-mask, equal mixtures without R5"
+
+    def registry(self):
+        return {n: resolve(n, self.cfg) for n in (*fam.registry(), *self.cfg["custom_policies"])}
+
     def __init__(self, args):  # noqa: PLR0915 - mirrors the v2 provenance contract
-        self.cfg = cfg = config(args.config)
+        self.cfg = cfg = self.load_config(args.config)
         self.output = args.output.resolve()
         self.soke_root = args.soke_root
         self.packed = args.packed
@@ -429,7 +436,7 @@ class AffinityStudy(TrackRuns, Study):
         self.provenance = freeze(self.output / "recipe.json", {
             "study": cfg, "hparams": hp, "soke": self.assets, "source_files": code,
             "selection_score": GEO, "probe_score": PROBE_WEIGHTS,
-            "protocol": "07 affinity-guided multi-mask, equal mixtures without R5",
+            "protocol": self.protocol,
             "margin_q": transfer.MARGIN})
         self.data, exclusions = index_splits(cfg["corpora"], args.packed,
                                              args.soke_root / "deps/stats", args.csl_fps)
@@ -462,8 +469,7 @@ class AffinityStudy(TrackRuns, Study):
             "upstream_native_fixture_parity": parity,
             "cadence": {"phoenix": "RWTH native 25 fps", "csl_fps_verified_input": args.csl_fps,
                         "how2sign": "pinned SOKE frame selections + source timestamps"},
-            "candidate_weights": {n: resolve(n, cfg) for n in (
-                *fam.registry(), *cfg["custom_policies"])},
+            "candidate_weights": self.registry(),
         })
         self.hp = hp
         self.cache = OrderedDict()
@@ -493,7 +499,7 @@ class AffinityStudy(TrackRuns, Study):
     # ------------------------------------------------------------------ A0
     def prepare(self, seed):
         cfg = self.cfg
-        self.trainer = t = AffinityTrainer(self.hp, self.output, seed)
+        self.trainer = t = self.trainer_class(self.hp, self.output, seed)
         self.reference_probes = {}
         train, dev = self.data["train"], self.data["val"]
         self.ssl_source = Source(train, t.hand_mean, t.hp, crops=t.hp["crop_lengths"],
@@ -645,14 +651,16 @@ class AffinityStudy(TrackRuns, Study):
         budgets |= {int(m * cfg["rungs"]["A"]["ssl"]) for m in cfg["tracks"]["exposure"]["multipliers"]}
         steps = set(cfg["ssl_snapshots"]) | budgets | set(cfg["reference"]["checkpoints"])
         started = time.monotonic()
-        snapshot = t.optimize("SSL", model, self.ssl_source, stop, self.hp["stages"]["c1"], stage,
-                              self.identity | {"weights": weights, "intervention": t.intervention,
-                                               "sampler": {k: v for k, v in t.extension_options.items()}},
-                              seed_offset=0, weights=weights,
-                              snapshots=[s for s in steps if 1 <= s <= stop],
-                              checkpoint_every=cfg["ssl_checkpoint_every"])
+        try:
+            snapshot = t.optimize("SSL", model, self.ssl_source, stop, self.hp["stages"]["c1"], stage,
+                                  self.identity | {"weights": weights, "intervention": t.intervention,
+                                                   "sampler": {k: v for k, v in t.extension_options.items()}},
+                                  seed_offset=0, weights=weights,
+                                  snapshots=[s for s in steps if 1 <= s <= stop],
+                                  checkpoint_every=cfg["ssl_checkpoint_every"])
+        finally:
+            t.intervention = None
         self.charge(f"ssl/{candidate}/{stop}", time.monotonic() - started, seed=t.seed)
-        t.intervention = None
         model.zero_grad(set_to_none=True)  # the last update leaves .grad; measurement forbids it
         probes = {}
         for step in sorted(probe_steps or {stop}):
@@ -675,7 +683,7 @@ class AffinityStudy(TrackRuns, Study):
         freeze(path, payload)
         return payload
 
-    def fit_proxies(self, model, directory, step):
+    def fit_proxies(self, model, directory, step, *, label=""):
         aff, t = self.cfg["affinity"], self.trainer
         encoder = model.online
         training = encoder.training
@@ -700,7 +708,7 @@ class AffinityStudy(TrackRuns, Study):
             report["txt"] = {"valid": txt.valid, "reason": txt.reason, "report": txt.report,
                              "head_sha256": txt.sha256}
         encoder.train(training)
-        write_json(directory / f"proxies{step:06d}.json", report)
+        write_json(directory / f"proxies{label}{step:06d}.json", report)
         return geo, txt
 
     def observe_step(self, model, step, checkpoint, bank, directory):
@@ -720,7 +728,10 @@ class AffinityStudy(TrackRuns, Study):
         ckpt_sha = sha256(checkpoint)
         keep = max(aff["finite_tag_batches"], aff["same_batch_batches"])
         with measure.frozen_measurement(model):
+            by_corpus = defaultdict(int)
             for entry in bank["batches"]:
+                local = by_corpus[entry["corpus"]]
+                by_corpus[entry["corpus"]] += 1
                 cpu_B = measure.bank_batch(self.ssl_source, entry, "B", patch)
                 cpu_V = measure.bank_batch(self.dev_ssl, entry, "V", patch)
                 full = None
@@ -735,14 +746,14 @@ class AffinityStudy(TrackRuns, Study):
                             "V_ids": [r["key"] for r in entry["V"]]}
                     record, cache = meter.observe(meta, cpu_B, cpu_V, full)
                     observations.append(record)
-                    if cache is not None and draw == 0 and entry["batch"] < keep:
-                        caches[entry["batch"]] = (meta, cache)
+                    if cache is not None and draw == 0 and local < keep:
+                        caches[entry["batch"]] = (local, meta, cache)
             norms = [math.sqrt(v) for o in observations for i, v in enumerate(
                 np.diag(np.asarray(jsonable(o["K"]), dtype=float))) if v is not None and v > 0]
             delta = aff["virtual_sgd_lr"] * float(np.median(norms)) if norms else None
             first = step == min(aff["finite_tag_steps"]) if aff["finite_tag_steps"] else False
-            for b, (meta, cache) in sorted(caches.items()):
-                if step in aff["finite_tag_steps"] and b < aff["finite_tag_batches"]:
+            for _, (local, meta, cache) in sorted(caches.items()):
+                if step in aff["finite_tag_steps"] and local < aff["finite_tag_batches"]:
                     finite.append(meter.finite_pairs(meta, cache, step_size=None,
                                                      track="heldout", mode="sgd"))
                     if aff["direction_only"] and delta:
@@ -753,12 +764,12 @@ class AffinityStudy(TrackRuns, Study):
                             finite.append(meter.finite_pairs(meta, cache, step_size=None,
                                                              track="heldout", mode="sgd",
                                                              scale=scale))
-                if step in aff["same_batch_steps"] and b < aff["same_batch_batches"]:
+                if step in aff["same_batch_steps"] and local < aff["same_batch_batches"]:
                     finite.append(meter.finite_pairs(meta, cache, step_size=None,
                                                      track="same", mode="sgd"))
             regeneration = None
             if caches:
-                meta, cache = caches[min(caches)]
+                _, meta, cache = caches[min(caches)]
                 entry = bank["batches"][meta["batch"]]
                 again, _ = meter.observe(meta, measure.bank_batch(self.ssl_source, entry, "B", patch),
                                          measure.bank_batch(self.dev_ssl, entry, "V", patch))
@@ -799,7 +810,12 @@ class AffinityStudy(TrackRuns, Study):
                                      for j, b in enumerate(fam.CORE) if i != j}
         rows = []
         with measure.frozen_measurement(model):
-            for entry in bank["batches"][:aff["finite_tag_batches"]]:
+            by_corpus = defaultdict(int)
+            for entry in bank["batches"]:
+                local = by_corpus[entry["corpus"]]
+                by_corpus[entry["corpus"]] += 1
+                if local >= aff["finite_tag_batches"]:
+                    continue
                 cpu_B = measure.bank_batch(self.ssl_source, entry, "B", patch)
                 cpu_V = measure.bank_batch(self.dev_ssl, entry, "V", patch)
                 clips = [self.dev_clean.lookup[r["key"]] for r in entry["V"]]
@@ -925,7 +941,8 @@ class AffinityStudy(TrackRuns, Study):
         return model, path
 
     def pilot(self, name, rung, teacher_path, length_path, *, clips, limits=None, label=None,
-              codec=None, codec_path=None):
+              codec=None, codec_path=None, export_native=None, diagnostic_clips=None,
+              save_model=True, full_dev_clips=None, charge_overhead_only=False):
         """Codec + latent flow + generation for one teacher (fresh downstream per teacher).
 
         ``codec``/``codec_path`` skip the codec stage (Method A MAE codec, Method B pose codec).
@@ -939,6 +956,7 @@ class AffinityStudy(TrackRuns, Study):
         if report.exists():
             return read_json(report)
         started = time.monotonic()
+        before_stages = self.gpu_hours() if charge_overhead_only else 0.
         base = self.identity | {"teacher_sha256": sha256(teacher_path),
                                 "duration_sha256": sha256(length_path)}
         space = path.parent / "spaces" / base["teacher_sha256"][:20]
@@ -989,13 +1007,26 @@ class AffinityStudy(TrackRuns, Study):
         evaluator = self.evaluator()
         steps = cfg["full_heun_steps"]
         path.mkdir(parents=True, exist_ok=True)
-        native = path / "predictions_native.npz" if rung == "D" else None
+        export_native = rung == "D" if export_native is None else export_native
+        native = path / "predictions_native.npz" if export_native else None
         result = evaluator.generated(clips, steps, semantic=True, prediction_file=native)
-        if native is not None:
+        if native is not None and (rung == "D" or select):
             write_paper_bundle(path, native, result, clips, self.packed)
+        full_dev = None
+        if full_dev_clips is not None:
+            full_dir = path / "full_dev"
+            full_dir.mkdir(exist_ok=True)
+            archive = full_dir / "predictions_native.npz"
+            full_dev = evaluator.generated(full_dev_clips, steps, semantic=True,
+                                           prediction_file=archive)
+            write_paper_bundle(full_dir, archive, full_dev, full_dev_clips, self.packed)
+            write_json(full_dir / "metrics.json", full_dev)
+            full_dev = {"metrics": str(full_dir / "metrics.json"),
+                        "predictions": str(archive), "sha256": sha256(archive)}
         oracle = evaluator.oracle(codec, self.screen)
-        aligned = evaluator.generated(self.screen, steps, length_mode="oracle")
-        shuffled = evaluator.generated(self.screen, steps, length_mode="oracle",
+        diagnostics = self.screen if diagnostic_clips is None else diagnostic_clips
+        aligned = evaluator.generated(diagnostics, steps, length_mode="oracle")
+        shuffled = evaluator.generated(diagnostics, steps, length_mode="oracle",
                                        shuffle_seed=cfg["seed"])
         changed = {k for k, donor in shuffled["caption_donor"].items() if donor != k}
         gap = paired_delta({k: shuffled["per_clip"][k] for k in changed},
@@ -1003,20 +1034,29 @@ class AffinityStudy(TrackRuns, Study):
                            seed=cfg["seed"], draws=cfg["bootstrap_draws"], score="raw")
         gap["changed_caption_fraction"] = shuffled["changed_caption_fraction"]
         t.identity = codec_id | {"flow_sha256": sha256(flow_path)}
-        save_inference(t, path / "model.pt")
+        model_path = path / "model.pt" if save_model else None
+        if model_path is not None:
+            save_inference(t, model_path)
         seconds = time.monotonic() - started
         payload = {"predicted": result, "oracle": oracle, "oracle_length": aligned,
-                   "shuffled": shuffled, "shuffle_gap": gap, "checkpoint": str(path / "model.pt"),
+                   "shuffled": shuffled, "shuffle_gap": gap,
+                   "checkpoint": str(model_path) if model_path is not None else None,
                    "downstream": {"codec": limits["codec"], "flow": limits["flow"],
                                   "selection": "dev early stopping" if select else "fixed final step",
                                   "heun_steps": steps},
                    "checkpoints": {k: {"path": str(p), "sha256": sha256(p)} for k, p in (
                        ("teacher", teacher_path), ("codec", codec_path), ("flow", flow_path),
-                       ("length", length_path), ("model", path / "model.pt"))},
+                       ("length", length_path), ("model", model_path)) if p is not None},
+                   "predictions": {"path": str(native), "sha256": sha256(native)} if native else None,
+                   "full_dev": full_dev,
+                   "result_path": str(report),
                    "wall_seconds": seconds, "latent_spectrum": str(spectrum),
                    "geometry_provisional": self.bt_specs is None}
         write_json(report, payload)
-        self.charge(f"pilot/{name}/{rung}", seconds, seed=t.seed)
+        charge = max(0., seconds - 3600 * (self.gpu_hours() - before_stages)) \
+            if charge_overhead_only else seconds
+        self.charge(f"pilot/{name}/{rung}", charge, seed=t.seed,
+                    includes_stage_training=not charge_overhead_only)
         return payload
 
     def limits(self, rung):
@@ -1028,6 +1068,15 @@ class AffinityStudy(TrackRuns, Study):
             limits["codec"] = max(limits["codec"], ext["codec"])
             limits["flow"] = max(limits["flow"], ext["flow"])
         return limits
+
+    def reference_probe(self, step, fallback):
+        """Return J-only's probe at ``step``, loading from disk after a resume or in tracks."""
+        if step not in self.reference_probes:
+            path = (self.output / f"seed{self.trainer.seed}" / "J-only" / "ssl"
+                    / f"probe{step:06d}.json")
+            if path.exists():
+                self.reference_probes[step] = read_json(path)
+        return self.reference_probes.get(step, fallback)
 
     # ------------------------------------------------------------------ candidate evaluation
     def evaluate(self, name, rung, length_path, random, *, clips, teacher_step=None, limits=None,
@@ -1047,7 +1096,7 @@ class AffinityStudy(TrackRuns, Study):
                "teacher_sha256": sha256(teacher), "weights": self.weights(name),
                "probe": probe["metrics"], "probe_steps": {s: p["metrics"] for s, p in probes.items()},
                "issues": representation_guards(
-                   probe, self.reference_probes.get(step, probe), random)}
+                   probe, self.reference_probe(step, probe), random)}
         row["representation_issues"] = list(row["issues"])
         if name == "J-only":
             self.reference_probes[step] = probe

@@ -36,6 +36,12 @@ def main(argv=None):
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="action", required=True)
     run = sub.add_parser("run")
+    exhaustive = sub.add_parser("exhaustive", help="Protocol 08 exhaustive multi-fidelity study")
+    exhaustive.add_argument("--config", type=Path)
+    exhaustive.add_argument("--until", choices=["audit", "reference", "calibration", "forks",
+                                                "L1", "L2", "L3", "L4", "L5"], default="L5")
+    exhaustive.add_argument("--csl-fps", type=float, help="Verified CSL source cadence")
+    exhaustive.add_argument("--retry-failed", action="store_true")
     track = sub.add_parser("track", help="Conditional §5.3/§6.3/§7.3/§8/§10 tracks after rung A")
     track.add_argument("--config", type=Path)
     track.add_argument("--name", choices=[*TRACKS, "all"], required=True)
@@ -62,10 +68,11 @@ def main(argv=None):
     listing = sub.add_parser("policies", help="Print candidate weights (no data access)")
     listing.add_argument("--config", type=Path)
     listing.add_argument("--background", help="Core background for matched extension rows (§8)")
+    listing.add_argument("--exhaustive", action="store_true", help="List protocol 08 policies")
     run.add_argument("--config", type=Path)
     run.add_argument("--until", choices=["audit", "reference", "A", "B", "C", "D"], default="A")
     run.add_argument("--csl-fps", type=float, help="Verified CSL source cadence; union only")
-    for p in (run, track, test, ssl):
+    for p in (run, track, test, ssl, exhaustive):
         p.add_argument("--output", type=Path, required=True, help="Study directory")
         p.add_argument("--device")
         p.add_argument("--soke-root", type=Path, default=SOKE_ROOT)
@@ -82,6 +89,12 @@ def main(argv=None):
         print(json.dumps(report, indent=2))
         return
     if args.action == "policies":
+        if args.exhaustive:
+            from .exhaustive import exhaustive_config, registry
+
+            cfg = exhaustive_config(args.config)
+            print(json.dumps(registry(cfg["exhaustive"]["extended8"]), indent=2))
+            return
         cfg = config(args.config)
         report = {"core": fam.registry(cfg["custom_policies"])}
         if args.background:
@@ -97,6 +110,10 @@ def main(argv=None):
             raise SystemExit(f"A worker already owns {args.output}") from error
         if args.action == "run":
             report = AffinityStudy(args).execute(args.until)
+        elif args.action == "exhaustive":
+            from .exhaustive import ExhaustiveStudy
+
+            report = ExhaustiveStudy(args).execute(args.until, retry_failed=args.retry_failed)
         elif args.action == "ssl":
             if args.arm and args.stage not in ("r1", "r2"):
                 raise SystemExit("--arm applies to r1/r2")

@@ -69,30 +69,35 @@ def observe(model, batch, families, *, bank, seed, draw, eta, direction_only=Fal
     ``direction_only`` mirrors the core option: every lookahead step has the fixed norm
     ``delta = median_i(eta |g_i|)`` along ``g_i`` (``A_lin`` keeps the plain ``eta``).
     """
+    training = model.training
     model.eval()  # deterministic forward; dropout-free measurement (core convention)
-    params = [p for p in model.online.parameters() if p.requires_grad]
-    masks = {}
-    for f in families:
-        policy = AffinityFramePolicy(f, {f: 100.0}, bank=bank)
-        masks[f], _ = policy.sample_batch(batch.lengths, seed=seed, draw_index=draw,
-                                          meta=batch.meta, max_len=batch.values.shape[1])
-    grads, losses = {}, {}
-    for f in families:
-        loss = model.loss(batch.values, batch.lengths, masks[f])["loss"]
-        g = torch.autograd.grad(loss, params, allow_unused=True)
-        grads[f] = torch.cat([(x if x is not None else torch.zeros_like(p)).reshape(-1).double()
-                              for x, p in zip(g, params, strict=True)])
-        losses[f] = float(loss.detach())
-    G = torch.stack([grads[f] for f in families])
-    K = (G @ G.T).cpu().numpy()
-    L = np.asarray([losses[f] for f in families])
-    steps = {f: grads[f].float() for f in families}
-    if direction_only:
-        n = G.norm(dim=1)
-        delta = float(torch.median(eta * n))
-        steps = {f: steps[f] * (delta / (eta * float(n[i]))) if float(n[i]) > 0 else steps[f]
-                 for i, f in enumerate(families)}
-    after = _lookahead(model, params, steps, batch, masks, eta)
+    try:
+        params = [p for p in model.online.parameters() if p.requires_grad]
+        masks = {}
+        for f in families:
+            policy = AffinityFramePolicy(f, {f: 100.0}, bank=bank)
+            masks[f], _ = policy.sample_batch(batch.lengths, seed=seed, draw_index=draw,
+                                              meta=batch.meta, max_len=batch.values.shape[1])
+        grads, losses = {}, {}
+        for f in families:
+            loss = model.loss(batch.values, batch.lengths, masks[f])["loss"]
+            g = torch.autograd.grad(loss, params, allow_unused=True)
+            grads[f] = torch.cat([(x if x is not None else torch.zeros_like(p)).reshape(-1).double()
+                                  for x, p in zip(g, params, strict=True)])
+            losses[f] = float(loss.detach())
+        G = torch.stack([grads[f] for f in families])
+        K = (G @ G.T).cpu().numpy()
+        L = np.asarray([losses[f] for f in families])
+        steps = {f: grads[f].float() for f in families}
+        if direction_only:
+            n = G.norm(dim=1)
+            delta = float(torch.median(eta * n))
+            steps = {f: steps[f] * (delta / (eta * float(n[i])))
+                     if eta > 0 and float(n[i]) > 0 else steps[f]
+                     for i, f in enumerate(families)}
+        after = _lookahead(model, params, steps, batch, masks, eta)
+    finally:
+        model.train(training)
     Z = aff.relative_change(L[None, :], after)
     C, n, _ = aff.cosine(K)
     return {"K": K, "loss": L, "A_lin": aff.first_order(K, L, eta), "Z": Z,

@@ -79,11 +79,11 @@ class Layout:
     def gram(self, A, B=None):
         """FP64 inner products, total and per layer: ``A @ B.T``."""
         B = A if B is None else B
-        total = (A.double() @ B.double().T).numpy()
+        total = (A.double() @ B.double().T).cpu().numpy()
         layers = {}
         for layer, slices in self.layers.items():
             value = sum(A[:, s].double() @ B[:, s].double().T for s in slices)
-            layers[layer] = value.numpy()
+            layers[layer] = value.cpu().numpy()
         return total, layers
 
 
@@ -228,7 +228,8 @@ class Meter:
     """Measure one checkpoint; ``sample_options`` is forwarded to ``sample_family``."""
 
     def __init__(self, trainer, model, families, *, eta, seed, min_rows=2, sample_options=None,
-                 geo=None, txt=None, store="cpu", scope="encoder"):
+                 geo=None, txt=None, store="cpu", scope="encoder", sampler=None,
+                 include_fallback=False):
         self.trainer = trainer
         self.model = model
         self.families = list(families)
@@ -240,6 +241,8 @@ class Meter:
         self.txt = txt
         self.store = store
         self.scope = scope
+        self.sampler = sampler
+        self.include_fallback = include_fallback
         self.layout = Layout(scope_module(model, scope))
         self.patch = model.online.patch
         self.device = next(model.parameters()).device
@@ -258,9 +261,12 @@ class Meter:
                        item["crop_offset"])
                 options = dict(self.options)
                 sidecar = options.pop("sidecar", None)
-                m = sample_family(observed, family, key=key, fps=item["nominal_fps"],
-                                  patch=self.patch, sidecar=sidecar(item) if sidecar else None,
-                                  **options)
+                if self.sampler is not None:
+                    m = self.sampler(observed, family, key, item, side)
+                else:
+                    m = sample_family(observed, family, key=key, fps=item["nominal_fps"],
+                                      patch=self.patch, sidecar=sidecar(item) if sidecar else None,
+                                      **options)
                 visible[row, :n] &= ~torch.from_numpy(m.hidden.repeat(self.patch, axis=0)[:n])
                 draws.append(m)
             out[family] = (visible, draws)
@@ -268,6 +274,8 @@ class Meter:
 
     def common_rows(self, masks):
         n = len(next(iter(masks.values()))[1])
+        if self.include_fallback:
+            return list(range(n))
         return [r for r in range(n) if all(not masks[f][1][r].fallback for f in self.families)]
 
     # -- gradients -----------------------------------------------------------------------
@@ -294,7 +302,7 @@ class Meter:
             loss = self.family_loss(ctx, family)
             if not torch.isfinite(loss):
                 na[family] = "nonfinite loss"
-                grads.append(torch.full((self.layout.size,), float("nan")))
+                grads.append(torch.full((self.layout.size,), float("nan"), device=self.store))
                 losses.append(float("nan"))
                 continue
             g = torch.autograd.grad(loss, params, allow_unused=True)
@@ -344,7 +352,11 @@ class Meter:
         ctx_B, rows_B = self.context(cpu_B, masks_B)
         ctx_V, rows_V = self.context(cpu_V, masks_V)
         record = meta | {"families": self.families, "eta": self.eta, "rows_B": len(rows_B),
-                         "rows_V": len(rows_V), "predictor": "frozen", "parameters": "online_encoder",
+                         "rows_V": len(rows_V),
+                         "predictor": "included" if self.scope == "encoder+predictor" else "frozen",
+                         "parameters": ("online_encoder+predictor"
+                                        if self.scope == "encoder+predictor"
+                                        else "online_encoder"),
                          "eligible_B": {f: sum(not d.fallback for d in masks_B[f][1])
                                         for f in self.families},
                          "eligible_V": {f: sum(not d.fallback for d in masks_V[f][1])
@@ -369,7 +381,7 @@ class Meter:
         if cpu_full is not None:
             for name, entry in self.proxy_gradients(cpu_full).items():
                 if entry["valid"]:
-                    dots = (G_B.double() @ entry["grad"].double()).numpy()
+                    dots = (G_B.double() @ entry["grad"].double()).cpu().numpy()
                     dots[bad] = np.nan
                     proxy[name] = {k: v for k, v in entry.items() if k != "grad"} | {"dot_B": dots}
                 else:
@@ -457,7 +469,8 @@ class Meter:
             values = []
             for delta in (torch.zeros_like(g_S), -self.eta * g_S):
                 with torch.no_grad():
-                    h = functional_call(self.model.online, self.layout.shifted(delta),
+                    online, _ = split_params(self.layout.shifted(delta))
+                    h = functional_call(self.model.online, online,
                                         (x, batch.available, batch.available, batch.valid))
                     loss = (probe.loss(self.trainer, h, x, cpu_full, batch)[0] if name == "geo"
                             else probe.loss(h, valid, cpu_full.items))

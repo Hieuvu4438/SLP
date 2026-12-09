@@ -141,7 +141,8 @@ def summarize(records, families, matched, independent, all_eligible):
         families_summary[family] = {
             "draws": len(rows), "fallback_fraction": float(np.mean([r["fallback"] for r in rows]))
             if rows else np.nan,
-            "one_sided_anchor_fraction": float(np.mean([bool(r["note"]) for r in rows]))
+            "one_sided_anchor_fraction": float(np.mean(["one-sided" in str(r["note"])
+                                                        for r in rows]))
             if rows else np.nan,
             "mean_ratio": mean("ratio"), "mean_ratio_intention_to_treat": mean("ratio", rows),
             **{f"mean_{p}_ratio": mean(f"{p}_ratio") for p in PART_NAMES},
