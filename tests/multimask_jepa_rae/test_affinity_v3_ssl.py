@@ -26,7 +26,6 @@ from methods.multimask_jepa_rae.affinity_v3.ssl_slp.data import (
     N_MANUAL_GROUPS,
     POSE_DIM,
     Split,
-    collate_microbatches,
     valid_frames,
     with_velocity,
 )
