@@ -614,3 +614,40 @@ def test_promotion_keeps_reference_controls_and_rescue(tmp_path):
     assert rescue == ["H-W"] and len(chosen) == 5
     wide, why = s.promote(previous | {"priority_to_generation": {"spearman": .1}}, 5, "B")
     assert why["_cap"]["cap"] == 6 and len(wide) <= 6
+
+
+def test_encoder_plus_predictor_scope_metadata_and_finite_proxy():
+    model = _model()
+    trainer = SimpleNamespace(normalized=lambda b: b.x)
+    cpu_B, cpu_V = _cpu_batch(7, lengths=(40, 44, 48)), _cpu_batch(8, lengths=(40, 44, 48))
+
+    class _DummyGeo:
+        valid = True
+        sha256 = "dummy"
+
+        def loss(self, trainer, h, x, cpu, batch):
+            return h.square().mean(), {}
+
+    meter = measure.Meter(trainer, model, ("J", "T"), eta=1e-3, seed=17, min_rows=2,
+                          sample_options={"bank": BANK}, scope="encoder+predictor",
+                          geo=_DummyGeo())
+    with measure.frozen_measurement(model):
+        obs, cache = meter.observe({"step": 10, "batch": 0, "draw": 0}, cpu_B, cpu_V, cpu_V)
+        assert obs["predictor"] == "included"
+        assert obs["parameters"] == "online_encoder+predictor"
+        rows = meter.finite_proxy({"step": 10, "batch": 0, "draw": 0},
+                                  cache["G_B"].mean(0), "J-T", cpu_V)
+    assert len(rows) == 1 and rows[0]["proxy"] == "geo"
+    assert np.isfinite(rows[0]["L_before"]) and np.isfinite(rows[0]["L_after"])
+
+
+def test_mask_audit_one_sided_anchor_ignores_non_anchor_notes():
+    obs = np.ones((24, 40), dtype=bool)
+    rm_draw = families.sample_family(
+        obs, "Rm", key=(17, 0, "clip", 0), fps=25., patch=2,
+        extensions={"rmatch_source": {"J": 100.0}},
+    )
+    assert rm_draw.note.startswith("source=")
+    row, _ = mask_audit.record(rm_draw, obs, fps=25., patch=2)
+    summary = mask_audit.summarize([{"family": "Rm"} | row], ["Rm"], {}, {"Rm": []}, [True])
+    assert summary["families"]["Rm"]["one_sided_anchor_fraction"] == 0.0
