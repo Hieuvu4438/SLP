@@ -570,6 +570,83 @@ def multilabel_average_precision(scores, labels) -> float:
         raise ValueError("no label has a positive example")
     return float(np.mean(aps))
 
+
+# --------------------------------------------------------------------------- back-translation BLEU
+def _sacrebleu():
+    from sacrebleu.metrics import BLEU
+
+    return BLEU
+
+
+def bleu_stats(metric, hypothesis, reference):
+    """Sufficient statistics of one sentence: ``[sys_len, ref_len, counts(4), totals(4)]``."""
+    score = metric.sentence_score(hypothesis, [reference])
+    return [score.sys_len, score.ref_len, *score.counts, *score.totals]
+
+
+def corpus_bleu_from_stats(metric, sums):
+    """Corpus BLEU-4 (0-100) from summed sufficient statistics (not a sentence average)."""
+    sys_len, ref_len, *counts = map(int, sums)
+    return metric.compute_bleu(counts[:4], counts[4:], sys_len, ref_len,
+                               smooth_method=metric.smooth_method,
+                               smooth_value=metric.smooth_value,
+                               effective_order=metric.effective_order).score
+
+
+def summarize_back_translation(rows, tokenizer):
+    """Corpus BLEU-4, chrF and mean log-probability of back-translated rows."""
+    from sacrebleu.metrics import CHRF
+
+    bleu_cls = _sacrebleu()
+    hyp = [row["hypothesis"] for row in rows]
+    refs = [row["reference"] for row in rows]
+    bleu = bleu_cls(tokenize=tokenizer)
+    values = bleu.corpus_score(hyp, [refs])
+    return {"bleu4": values.score, "chrf": CHRF().corpus_score(hyp, [refs]).score,
+            "bt_logprob": float(np.mean([row["logprob"] for row in rows])),
+            "bleu_signature": str(bleu.get_signature()), "n": len(rows)}
+
+
+def paired_corpus_bleu(rows_by_seed, labels, tokenizer, samples, seed, *, bleu_cls=None):
+    """Paired cluster bootstrap of corpus BLEU-4 differences (candidate minus baseline).
+
+    ``rows_by_seed`` holds ``(baseline_rows, candidate_rows)`` per training seed, aligned with
+    ``labels`` (one cluster ID per row).  Each resample sums n-gram statistics per cluster and
+    recomputes corpus BLEU, so the interval is for corpus BLEU, not a sentence average.
+    """
+    bleu_cls = bleu_cls or _sacrebleu()
+    metric = bleu_cls(tokenize=tokenizer)
+    per_sentence = bleu_cls(tokenize=tokenizer, effective_order=True)
+    _, index = np.unique(labels, return_inverse=True)
+    blocks = int(index.max()) + 1
+    scores, matrices = [], []
+    for base, alternative in rows_by_seed:
+        points, per_side = [], []
+        for rows in (base, alternative):
+            if len(rows) != len(labels):
+                raise ValueError("Each BLEU row needs a cluster ID")
+            counts = np.asarray([bleu_stats(per_sentence, r["hypothesis"], r["reference"])
+                                 for r in rows])
+            cluster = np.zeros((blocks, counts.shape[1]), np.int64)
+            np.add.at(cluster, index, counts)
+            per_side.append(cluster)
+            points.append(corpus_bleu_from_stats(metric, counts.sum(0)))
+        matrices.append(np.stack(per_side))
+        scores.append(points)
+    matrices = np.stack(matrices)
+    rng = np.random.default_rng(seed)
+    deltas = []
+    for _ in range(samples):
+        picks = rng.integers(blocks, size=blocks)
+        resampled = matrices[:, :, picks].sum(2)
+        deltas.append(float(np.mean([corpus_bleu_from_stats(metric, y)
+                                     - corpus_bleu_from_stats(metric, x) for x, y in resampled])))
+    point = np.asarray(scores)
+    return {"per_seed_bleu4_baseline_then_candidate": point.tolist(),
+            "delta_bleu4": float(np.mean(point[:, 1] - point[:, 0])),
+            "ci_95_delta_bleu4_fixed_seeds": np.quantile(deltas, [.025, .975]).tolist()}
+
+
 METRICS: dict[str, Callable] = {
     "accuracy": accuracy,
     "macro_f1": macro_f1,
