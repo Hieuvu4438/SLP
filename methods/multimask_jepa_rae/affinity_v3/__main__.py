@@ -58,6 +58,7 @@ def main(argv=None):
     ssl.add_argument("--ssl-config", type=Path, help="Override of ssl_slp/config.yaml")
     ssl.add_argument("--stats", type=Path, default=SOKE_ROOT / "deps" / "stats")
     ssl.add_argument("--config", type=Path, help="affinity_v3 study config (seed, draws, eta)")
+    ssl.add_argument("--csl-fps", type=float, help="Verified CSL source cadence; union only")
     listing = sub.add_parser("policies", help="Print candidate weights (no data access)")
     listing.add_argument("--config", type=Path)
     listing.add_argument("--background", help="Core background for matched extension rows (§8)")

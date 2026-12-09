@@ -340,3 +340,17 @@ def test_r1_and_r2_pipelines_run_end_to_end_and_report_paired_contrasts(tmp_path
     assert space["spec"]["kind"] == "v2_teacher"
     for k, v in frozen.items():  # the core teacher was never updated by R2 training
         assert torch.equal(space["model"][f"provider.encoder.{k}"], v)
+
+
+def test_ssl_cli_passes_every_argument_the_core_study_reads(tmp_path, monkeypatch):
+    from methods.multimask_jepa_rae.affinity_v3 import __main__ as cli
+
+    seen = {}
+    monkeypatch.setattr(cli.ssl_transfer, "execute",
+                        lambda args, cfg, factory: seen.update(args=args, cfg=cfg) or {})
+    cli.main(["ssl", "--stage", "r2-compat", "--output", str(tmp_path), "--device", "cpu"])
+    args = seen["args"]
+    for name in ("output", "config", "csl_fps", "soke_root", "packed", "raw_root", "stats",
+                 "ssl_config", "device", "cpu_threads"):
+        assert hasattr(args, name), name  # AffinityStudy(args) and ssl_transfer.execute
+    assert seen["cfg"]["seed"] == 17
