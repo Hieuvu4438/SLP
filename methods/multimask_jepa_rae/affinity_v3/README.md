@@ -151,6 +151,15 @@ These are recorded in `recipe.json`. Change them only in a config before launch.
     WeiChengTseng/Pytorch-PCGrad): the running `g_i` is projected against the *original*
     `g_j`, in a fresh random order per task, only when `g_i·g_j < 0`.
   - Projected gradients are summed, as in the paper and the TF code.
+- **ETAP first-order score.** The source is Ayman, Mukhopadhyay & Laszka, "Ensemble Prediction
+  of Task Affinity for Efficient Multi-Task Learning", ICLR 2026, arXiv:2602.18591, §3.1.
+  - `affinity.first_order` is Eq. 5 with no momentum (β = 0): `z_{i→j} = η g_i·g_j / L_j` on
+    the shared parameters only.
+  - `affinity.incoming` with equal weights is Eq. 7: the mean over `G∖{t}`, normalized by
+    `|G|−1`.
+  - Protocol 07 generalizes Eq. 7 to the sampling weights `p`.
+  - Eq. 6 averages over every step; we average equally over the predeclared checkpoints
+    instead (protocol §4.3).
 - **TAG normalization.** The official TAG code reports `(1 − L_after/L_before)/lr`. Protocol 07
   §4.3 defines `Z` without the `/lr`, and we keep that. At a fixed η the factor is a constant,
   so it does not change any ranking.
