@@ -15,9 +15,12 @@ import math
 from collections import OrderedDict
 from contextlib import contextmanager
 
+from types import SimpleNamespace
+
 import numpy as np
 import torch
 from torch.func import functional_call
+from torch import nn
 from torch.nn import functional as F
 
 from ..data import Batch, collate
@@ -32,6 +35,9 @@ from .families import sample_family
 
 
 def layer_of(name):
+    if name.startswith("predictor."):
+        return "predictor"
+    name = name.removeprefix("online.").removeprefix("encoder.")
     if name.startswith("stack.blocks."):
         return "block" + name.split(".")[2]
     if name.startswith("stack.norm"):
@@ -134,8 +140,10 @@ def jepa_loss(model, x, batch, visible, teacher, *, params=None):
     weights = patch_views(batch.confidence * target_frames, patch).sum(-1)
     weights = weights / t.sum(-1).clamp_min(1)
     args = (x, available, visible, batch.valid)
-    h = model.online(*args) if params is None else functional_call(model.online, params, args)
-    prediction, index, sample_mask = model.predictor(h, vp, tp)
+    online, predictor = split_params(params)
+    h = model.online(*args) if online is None else functional_call(model.online, online, args)
+    prediction, index, sample_mask = (model.predictor(h, vp, tp) if predictor is None else
+                                      functional_call(model.predictor, predictor, (h, vp, tp)))
     reference = gather(teacher.flatten(1, 2), index)
     w = weights.flatten(1).gather(1, index) * sample_mask
     part = model.part_ids[index % len(PART_IDS)]
@@ -143,6 +151,25 @@ def jepa_loss(model, x, batch, visible, teacher, *, params=None):
     error = F.smooth_l1_loss(prediction.float(), reference, reduction="none").mean(-1)
     samples, active = part_per_sample([error] * 3, wp)
     return weight_mean(samples, active, 0)[0]
+
+
+def split_params(params):
+    """Encoder-only dicts use bare names; the encoder+predictor scope prefixes both."""
+    if params is None:
+        return None, None
+    if not any(k.startswith(("online.", "predictor.")) for k in params):
+        return params, None
+    online = {k[7:]: v for k, v in params.items() if k.startswith("online.")}
+    predictor = {k[10:]: v for k, v in params.items() if k.startswith("predictor.")}
+    return online or None, predictor or None
+
+
+def scope_module(model, scope):
+    if scope == "encoder":
+        return model.online
+    if scope == "encoder+predictor":  # secondary audit (07 §4.1), shared predictor included
+        return nn.ModuleDict({"online": model.online, "predictor": model.predictor})
+    raise ValueError(f"Unknown measurement scope {scope}")
 
 
 def take(batch, rows):
@@ -201,7 +228,7 @@ class Meter:
     """Measure one checkpoint; ``sample_options`` is forwarded to ``sample_family``."""
 
     def __init__(self, trainer, model, families, *, eta, seed, min_rows=2, sample_options=None,
-                 geo=None, txt=None, store="cpu"):
+                 geo=None, txt=None, store="cpu", scope="encoder"):
         self.trainer = trainer
         self.model = model
         self.families = list(families)
@@ -212,7 +239,8 @@ class Meter:
         self.geo = geo
         self.txt = txt
         self.store = store
-        self.layout = Layout(model.online)
+        self.scope = scope
+        self.layout = Layout(scope_module(model, scope))
         self.patch = model.online.patch
         self.device = next(model.parameters()).device
 
@@ -243,6 +271,10 @@ class Meter:
         return [r for r in range(n) if all(not masks[f][1][r].fallback for f in self.families)]
 
     # -- gradients -----------------------------------------------------------------------
+    def family_loss(self, ctx, family, params=None):
+        x, sub, visible, teacher = ctx
+        return jepa_loss(self.model, x, sub, visible[family], teacher, params=params)
+
     def context(self, cpu, masks):
         """Device tensors restricted to the common eligible pool, plus cached teacher targets."""
         rows = self.common_rows(masks)
@@ -256,11 +288,10 @@ class Meter:
         return (x[rows], sub, visible, teacher[rows]), rows
 
     def family_gradients(self, ctx):
-        x, sub, visible, teacher = ctx
         params = list(self.layout.params.values())
         grads, losses, na, unused = [], [], {}, set()
         for family in self.families:
-            loss = jepa_loss(self.model, x, sub, visible[family], teacher)
+            loss = self.family_loss(ctx, family)
             if not torch.isfinite(loss):
                 na[family] = "nonfinite loss"
                 grads.append(torch.full((self.layout.size,), float("nan")))
@@ -353,9 +384,8 @@ class Meter:
     @torch.no_grad()
     def lookahead(self, delta, ctx, targets=None):
         """Losses of every target family after the virtual update ``theta + delta``."""
-        x, sub, visible, teacher = ctx
         params = self.layout.shifted(delta)
-        return [float(jepa_loss(self.model, x, sub, visible[f], teacher, params=params))
+        return [float(self.family_loss(ctx, f, params=params))
                 if targets is None or f in targets else float("nan") for f in self.families]
 
     @torch.no_grad()
@@ -363,9 +393,7 @@ class Meter:
         """Exact TAG matrix: row i = update from ``g_i^B``, column j = loss j after it."""
         ctx = cache["ctx_V"] if track == "heldout" else cache["ctx_B"]
         G = cache["G_B"]
-        x, sub, visible, teacher = ctx
-        before = [float(jepa_loss(self.model, x, sub, visible[f], teacher))
-                  for f in self.families]
+        before = [float(self.family_loss(ctx, f)) for f in self.families]
         after, norms = [], []
         for i, family in enumerate(self.families):
             g = G[i]
@@ -393,8 +421,7 @@ class Meter:
         p = p / p.sum()
         G = cache["G_B"][idx]
         rows = []
-        x, sub, visible, teacher = ctx
-        before = {f: float(jepa_loss(self.model, x, sub, visible[f], teacher)) for f in weights}
+        before = {f: float(self.family_loss(ctx, f)) for f in weights}
         g_S = (p[:, None] * G).sum(0)
         after = self.lookahead(-self.eta * g_S, ctx, targets=set(weights))
         for f in weights:
@@ -438,3 +465,52 @@ class Meter:
             rows.append(jsonable(meta | {"kind": "proxy", "group": group_id, "proxy": name,
                                          "L_before": values[0], "L_after": values[1]}))
         return rows
+
+
+class MAEMeter(Meter):
+    """Method A (07 §10.2): masked-reconstruction gradients on the MAE encoder only.
+
+    Families are ``clean`` plus the mask families; the compressor and decoder are held fixed
+    (they are not measured parameters), the target is the pose, not an EMA feature.  Combine
+    with ``tracks.mae_group_gradient`` for ``g_total = .2 g_clean + .8 sum p_i g_i``.
+    """
+
+    def __init__(self, trainer, codec, families, **kwargs):
+        self.codec = codec
+        super().__init__(trainer, SimpleNamespace(online=codec.encoder,
+                                                  parameters=codec.parameters),
+                         ("clean", *families), **kwargs)
+        self.model = codec
+
+    def masks(self, cpu, side, batch, draw):
+        families, self.families = self.families, self.families[1:]
+        try:
+            out = super().masks(cpu, side, batch, draw)
+        finally:
+            self.families = families
+        from .families import Draw
+        out["clean"] = (cpu.available.clone(), [
+            Draw(np.zeros((1, 40), dtype=bool), "clean", "clean", False, 0, 1)
+            for _ in cpu.items])
+        return {f: out[f] for f in self.families}
+
+    def context(self, cpu, masks):
+        rows = self.common_rows(masks)
+        if len(rows) < self.min_rows:
+            return None, rows
+        batch = cpu.to(self.device)
+        x = self.trainer.normalized(batch).float()
+        sub = take(batch, rows)
+        visible = {f: masks[f][0][rows].to(self.device) for f in self.families}
+        from ..v2.optimize import frame_intervals
+        dt = frame_intervals(cpu, self.device)[rows]
+        return (x[rows], sub, visible, dt), rows
+
+    def family_loss(self, ctx, family, params=None):
+        from .tracks import mae_loss
+        x, sub, visible, dt = ctx
+        args = (x, sub.available, sub.valid, visible[family])
+        pose = (self.codec(*args) if params is None else functional_call(
+            self.codec, {"encoder." + k: v for k, v in params.items()}, args, strict=False))
+        clean = torch.full((len(x),), family == "clean", device=x.device)
+        return mae_loss(self.trainer, pose, x, sub, visible[family], clean, dt)[0]
