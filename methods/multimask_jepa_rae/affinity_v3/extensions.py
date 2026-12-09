@@ -11,6 +11,7 @@
   (.16/.24/.32 s) centred on an interior anchor patch, keeping the neighbouring anchors visible;
   KB hides 1-4 all-joint patches strictly between two adjacent anchors.  Protected patches are
   ``floor(frame / patch)`` relative to the crop.
+* ``G0`` / ``Gnear``  relation source masks (see ``relations.py``).
 * ``K0A`` / ``K0B`` matched controls: K0A relocates the KA template (same length, same
   eligibility, context on both sides) without using anchor identity; K0B applies the KB rule to
   pseudo-anchors with the same count, endpoints and spacing multiset (permuted gaps).
@@ -149,6 +150,13 @@ def proposal(observed, family, key, attempt, fps, patch, sidecar, options):
         if family == "Mj" and saliency is None:
             raise ValueError("Mj requires a train-calibrated saliency sidecar")
         return joint_patch(observed, family, rng_for(*key, "MAM", attempt), saliency, options)
+    if family in {"G0", "Gnear"}:
+        from .relations import proposal as relation
+        made = relation(observed, rng_for(*key, "GRM-place", attempt), fps=fps, patch=patch,
+                        family_rng=rng_for(*key, "GRM", attempt), mode=family,
+                        distances=None if sidecar is None else sidecar.get("relations"),
+                        tau=options.get("grm_tau", 1.0))
+        return None if made is None else made[:3]
     anchors = None if sidecar is None else sidecar.get("anchors")
     if anchors is None:
         return None
@@ -185,11 +193,11 @@ def sample(observed, family, *, key, fps, patch, sidecar=None, options=None):
         made = proposal(observed, family, key, attempt, fps, patch, sidecar, options)
         if made is None:
             continue
-        hidden, span = made
+        hidden, span, *reference = made
         last = hidden
         rule = "T" if family in TEMPORAL else family
         anchor = (JOINTS[PARTS[1]] if hidden[:, PARTS[1]].any() else JOINTS[PARTS[2]]) \
-            if family == "Cs" else None
+            if family == "Cs" else (reference[0] if reference else None)
         if legal(hidden, observed, rule, anchor):
             return Draw(hidden, family, family, False, span, attempt + 1)
     return _fallback(observed, last, key, family)
@@ -233,6 +241,9 @@ def replacement_policies(background):
         for cell, (kin, mam) in {"00": (("K0A", "K0B"), "Uj"), "10": (("KA", "KB"), "Uj"),
                                  "01": (("K0A", "K0B"), "Mj"), "11": (("KA", "KB"), "Mj")}.items():
             out[f"Ext-X08-{cell}"] = core | {kin[0]: 10., kin[1]: 10., mam: 20.}
+    base = scaled(bg, 75.)
+    for fam in ("G0", "Gnear"):  # relation placement pair (§8.3), background 75% + 25%
+        out[f"Ext-{fam}"] = base | {fam: 25.}
     if "C_h" in bg:
         out["Ext-Cs"] = {("Cs" if f == "C_h" else f): w for f, w in bg.items()}
     for name, weights in out.items():

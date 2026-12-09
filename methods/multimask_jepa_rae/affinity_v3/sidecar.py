@@ -225,6 +225,18 @@ def crop_sidecar(native, item, patch):
         count = np.isfinite(grouped).sum(1)
         with np.errstate(invalid="ignore", divide="ignore"):
             out["saliency"] = np.where(count > 0, np.nansum(grouped, 1) / count, np.nan)
+    if native.get("relations") is not None:
+        k = -(-n // patch)
+        rel = {}
+        for name, track in native["relations"].items():
+            pad = np.full(k * patch, np.nan)
+            v = np.asarray(track, dtype=float)[offset:offset + n]
+            pad[:len(v)] = v
+            grouped = pad.reshape(k, patch)
+            count = np.isfinite(grouped).sum(1)
+            with np.errstate(invalid="ignore", divide="ignore"):
+                rel[name] = np.where(count > 0, np.nansum(grouped, 1) / count, np.nan)
+        out["relations"] = rel
     if native.get("anchors") is not None:
         out["anchors"] = sorted({(f - offset) // patch for f in native["anchors"]
                                  if offset <= f < offset + n})

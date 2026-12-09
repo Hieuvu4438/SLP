@@ -27,10 +27,14 @@ CORE = ("J", "H", "C_h", "W", "T")
 BASELINE = "R"
 # Delegated to the frozen v2 implementation without any change of geometry or RNG keys.
 V2_DELEGATED = ("J", "H", "W", "T", "R", "Hs", "F")
-EXTENSIONS = ("Cs", "Uj", "Mj", "KA", "KB", "K0A", "K0B")
-ORDER = (*CORE, BASELINE, "Hs", "F", *EXTENSIONS)
+EXTENSIONS = ("Cs", "Uj", "Mj", "KA", "KB", "K0A", "K0B", "G0", "Gnear")
+# Rm = Rmatch(S): random slots with exactly the realized per-part target counts of a source
+# group's draw on the same clip (07 §5.3).  It preserves ratio and part marginals, not structure.
+CONTROLS = ("Rm",)
+CLEAN = "clean"  # Method A clean branch (no mask); a measurement family, never sampled
+ORDER = (*CORE, BASELINE, "Hs", "F", *EXTENSIONS, *CONTROLS, CLEAN)
 # Temporal families must keep context on both sides of the hidden span (v2 ``legal`` rule).
-TEMPORAL = {"T", "KA", "KB", "K0A", "K0B"}
+TEMPORAL = {"T", "KA", "KB", "K0A", "K0B", "G0", "Gnear"}
 
 
 @dataclass
@@ -79,7 +83,7 @@ def weights_hash(weights):
 
 
 def validate_weights(weights):
-    if (not weights or any(f not in ORDER for f in weights)
+    if (not weights or any(f not in ORDER or f == CLEAN for f in weights)
             or any(type(x) not in (int, float) or not np.isfinite(x) or x <= 0
                    for x in weights.values()) or not np.isclose(sum(weights.values()), 100)):
         raise ValueError(f"A policy must allocate 100% across known families: {weights}")
@@ -143,6 +147,9 @@ def sample_family(observed, family, *, key, fps, patch, bank=None, sidecar=None,
         m = v2masks.sample(observed, {family: 100}, key=key, fps=fps, patch=patch,
                            bank=bank or {}, part_matched=part_matched)
         return Draw(m.hidden, m.requested, m.effective, m.fallback, m.span, m.attempts)
+    if family == "Rm":
+        return rmatch(observed, key=key, fps=fps, patch=patch, bank=bank, sidecar=sidecar,
+                      extensions=extensions or {})
     if family in EXTENSIONS:
         from . import extensions as ext
         return ext.sample(observed, family, key=key, fps=fps, patch=patch, sidecar=sidecar,
@@ -167,6 +174,22 @@ def sample_family(observed, family, *, key, fps, patch, bank=None, sidecar=None,
     if one_sided is not None:
         return one_sided
     return _fallback(observed, last_hidden, key, family)
+
+
+def rmatch(observed, *, key, fps, patch, bank, sidecar, extensions):
+    """Random mask with the per-part counts of the source group's draw for this clip/key."""
+    source = extensions.get("rmatch_source")
+    if not source:
+        raise ValueError("Rm needs extensions['rmatch_source'] = source group weights")
+    reference = sample_policy(observed, source, key=key, fps=fps, patch=patch, bank=bank,
+                              sidecar=sidecar, extensions=extensions)
+    target = reference.hidden & observed
+    counts = [int(target[:, p].sum()) for p in PARTS]
+    ratio = float(target.sum() / max(1, observed.sum()))
+    hidden = random_mask(observed, rng_for(*key, "Rm"), ratio, counts)
+    if not legal(hidden, observed, "R"):
+        return _fallback(observed, hidden, key, "Rm")
+    return Draw(hidden, "Rm", "Rm", False, 0, 1, note=f"source={reference.requested}")
 
 
 def sample_policy(observed, weights, *, key, fps, patch, bank=None, sidecar=None,
