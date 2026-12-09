@@ -1,0 +1,71 @@
+"""Affinity-guided multi-mask study (protocol 07): run stages, list policies, locked test.
+
+    python -m methods.multimask_jepa_rae.affinity_v3 run --output OUT --until audit
+    python -m methods.multimask_jepa_rae.affinity_v3 run --output OUT --until reference
+    python -m methods.multimask_jepa_rae.affinity_v3 run --output OUT --until A|B|C|D
+    python -m methods.multimask_jepa_rae.affinity_v3 policies [--background H-C_h-T]
+    python -m methods.multimask_jepa_rae.affinity_v3 test --output OUT --seed 17 --candidate X
+
+``test`` only scores a checkpoint listed in ``final_lock.json`` (written after D from
+development data only) and reuses the v2 sealed evaluation and access log.
+"""
+
+import argparse
+import fcntl
+import json
+from pathlib import Path
+
+import torch
+
+from ..soke_eval import PHOENIX_RAW, SOKE_ROOT
+from ..v2.__main__ import locked_test
+from ..v2.data import DEFAULT_PACKED
+from . import families as fam
+from .study import AffinityStudy, config, extension_policies
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="action", required=True)
+    run = sub.add_parser("run")
+    test = sub.add_parser("test")
+    listing = sub.add_parser("policies", help="Print candidate weights (no data access)")
+    listing.add_argument("--config", type=Path)
+    listing.add_argument("--background", help="Core background for matched extension rows (§8)")
+    run.add_argument("--config", type=Path)
+    run.add_argument("--until", choices=["audit", "reference", "A", "B", "C", "D"], default="A")
+    run.add_argument("--csl-fps", type=float, help="Verified CSL source cadence; union only")
+    for p in (run, test):
+        p.add_argument("--output", type=Path, required=True, help="Study directory")
+        p.add_argument("--device")
+        p.add_argument("--soke-root", type=Path, default=SOKE_ROOT)
+        p.add_argument("--raw-root", type=Path, default=PHOENIX_RAW)
+        p.add_argument("--packed", type=Path, default=DEFAULT_PACKED)
+        p.add_argument("--cpu-threads", type=int, default=4)
+    test.add_argument("--seed", type=int, required=True)
+    test.add_argument("--candidate", required=True)
+    args = parser.parse_args(argv)
+    if args.action == "policies":
+        cfg = config(args.config)
+        report = {"core": fam.registry(cfg["custom_policies"])}
+        if args.background:
+            report["extensions"] = extension_policies(args.background, cfg)
+        print(json.dumps(report, indent=2))
+        return
+    torch.set_num_threads(args.cpu_threads)
+    args.output.mkdir(parents=True, exist_ok=True)
+    with (args.output / ".study.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise SystemExit(f"A worker already owns {args.output}") from error
+        if args.action == "run":
+            report = AffinityStudy(args).execute(args.until)
+        else:
+            report = locked_test(args)
+    print(json.dumps(report, indent=2, allow_nan=False, default=str))
+
+
+if __name__ == "__main__":
+    main()

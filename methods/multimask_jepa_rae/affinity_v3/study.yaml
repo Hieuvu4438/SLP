@@ -1,0 +1,92 @@
+# Protocol 07 (affinity-guided multi-mask selection) defaults.  Section numbers refer to
+# docs/07_Affinity_Guided_MultiMask_Experiment_Protocol_SLP.md.  A user config passed with
+# --config is deep-merged on top; the merged result is frozen in <output>/recipe.json.
+study: slp_affinity_core_v3
+corpora: [phoenix]                 # core screen is PHOENIX-only (§2.1)
+seed: 17
+confirm_seeds: [29, 43]            # D runs seeds 17/29/43 (§7.4)
+screen_clips_per_corpus: 128       # dev_screen; dev_confirm = remaining 391 (§2.1)
+holdout_confirm: true
+probe_train_per_corpus: 1024
+audit_train_per_corpus: 1024
+audit_draws: 8
+checkpoint_eval_clips_per_corpus: 48
+full_heun_steps: 25                # Heun25 everywhere to avoid a solver rank confound (§6.1)
+checkpoint_heun_steps: 10          # only for within-arm dev checkpoint scans at C/D
+bootstrap_draws: 2000
+ridge_lambda: 0.001
+custom_policies: {}                # name -> {family: percent}; e.g. extension rows (§8)
+
+reference:                         # REF5 instrument, not a candidate (§4.1)
+  cap: 12000
+  checkpoints: [2000, 4000, 8000, 12000]
+
+affinity:                          # §4.1-§4.5, §11.1 reference_probe
+  paired_batches: 12
+  mask_draws: 2
+  batch_size: 8
+  min_common_rows: 2
+  finite_tag_steps: [4000, 8000, 12000]
+  finite_tag_batches: 6
+  same_batch_steps: [4000]
+  same_batch_batches: 4
+  virtual_sgd_lr: 0.0002           # eta of the virtual SGD lookahead (no momentum)
+  eta_sensitivity: [0.5, 2.0]      # eta/2 and 2 eta at the first finite checkpoint
+  direction_only: true             # fixed-norm lookahead, delta = median(eta |g_i|)
+  sign_agreement_floor: 0.8        # below: rank on exact TAG pairs and mark instability
+  regeneration_rtol: 0.0001
+  proxy_geo: true
+  proxy_txt: if_valid              # if_valid | off
+  proxy_steps: [2000, 4000, 8000, 12000]
+  text_head: {steps: 2000, batch: 64, lr: 0.001}
+  priority_weights: {tag: 0.5, mix: 0.5, sensitivity: [0.25, 0.75]}
+
+search:                            # §5.1, §11.2
+  singles: [J, H, C_h, W, T, R]
+  adaptive_triple: true
+  max_adaptive_quad: 1
+  optional_c0: false               # legacy v2 C0 native reproduction (needs event calibration)
+  legacy: []                       # other exact v2 rows, e.g. [C4, C7]
+
+rungs:                             # §6.1; budgets are absolute updates on one 80k schedule
+  A: {ssl: 8000, full: 1000, codec: 4000, flow: 8000, select_downstream: false}
+  B: {ssl: 20000, codec: 4000, flow: 8000, max_promote: 6, select_downstream: false}
+  C: {ssl: 40000, codec: 20000, flow: 20000, max_promote: 5, select_downstream: true}
+  D: {ssl: 80000, codec: 50000, flow: 40000, max_promote: 3, select_downstream: true}
+
+pilot_extension:                   # uniform extension if a pilot is inadequate for ALL singles
+  codec: 8000
+  flow: [12000, 20000]
+  codec_oracle_tolerance: 0.25     # compact-Z hand error > 1.25x Full-H oracle -> inadequate
+  static_speed_ratio: 0.5          # near-static generation -> flow inadequate
+
+extensions:                        # §8 (conditional; off for the core study)
+  enabled: false
+  kin_floor_quantile: 0.25
+  options: {eta: 0.5, tau: 1.0, ratio_range: [0.08, 0.16], kb_patches: [1, 4]}
+
+ssl_snapshots: [2000, 4000, 8000, 12000, 20000, 40000, 60000, 80000]
+ssl_checkpoint_every: 2000
+codec_eval_every: 2000
+codec_patience: 5
+flow_eval_every: 4000
+flow_patience: 5
+min_stage_early_stop: 10000
+length_updates: 10000
+length_eval_every: 2000
+refine_updates: 0                  # decoder refinement off (§2.2)
+
+method:
+  device: auto
+  fps: 25
+  min_frames: 40
+  max_frames: 400
+  crop_lengths: [64, 96, 128, 192] # PHX-only screen recipe; never mixed with 80/120/160/240
+  microbatch: 8
+  token_budget: 38400
+  pose_cache_clips: 12000
+  geometry_chunk: 1024
+  codec: {compressor_heads: 6}
+  flow: {rotary_time: true}
+  stages:
+    c4: {warmup: 2000}
