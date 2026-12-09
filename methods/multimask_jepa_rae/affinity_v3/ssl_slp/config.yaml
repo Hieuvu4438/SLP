@@ -1,0 +1,163 @@
+datasets:
+  phoenix_smplx:
+    source: phoenix
+    root: data/processed/madis/Phoenix_2014T
+  csl_smplx:
+    source: csl
+    root: data/processed/madis/CSL-Daily
+  how2sign_smplx_soke:
+    source: how2sign
+    root: data/processed/madis/How2Sign
+
+method:
+  device: auto
+  precision: bf16
+  workers: 6
+  val_limit: 256
+  # Track: R0 (full face + legacy), R0N (neutral + R0N_TRAJ), R1 (neutral + temporal v2), R2 (joint-time)
+  face_policy: neutral
+  corpus_sampling: concat  # concat (SignRAE baseline) or balanced (p_d proportional to N_d^0.5)
+  encoder:
+    kind: frame            # frame (R0/R0N/R1) or joint_time (R2)
+    adapter:
+      mode: part_attn      # part_attn or mean_repeat (used when kind=joint_time)
+      out_dim: 768
+  latent:
+    dim: 64
+    min_std: 0.01
+    recalibrate: true
+  jepa:
+    width: 768
+    depth: 8
+    heads: 12
+    pred_width: 384
+    pred_depth: 6
+    pred_heads: 6
+    mlp_ratio: 4.0
+    input_velocity: true
+    feature_layers: 4
+    joint_time:
+      patch: 2
+      width: 192
+      heads: 6
+      local_blocks: 2
+      global_blocks: 4
+      local_window: 8
+      relative_limit: 64
+      mlp_ratio: 4.0
+      dropout: 0.0
+      pred_width: 192
+      pred_depth: 4
+      pred_heads: 6
+    mask:
+      policy: C4           # legacy | R0_TRAJ | R0N_TRAJ | C0..C8 | J-only | R-only | J95 | T95 | ...
+      manual_only: true
+      part_matched_random: false
+      target_mode: all_frames   # all_frames | hidden_frames | hidden_frames_aux
+      visible_aux_weight: 0.1
+      ratio: 0.3
+      unit_probs:
+        joint: 0.4
+        chain: 0.4
+        hand: 0.2
+    momentum: 0.996
+    crop_min: 32
+    crop_max: 400
+    batch_size: 128
+    microbatch: 32
+    updates: 60000
+    warmup_updates: 3000
+    eval_every: 2000
+    lr: 0.0002
+    min_lr_ratio: 0.05
+    betas:
+      - 0.9
+      - 0.95
+    weight_decay: 0.05
+    grad_clip: 1.0
+  ae:
+    compressor:
+      attn_width: 3072
+      heads: 24
+      rope: true
+    decoder:
+      width: 512
+      depth: 4
+      heads: 8
+    kl_weight: 0.0001
+    part_weights:
+      - 1
+      - 1
+      - 1
+      - 0
+    crop_min: 32
+    crop_max: 400
+    batch_size: 128
+    microbatch: 32
+    updates: 30000
+    warmup_updates: 1000
+    eval_every: 1000
+    lr: 0.0002
+    min_lr_ratio: 0.05
+    betas:
+      - 0.9
+      - 0.95
+    weight_decay: 0.01
+    grad_clip: 1.0
+  text:
+    backend: mbart
+    model: third_party/SOKE/deps/mbart-h2s-csl-phoenix
+    max_tokens: 128
+    byte_dim: 64
+    finetune: true
+    lr_scale: 0.1
+  flow:
+    width: 512
+    depth: 12
+    heads: 8
+    ff: 2048
+    dropout: 0.1
+    text_mode: xattn
+    max_frames: 1024
+    cond_drop: 0.1
+    token_drop: 0.1
+    duration_weight: 1.0
+    ema_decay: 0.9999
+    batch_size: 64
+    microbatch: 16
+    warmup_updates: 2000
+    eval_every: 2000
+    lr: 0.0002
+    min_lr_ratio: 0.01
+    betas:
+      - 0.9
+      - 0.99
+    weight_decay: 1.0e-05
+    grad_clip: 1.0
+  sampler:
+    solver: euler
+    steps: 5
+    cfg_scale: 1.0
+    temperature: 1.0
+    min_frames: 40
+    max_frames: 400
+    batch_size: 32
+
+runs:
+  phoenix:
+    dataset: phoenix_smplx
+    updates: 30000
+    temperature: 1.0
+  csl_stage1:
+    dataset: csl_smplx
+    updates: 60000
+  csl_stage2:
+    dataset: csl_smplx
+    updates: 40000
+    warmup_updates: 500
+    lr: 0.00015
+    temperature: 0.7
+  how2sign:
+    dataset: how2sign_smplx_soke
+    updates: 40000
+    temperature: 1.0
