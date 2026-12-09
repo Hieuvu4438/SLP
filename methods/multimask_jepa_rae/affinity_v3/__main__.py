@@ -4,6 +4,7 @@
     python -m methods.multimask_jepa_rae.affinity_v3 run --output OUT --until reference
     python -m methods.multimask_jepa_rae.affinity_v3 run --output OUT --until A|B|C|D
     python -m methods.multimask_jepa_rae.affinity_v3 track --output OUT --name rmatch|...|all
+    python -m methods.multimask_jepa_rae.affinity_v3 export-signrae --output OUT --dest DIR
     python -m methods.multimask_jepa_rae.affinity_v3 policies [--background H-C_h-T]
     python -m methods.multimask_jepa_rae.affinity_v3 test --output OUT --seed 17 --candidate X
 
@@ -22,7 +23,8 @@ from ..soke_eval import PHOENIX_RAW, SOKE_ROOT
 from ..v2.__main__ import locked_test
 from ..v2.data import DEFAULT_PACKED
 from . import families as fam
-from .study import AffinityStudy, config, extension_policies
+from .signrae_export import export
+from .study import AffinityStudy, config, extension_policies, resolve
 from .track_runs import TRACKS
 
 
@@ -36,6 +38,14 @@ def main(argv=None):
     track.add_argument("--name", choices=[*TRACKS, "all"], required=True)
     track.add_argument("--csl-fps", type=float, help="Verified CSL source cadence; union only")
     test = sub.add_parser("test")
+    signrae = sub.add_parser("export-signrae", help="R1/R2 study configs from the lock (§10.3)")
+    signrae.add_argument("--output", type=Path, required=True, help="Study directory")
+    signrae.add_argument("--config", type=Path)
+    signrae.add_argument("--dest", type=Path, required=True)
+    signrae.add_argument("--r1-base", type=Path,
+                         default=Path("methods/multimask_signrae/configs/study_r1_phoenix.yaml"))
+    signrae.add_argument("--r2-base", type=Path,
+                         default=Path("methods/multimask_signrae/configs/study_r2_joint_time.yaml"))
     listing = sub.add_parser("policies", help="Print candidate weights (no data access)")
     listing.add_argument("--config", type=Path)
     listing.add_argument("--background", help="Core background for matched extension rows (§8)")
@@ -52,6 +62,12 @@ def main(argv=None):
     test.add_argument("--seed", type=int, required=True)
     test.add_argument("--candidate", required=True)
     args = parser.parse_args(argv)
+    if args.action == "export-signrae":
+        cfg = config(args.config)
+        report = export(args.output, cfg["seed"], args.r1_base, args.r2_base, args.dest,
+                        lambda name: resolve(name, cfg))
+        print(json.dumps(report, indent=2))
+        return
     if args.action == "policies":
         cfg = config(args.config)
         report = {"core": fam.registry(cfg["custom_policies"])}
