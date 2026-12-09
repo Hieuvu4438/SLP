@@ -49,7 +49,7 @@ class InternalBT:
 
     @torch.inference_mode()
     def score(self, corpus, clips, poses):
-        from methods.signmflow_kinematic.backtranslation import summarize
+        from slp.evaluation.metrics import summarize_back_translation as summarize
         from scripts.train_backtranslator import batches, seq_logprob
 
         records = [(c.key, c.item["text"], p) for c, p in zip(clips, poses, strict=True)]
@@ -82,7 +82,7 @@ class InternalBT:
 
 
 def compare(candidate, reference, draws, seed):
-    from methods.signmflow_kinematic.backtranslation import paired_corpus_bleu
+    from slp.evaluation.metrics import paired_corpus_bleu
 
     if candidate is None and reference is None:
         return None
