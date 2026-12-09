@@ -212,12 +212,17 @@ def ramp(step, updates):
 
 # --------------------------------------------------------------------------- interventions
 def pcgrad(grads, generator):
-    """PCGrad: project each task gradient off every conflicting other (random order), sum."""
-    order = torch.randperm(len(grads), generator=generator).tolist()
+    """PCGrad (Yu et al. 2020, Alg. 1): sum of projected task gradients.
+
+    As in the reference code, each task's running projection ``g_i`` is compared with the
+    *original* gradients ``g_j`` in a fresh random order per task, and projected off ``g_j``
+    only when ``g_i . g_j < 0``; ``j == i`` is a no-op.  Projected gradients are summed (paper
+    and official TF code), so with no conflict the result is the plain gradient.
+    """
     projected = []
     for i, g in enumerate(grads):
         g = g.clone()
-        for j in order:
+        for j in torch.randperm(len(grads), generator=generator).tolist():
             if j == i:
                 continue
             other = grads[j]
@@ -254,7 +259,7 @@ def velocity_closure(hidden_frames, valid_frames):
     bad = hidden_frames | ~valid_frames[..., None]
     out = bad.clone()
     out[1:] |= bad[:-1]
-    out[0] = True  # v_0 has no previous frame
+    # v_0 has no previous frame and is constant in the R1 input; it follows x_0 (as in R1).
     return out
 
 
