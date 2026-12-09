@@ -252,8 +252,9 @@ class LatentSpace(nn.Module):
                  decoder: dict, *, face_policy: str = "neutral",
                  adapter: dict | None = None):
         super().__init__()
-        if kind not in ("jepa", "joint_time"):
-            raise ValueError(f"Unsupported LatentSpace kind {kind!r}; expected 'jepa' or 'joint_time'")
+        if kind not in ("jepa", "joint_time", "v2_teacher"):
+            raise ValueError(f"Unsupported LatentSpace kind {kind!r}; expected 'jepa', 'joint_time'"
+                             " or 'v2_teacher'")
         if face_policy not in ("full", "neutral"):
             raise ValueError(f"Unsupported face_policy {face_policy!r}")
 
@@ -283,9 +284,14 @@ class LatentSpace(nn.Module):
             self.feature_layers = 1
             self.feature_dim = int((adapter or {}).get("out_dim", 768))
             self.encoder = None
-            self.provider = JointTimeFeatureProvider(
-                encoder_cfg=encoder, adapter_cfg=adapter, out_dim=self.feature_dim
-            )
+            if kind == "v2_teacher":  # affinity_v3 R2: frozen core EMA teacher (07 §10.4)
+                from .v2_teacher import V2TeacherProvider
+
+                self.provider = V2TeacherProvider(encoder, adapter, out_dim=self.feature_dim)
+            else:
+                self.provider = JointTimeFeatureProvider(
+                    encoder_cfg=encoder, adapter_cfg=adapter, out_dim=self.feature_dim
+                )
 
         self.compressor = Compressor(
             self.feature_dim,
@@ -326,6 +332,8 @@ class LatentSpace(nn.Module):
             self.encoder.load_state_dict(jepa.teacher.state_dict())
             self.encoder.requires_grad_(False)
         else:
+            if self.kind == "v2_teacher":
+                raise TypeError("kind='v2_teacher' loads the core teacher via provider.load_v2_teacher")
             if not isinstance(jepa, JointTimeJEPA):
                 raise TypeError("kind='joint_time' requires JointTimeJEPA teacher")
             assert self.provider is not None

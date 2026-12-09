@@ -128,6 +128,12 @@ def build_mask_policy(hp: dict, *, bank: dict | None = None,
     if face_policy == "full" or policy_name == "R0_TRAJ":
         manual_only = False
     patch = int(jepa_cfg.get("joint_time", {}).get("patch", 2)) if encoder_kind == "joint_time" else 1
+    if mask_cfg.get("affinity_weights") is not None:  # affinity_v3 R1 families at p = 1
+        if encoder_kind != "frame":
+            raise ValueError("affinity_v3 frame policies apply to the R1 frame encoder only")
+        from ..frame_policy import AffinityFramePolicy
+
+        return AffinityFramePolicy(policy_name, mask_cfg["affinity_weights"], bank=bank)
     return MaskPolicy(
         policy_name=policy_name,
         custom_weights=mask_cfg.get("custom_weights"),
@@ -528,7 +534,20 @@ def space_spec(hp: dict, encoder_arch: dict | None = None, *,
     latent = hp["latent"]
     face_policy = str(hp.get("face_policy", "neutral"))
     kind_raw = encoder_kind or str(hp.get("encoder", {}).get("kind", "frame"))
-    space_kind = "joint_time" if kind_raw == "joint_time" else "jepa"
+    space_kind = kind_raw if kind_raw in ("joint_time", "v2_teacher") else "jepa"
+    if space_kind == "v2_teacher":  # affinity_v3 R2: frozen core encoder config (07 §10.4)
+        from .v2_teacher import ENCODER_KEYS
+
+        v2 = hp["encoder"]["v2"]
+        return {
+            "kind": space_kind,
+            "latent_dim": int(latent["dim"]),
+            "face_policy": face_policy,
+            "encoder": {k: v2[k] for k in ENCODER_KEYS},
+            "compressor": dict(hp["ae"]["compressor"]),
+            "decoder": dict(hp["ae"]["decoder"]),
+            "adapter": dict(hp["encoder"].get("adapter", {"mode": "part_attn", "out_dim": 768})),
+        }
 
     if space_kind == "jepa":
         enc = encoder_arch or jepa_arch(hp["jepa"], encoder_kind="frame", face_policy=face_policy)
