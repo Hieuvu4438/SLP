@@ -46,9 +46,18 @@ def evaluate_locked(args, checkpoint, state, recipe, manifest, lock):
     archive = out / "predictions_native.npz"
     with torch.inference_mode():
         report = evaluator.generated(clips, trainer.hp["flow"]["heun_steps"], prediction_file=archive)
+        madis_ref = None
+        if "how2sign" in corpora:
+            import numpy as np
+
+            with np.load(archive, allow_pickle=False) as saved:
+                preds = [saved[c.key.replace("/", "__")] for c in clips]
+            madis_ref = evaluator.score_madis_reference(clips, preds)
     report.update(meta, counts=counts, excluded=exclusions, split="test",
                   predictions_sha256=sha256(archive))
-    write_paper_bundle(out, archive, report, clips, args.packed)
+    if madis_ref is not None:
+        report["madis_how2sign_reference_metrics"] = madis_ref
+    write_paper_bundle(out, archive, report, clips, args.packed, madis_reference=madis_ref)
     write_json(out / "metrics.json", report)
     test_audit("test_evaluation_completed", meta | {"report": str(out / "metrics.json"),
                                                     "counts": counts})

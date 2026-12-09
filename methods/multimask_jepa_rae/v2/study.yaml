@@ -23,7 +23,7 @@ ssl_snapshots: [2000, 4000, 8000, 12000, 20000, 40000, 60000, 80000]
 teacher_anchor: 4000
 codec_eval_every: 2000
 codec_patience: 5
-flow_eval_every: 8000
+flow_eval_every: 4000
 flow_patience: 5
 min_stage_early_stop: 10000
 length_updates: 10000
@@ -41,3 +41,5 @@ method:
   geometry_chunk: 1024
   codec: {compressor_heads: 6}
   flow: {rotary_time: true}
+  stages:
+    c4: {warmup: 2000}

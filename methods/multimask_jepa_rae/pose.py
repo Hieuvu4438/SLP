@@ -41,7 +41,7 @@ def resample_features(raw, hand_mean, source_fps, fps):
 def export_soke(rot6, hand_mean, mean=None, std=None):
     aa = so3.matrix_to_aa(so3.rotation_6d_to_matrix(rot6.float())) - hand_mean
     raw = F.pad(aa.flatten(-2), (0, 13))
-    return raw if mean is None else (raw - mean) / std
+    return raw if mean is None else (raw - mean) / (std + 1e-10)
 
 
 def _hand_landmark_joint_ids():

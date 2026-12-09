@@ -225,7 +225,11 @@ class Study:
             self.identity | {"weights": weight}, seed_offset=0, weights=weight,
             snapshots=[s for s in steps if 1 <= s <= stop], checkpoint_every=cfg.get("ssl_checkpoint_every", 2000))
         result = {}
-        for step in sorted({cfg["teacher_anchor"], stop}):
+        probe_steps = sorted(
+            {s for s in cfg["ssl_snapshots"] if cfg["teacher_anchor"] <= s <= stop}
+            | {cfg["teacher_anchor"], stop}
+        )
+        for step in probe_steps:
             path = stage / f"step{step:06d}.pt"
             model.load_state_dict(torch.load(path, map_location="cpu", weights_only=True)["model"])
             result[step] = self.probe(model.teacher, stage / f"probe{step:06d}.json")
@@ -315,7 +319,7 @@ class Study:
 
         picked = self.optimized_checkpoints(
             "CODEC", model, parent, opts, points, ident, cfg["codec_patience"],
-            seed_offset=300, callback=validate)
+            seed_offset=300, checkpoint_every=cfg["codec_eval_every"], callback=validate)
         t.codec = model
         return picked
 
@@ -371,7 +375,8 @@ class Study:
 
         path = self.optimized_checkpoints(
             "FLOW", model, parent, self.hp["stages"]["c4"], points, identity,
-            self.cfg["flow_patience"], seed_offset=400, callback=validate, latents=latent)
+            self.cfg["flow_patience"], seed_offset=400,
+            checkpoint_every=self.cfg["flow_eval_every"], callback=validate, latents=latent)
         if rung == "B" or self.cfg["cheap_heun_steps"] == self.cfg["full_heun_steps"]:
             return path
         options = [read_json(parent / f"dev{s:06d}.json") for s in points
@@ -488,7 +493,8 @@ class Study:
                        checkpoints={k: {"path": str(p), "sha256": sha256(p)} for k, p in (
                            ("teacher", teacher_path), ("codec", codec_path), ("flow", flow_path),
                            ("length", length_path), ("model", path / "model.pt"))},
-                       wall_seconds=time.monotonic() - started, geometry_provisional=True,
+                       wall_seconds=time.monotonic() - started,
+                       geometry_provisional=self.bt_specs is None,
                        refinement=refinement, latent_spectrum=str(spectrum_file))
         write_json(report, payload)
         return payload
@@ -639,17 +645,36 @@ class Study:
                 scores, ddof=1)) if len(scores) > 1 else None, "seeds": {
                     str(r["seed"]): rec for r, rec in zip(repeats, records, strict=True)},
                     "eligible": all(not rec["issues"] for rec in records)}
-        alternatives = [name for name in active if name != "J-only" and rows[name]["eligible"]]
+        alternatives = [
+            name for name in active if name != "J-only" and rows[name]["eligible"]
+            and rows[name]["mean_e_geo"] < 0
+            and all(r["paired_ci95"][1] < 0 for r in rows[name]["seeds"].values())
+        ]
         alternatives.sort(key=lambda name: rows[name]["mean_e_geo"])
-        winner = alternatives[0] if alternatives and rows[alternatives[0]]["mean_e_geo"] < 0 else None
-        if winner and any(r["paired_ci95"][1] >= 0 for r in rows[winner]["seeds"].values()):
-            winner = None
+        winner = None
+        if alternatives:
+            best_score = rows[alternatives[0]]["mean_e_geo"]
+            near_best = [n for n in alternatives
+                         if rows[n]["mean_e_geo"] - best_score <= np.log(1.02)]
+            custom = self.cfg.get("custom_policies", {})
+            # Within 2% relative score, prefer simpler policies without event boundaries (S/B).
+            def complexity(name):
+                try:
+                    w = policy(name, custom.get(name))
+                except KeyError:
+                    return 0
+                return int(bool({"S", "B"} & set(w)))
+            near_best.sort(key=lambda n: (complexity(n), rows[n]["mean_e_geo"], n))
+            winner = near_best[0]
+        corpora = self.cfg.get("corpora", ["phoenix"])
         locked = {"identity": self.identity, "seed_count": len(repeats),
                   "status": ("finalist geometry with internal BT" if self.cfg.get("internal_bt")
                              else "finalist geometry only") if winner else "no demonstrated winner",
                   "winner": winner, "reference": "J-only", "candidates": rows,
                   "selection_inputs": "development only",
-                  "soke_bt_bleu4": None, "prior_test_access": "legacy seed17 already observed"}
+                  "soke_bt_bleu4": None,
+                  "prior_test_access": ("legacy seed17 already observed"
+                                        if "phoenix" in corpora else "none")}
         if self.cfg.get("test_d_finalists"):
             # Preregister descriptive test for every completed D arm even without a dev winner.
             locked["permitted_test_checkpoints"] = {

@@ -12,17 +12,26 @@ GEOMETRY = {
     "dtw_pa_jpe_body_fit_full": "soke_dtw_pa_jpe_body",
     "dtw_pa_jpe_body_fit_upper": "soke_dtw_pa_jpe_body_ua",
     "dtw_pa_jpe_hand": "soke_dtw_pa_jpe_hand",
+    "dtw_pa_jpe_avg_full": "soke_dtw_pa_jpe_avg_full",
+    "dtw_pa_jpe_avg_upper": "soke_dtw_pa_jpe_avg_ua",
+    "dtw_jpe_all": "soke_dtw_jpe_all",
+    "dtw_pa_jpe_all": "soke_dtw_pa_jpe_all",
 }
 
 
-def write_paper_bundle(directory, archive, report, clips, packed):
-    """Preserve annotation provenance and normalized predictions for future B-T scoring."""
+def _extract_geometry(scores):
+    return {table_key: scores[metric] for table_key, metric in GEOMETRY.items() if metric in scores}
+
+
+def write_paper_bundle(directory, archive, report, clips, packed, *, madis_reference=None):
+    """Preserve annotation provenance, multi-paper benchmark metrics and BLEU/SiCLIP hooks."""
     split = clips[0].split
     if any(c.split != split for c in clips):
         raise ValueError("Cannot mix development and test predictions")
     bundle = {"paper": PAPER, "soke_commit": PIN, "split": split,
               "predictions_file": Path(archive).name,
               "predictions_sha256": sha256(archive), "corpora": {}}
+    neutral_by_corpus = report.get("neutral_reference_corpus_metrics", {})
     for corpus, scores in report["corpus_metrics"].items():
         cohort, path = released_annotations(packed / NAMES[corpus], corpus, split)
         clip_ids = {c.item["name"] for c in clips if c.item["src"] == corpus}
@@ -32,10 +41,49 @@ def write_paper_bundle(directory, archive, report, clips, packed):
         keys = [(corpus + "/" + row["name"]).replace("/", "__") for row in items]
         if len(set(keys)) != len(keys):
             raise ValueError(f"Encoded archive IDs collide for {corpus}/{split}")
+        geom = _extract_geometry(scores)
+        neutral_geom = _extract_geometry(neutral_by_corpus[corpus]) if corpus in neutral_by_corpus else None
+        madis_geom = (_extract_geometry(madis_reference)
+                      if corpus == "how2sign" and madis_reference is not None else geom)
         bundle["corpora"][corpus] = {
             "annotation_sha256": sha256(path), "official_clips": len(cohort),
             "ids": keys, "source_ids": [r["name"] for r in items],
-            "geometry": {table_key: scores[metric] for table_key, metric in GEOMETRY.items()},
+            "geometry": geom,
+            "neutral_reference_geometry": neutral_geom,
+            "madis_reference_geometry": madis_geom if corpus == "how2sign" else None,
+            "benchmarks": {
+                "SOKE": {
+                    "dtw_jpe_body": geom["dtw_jpe_body"],
+                    "dtw_jpe_hand": geom["dtw_jpe_hand"],
+                    "dtw_pa_jpe_body_fit_full": geom["dtw_pa_jpe_body_fit_full"],
+                    "dtw_pa_jpe_body_fit_upper": geom["dtw_pa_jpe_body_fit_upper"],
+                    "dtw_pa_jpe_hand": geom["dtw_pa_jpe_hand"],
+                    "dtw_pa_jpe_avg_full": geom.get("dtw_pa_jpe_avg_full"),
+                    "dtw_pa_jpe_avg_upper": geom.get("dtw_pa_jpe_avg_upper"),
+                    "bt_bleu4": None,
+                },
+                "SignNMFlow": {
+                    "dtw_jpe_body": geom["dtw_jpe_body"],
+                    "dtw_jpe_hand": geom["dtw_jpe_hand"],
+                    "dtw_pa_jpe_body_fit_full": geom["dtw_pa_jpe_body_fit_full"],
+                    "dtw_pa_jpe_body_fit_upper": geom["dtw_pa_jpe_body_fit_upper"],
+                    "dtw_pa_jpe_hand": geom["dtw_pa_jpe_hand"],
+                    "bt_bleu4": None,
+                },
+                "MaDiS": {
+                    "dtw_jpe_body": madis_geom["dtw_jpe_body"],
+                    "dtw_jpe_hand": madis_geom["dtw_jpe_hand"],
+                    "reference_rule": "madis_linspace_24fps" if corpus == "how2sign" else "native_same_as_soke",
+                    "siclip_r1": None, "siclip_r5": None, "siclip_r10": None,
+                    "sibleu4": "N/A (continuous generator)",
+                },
+                "SEEL": {
+                    "dtw_jpe_body": geom["dtw_jpe_body"],
+                    "dtw_jpe_hand": geom["dtw_jpe_hand"],
+                    "dtw_jpe_all": geom.get("dtw_jpe_all"),
+                    "siclip_r1": None,
+                },
+            },
             "dtw_pa_body_table1_status": "alignment-fit convention not verified",
             "soke_bt_bleu4": None, "bt_status": "exact paper back-translator not verified",
         }
@@ -43,6 +91,8 @@ def write_paper_bundle(directory, archive, report, clips, packed):
         "reference": "SOKE release fit; original jaw/expression; 40–400 frames; unit 4",
         "prediction": "manual-only; neutral jaw/expression; predicted duration",
         "aggregation": "summed DTW cost per clip; mean clips; mean of independent hands",
+        "seel_all_joints": "144 SMPL-X joints root-aligned at pelvis (DTW-JPE All)",
+        "soke_table2_avg": "(12 * DTW-PA-JPE Body + 42 * DTW-PA-JPE Hand) / 54",
     }
     write_json(directory / "soke_table1.json", bundle)
     return bundle

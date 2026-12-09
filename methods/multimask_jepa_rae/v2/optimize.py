@@ -87,6 +87,7 @@ class StudyTrainer(Trainer):
     def masks(self, cpu, source, weights, totals=None, *, fixed=False):
         visible = cpu.available.clone()
         patch = self.hp["patch"]
+        families = []
         for row, item in enumerate(cpu.items):
             n = int(cpu.lengths[row])
             availability = cpu.available[row, :n]
@@ -111,6 +112,7 @@ class StudyTrainer(Trainer):
                        part_matched=requested == {"R": 100} or
                        self.hp["v2"].get("part_matched_R", False))
             visible[row, :n] &= ~torch.from_numpy(m.hidden.repeat(patch, axis=0)[:n])
+            families.append((item["src"], str(m.requested)))
             if totals is not None:
                 rec = m.record(observed, item["nominal_fps"], patch, item["crop_offset"])
                 tag = item["src"] + "/" + str(m.requested)
@@ -124,7 +126,7 @@ class StudyTrainer(Trainer):
                 totals.add(tag + "/span_seconds_nominal", rec["span_seconds_nominal"])
                 totals.add(tag + "/effective/" + str(m.effective), 1)
                 totals.add(tag + "/crop_offset", rec["crop_offset"])
-        return visible.to(self.device)
+        return visible.to(self.device), families
 
     @torch.no_grad()
     def text_for(self, items):
@@ -172,14 +174,25 @@ class StudyTrainer(Trainer):
                      latents=None, fixed=False):
         if stage == "SSL":
             batch = cpu.to(self.device)
-            visible = self.masks(cpu, source, weights, totals, fixed=fixed)
+            visible, families = self.masks(cpu, source, weights, totals, fixed=fixed)
             output = model(self.normalized(batch), batch, visible, diagnostic=fixed)
+            if totals is not None:
+                for (src, family), sample_loss in zip(families, output[1].cpu().tolist(), strict=True):
+                    totals.add(f"{src}/{family}/loss", sample_loss)
             return output[0], output[2] if fixed else {}
         if stage in ("CODEC", "FULL", "REFINE"):
             batch = cpu.to(self.device)
             x = self.normalized(batch)
             if stage == "REFINE":
-                sigma = self.hp["stages"]["c3"].get("refine_noise_std", 0.)
+                c3 = self.hp["stages"]["c3"]
+                stds = c3.get("noise_stds")
+                if stds:
+                    idx = (int(torch.randint(len(stds), (1,), generator=generator,
+                                             device=generator.device).item())
+                           if len(stds) > 1 else 0)
+                    sigma = float(stds[idx])
+                else:
+                    sigma = float(c3.get("refine_noise_std", 0.))
                 pose = model(x, batch.available, batch.valid, sigma, generator)
             else:
                 pose = model(x, batch.available, batch.valid)

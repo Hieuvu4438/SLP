@@ -127,9 +127,10 @@ class PositionStats:
     def report(self):
         out = {}
         for name, part, gram in zip(("body", "left", "right"), PARTS, self.gram, strict=True):
-            count = self.count[:, part].clamp_min(1).flatten(0, 1)
-            norm = self.total[:, part].flatten(0, 1) / count.sqrt()
-            gram = (gram - norm.T @ norm) / count.sum().clamp_min(1)
+            raw_count = self.count[:, part].flatten(0, 1)
+            safe_count = raw_count.clamp_min(1)
+            norm = self.total[:, part].flatten(0, 1) / safe_count.sqrt()
+            gram = (gram - norm.T @ norm) / raw_count.sum().clamp_min(1)
             diag = gram.diag().clamp_min(0)
             sig = diag.sqrt().clamp_min(1e-12)
             out[name] = dict(effective_rank=effective_rank(gram), variance=float(diag.mean()),
@@ -141,7 +142,8 @@ class PositionStats:
 def ridge_report(trainer, teacher, source, train, dev, *, ridge=.001):
     teacher.eval()
     coefficient = fit_ridge(trainer, teacher, source, train, ridge)
-    ranks = PositionStats(teacher.width, 24, trainer.device)
+    max_patches = max(24, (trainer.hp["max_frames"] + teacher.patch - 1) // teacher.patch)
+    ranks = PositionStats(teacher.width, max_patches, trainer.device)
     rows = {}
     for cpu in source.sequential(dev):
         batch = cpu.to(trainer.device)

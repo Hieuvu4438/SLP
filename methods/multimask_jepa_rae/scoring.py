@@ -38,6 +38,15 @@ def score_pair(pred, ref, *, diagnostics=False):
         "soke_dtw_pa_jpe_body_ua": ua,
     }
     if diagnostics:
+        jpe_all = dtw_cost(pairwise_part_cost(g, r, None, "root"))
+        pa_all = dtw_cost(pairwise_part_cost(g, r, None, "procrustes"))[0]
+        score["soke_dtw_jpe_all"] = jpe_all[0]
+        score["soke_dtw_pa_jpe_all"] = pa_all
+        score["soke_dtw_pa_jpe_avg_full"] = (12 * score["soke_dtw_pa_jpe_body"]
+                                             + 42 * score["soke_dtw_pa_jpe_hand"]) / 54
+        score["soke_dtw_pa_jpe_avg_ua"] = (12 * score["soke_dtw_pa_jpe_body_ua"]
+                                           + 42 * score["soke_dtw_pa_jpe_hand"]) / 54
+        score["all_dtw_steps"] = jpe_all[1]
         score["body_dtw_steps"] = root[0][1]
         score["left_hand_dtw_steps"] = root[1][1]
         score["right_hand_dtw_steps"] = root[2][1]

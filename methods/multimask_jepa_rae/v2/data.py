@@ -157,20 +157,35 @@ def index_splits(corpora, packed, stats, csl_fps, *, splits=("train", "val")):
 
 
 def upstream_parity(clips, soke_root, raw_root):
-    """Verify native packed PHOENIX fixtures against the pinned loader byte-for-value."""
-    loader = load_release_file(soke_root / LOADER).load_phoenix_sample
+    """Verify native packed fixtures against the pinned SOKE loaders byte-for-value."""
+    mod = load_release_file(soke_root / LOADER)
     count = 0
+    phoenix_cache = {}
+    h2s_root = raw_root.parent / "How2Sign" if raw_root.name == "Phoenix_2014T" else raw_root / "How2Sign"
     for clip in clips:
-        if clip.item["src"] != "phoenix":
-            continue
-        official = {r["name"]: r for r in read_annotations(raw_root, clip.split)}
-        raw, caption, name, _ = loader(official[clip.item["name"]], raw_root)
-        if (name != clip.item["name"] or caption != clip.item["text"] or raw is None
-                or not np.array_equal(raw.astype(np.float32), read_raw(clip.path))):
-            raise ValueError(f"Native packed PHOENIX frames differ from SOKE: {clip.key}")
-        if not annotation_path(raw_root, clip.split).is_file():
-            raise FileNotFoundError(f"Missing source annotations for {clip.split}")
-        count += 1
+        src = clip.item["src"]
+        if src == "phoenix":
+            if clip.split not in phoenix_cache:
+                if not annotation_path(raw_root, clip.split).is_file():
+                    raise FileNotFoundError(f"Missing source annotations for {clip.split}")
+                phoenix_cache[clip.split] = {r["name"]: r for r in read_annotations(raw_root, clip.split)}
+            raw, caption, name, _ = mod.load_phoenix_sample(phoenix_cache[clip.split][clip.item["name"]], raw_root)
+            if (name != clip.item["name"] or caption != clip.item["text"] or raw is None
+                    or not np.array_equal(raw.astype(np.float32), read_raw(clip.path))):
+                raise ValueError(f"Native packed PHOENIX frames differ from SOKE: {clip.key}")
+            count += 1
+        elif src == "how2sign":
+            pose_dir = h2s_root / clip.split / "poses" / clip.item["name"]
+            if not pose_dir.is_dir():
+                continue
+            ann = {"name": clip.item["name"], "text": clip.item["text"],
+                   "fps": clip.source_fps, "split": clip.split}
+            raw, caption, name, _ = mod.load_h2s_sample(ann, str(h2s_root))
+            packed = read_raw(clip.path)[clip.indices]
+            if (name != clip.item["name"] or caption != clip.item["text"] or raw is None
+                    or not np.array_equal(raw.astype(np.float32), packed)):
+                raise ValueError(f"Native packed How2Sign frames differ from SOKE: {clip.key}")
+            count += 1
     return count
 
 

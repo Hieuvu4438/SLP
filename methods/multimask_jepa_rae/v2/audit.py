@@ -87,11 +87,12 @@ def calibrate(trainer, source, train, count, draws):
     for c, key, observed, events, energy, offset in examples:
         for family in FAMILIES:
             m = sample(observed, {family: 100}, key=key, fps=c.nominal_fps, patch=patch,
-                       events=events, energy=energy, bank=banks)
+                       events=events, energy=energy, bank=banks, part_matched=(family == "R"))
             records.append(m.record(observed, c.nominal_fps, patch, offset) |
                            {"id": c.key, "native_event_count": len(events)})
     return {"thresholds": thresholds, "banks": banks,
             "summary": summarize(records), "records": records,
             "train_ids": [c.key for c in sampled],
             "segmentation": "motion_event_heuristic", "linguistic_alignment_verified": False,
-            "random_severity_source": "C0 structured draws conditional on non-R"}
+            "random_severity_source": "C0 structured draws conditional on non-R",
+            "random_audit_part_matched": True}

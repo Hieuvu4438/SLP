@@ -6,15 +6,19 @@ from contextlib import contextmanager
 import numpy as np
 import torch
 
+from slp.data.sign_smplx import fps24_indices, madis_crop
 from slp.evaluation.smplx_fk import SMPLXJoints
 
 from ..method import decode_latents, sample_latents
 from ..scoring import hand_kinematics, score_pair, sequence_joints
+from .data import CROP
 from .masks import rng_for
 from .probe import physical_metrics
 
 GEO = dict(soke_dtw_jpe_hand=.45, soke_dtw_jpe_body=.25,
            soke_dtw_pa_jpe_hand=.20, soke_dtw_pa_jpe_body_ua=.10)
+DETAIL_GEO = ("soke_dtw_jpe_all", "soke_dtw_pa_jpe_all",
+              "soke_dtw_pa_jpe_avg_full", "soke_dtw_pa_jpe_avg_ua")
 HAND = "soke_dtw_jpe_hand"
 BODY = "soke_dtw_jpe_body"
 
@@ -156,6 +160,26 @@ class DevelopmentEvaluator:
                                                      for a, b in zip(inputs, captions, strict=True)) / len(inputs)
         return result
 
+    def score_madis_reference(self, clips, predictions):
+        """Score the exact same predictions against the MaDiS linspace-24fps How2Sign reference."""
+        h2s = [(c, p) for c, p in zip(clips, predictions, strict=True) if c.item["src"] == "how2sign"]
+        if not h2s:
+            return None
+        mean, std = [x.cpu().numpy() for x in self.trainer.export_buffers[1:]]
+        refs = []
+        for c, _ in h2s:
+            raw = self.source.raw(c)[2]
+            idx = (fps24_indices(len(raw), c.source_fps, "madis")
+                   if c.source_fps > 24 else np.arange(len(raw)))
+            cropped = raw[madis_crop(idx, **CROP)]
+            refs.append((cropped - mean) / (std + 1e-10))
+        pred_tracks = sequence_joints([p for _, p in h2s], self.fk)
+        ref_tracks = sequence_joints(refs, self.fk)
+        rows = [score_pair(p, q, diagnostics=True)
+                for p, q in zip(pred_tracks, ref_tracks, strict=True)]
+        keys = list(GEO) + ["soke_dtw_pa_jpe_body", *DETAIL_GEO]
+        return {k: float(np.mean([r[k] for r in rows])) for k in keys}
+
     def score(self, clips, predictions, mode, *, details):
         if any(c.split != self.split for c in clips):
             raise ValueError(f"Evaluator expects only its declared split ({self.split})")
@@ -168,7 +192,8 @@ class DevelopmentEvaluator:
         for c, motion, p, q in zip(clips, predictions, pred, ref, strict=True):
             errors = score_pair(p, q, diagnostics=details)
             if details:
-                errors["neutral_reference"] = score_pair(p, self.references_neutral[c.key])
+                errors["neutral_reference"] = score_pair(p, self.references_neutral[c.key],
+                                                         diagnostics=True)
             # Uniform timestamps only: repeated/irregular benchmark indices are excluded.
             raw_dt = np.diff(c.paired_indices) / c.source_fps
             fps_by_language = self.trainer.hp["v2"].get("inference_fps_by_language", {})
@@ -199,24 +224,50 @@ class DevelopmentEvaluator:
         valid = [r for r in rows.values() if r["speed"] is not None]
         if not valid:
             raise ValueError("Dynamics guard has no uniformly sampled native reference clips")
-        metrics = list(GEO) + ["soke_dtw_pa_jpe_body"]
+        metrics = list(GEO) + ["soke_dtw_pa_jpe_body"] + (list(DETAIL_GEO) if details else [])
         per_corpus = {}
+        neutral_per_corpus = {}
+        corpus_dynamics = {}
         for name in sorted({c.item["src"] for c in clips}):
             corpus = [r for key, r in rows.items() if key.split("/", 1)[0] == name]
             per_corpus[name] = {k: float(np.mean([r[k] for r in corpus])) for k in metrics}
+            if details:
+                neutral_per_corpus[name] = {
+                    k: float(np.mean([r["neutral_reference"][k] for r in corpus]))
+                    for k in metrics
+                }
+            c_valid = [r for r in corpus if r["speed"] is not None]
+            if c_valid:
+                corpus_dynamics[name] = {
+                    "dynamics_count": len(c_valid),
+                    "speed_ratio": float(sum(r["speed"] for r in c_valid) / max(
+                        sum(r["ref_speed"] for r in c_valid), 1e-12)),
+                    "accel_ratio": float(sum(r["accel"] for r in c_valid) / max(
+                        sum(r["ref_accel"] for r in c_valid), 1e-12)),
+                    "mean_static_fraction": float(np.mean([r["static_fraction"] for r in c_valid])),
+                    "mean_reference_static_fraction": float(np.mean(
+                        [r["ref_static_fraction"] for r in c_valid])),
+                }
         groups = np.array_split(sorted(rows.values(), key=lambda x: x["reference_frames"]), 4)
-        return dict(per_clip=rows, corpus_metrics=per_corpus,
-                    metrics={k: float(np.mean([r[k] for r in rows.values()])) for k in metrics},
-                    dynamics_count=len(valid), duration_mode=mode,
-                    duration_mae_seconds=float(np.mean([abs(r["duration_error_seconds"])
-                                                        for r in rows.values()])),
-                    duration_quartile_signed_bias_seconds=[
-                        float(np.mean([r["duration_error_seconds"] for r in q])) for q in groups if len(q)],
-                    speed_ratio=float(sum(r["speed"] for r in valid) / max(
-                        sum(r["ref_speed"] for r in valid), 1e-12)),
-                    accel_ratio=float(sum(r["accel"] for r in valid) / max(
-                        sum(r["ref_accel"] for r in valid), 1e-12)),
-                    mean_static_fraction=float(np.mean([r["static_fraction"] for r in valid])),
-                    mean_reference_static_fraction=float(np.mean([r["ref_static_fraction"] for r in valid])),
-                    soke_bt_bleu4=None,
-                    bt_status="geometry-only provisional; verified SOKE scorer unavailable")
+        out = dict(per_clip=rows, corpus_metrics=per_corpus,
+                   metrics={k: float(np.mean([r[k] for r in rows.values()])) for k in metrics},
+                   dynamics_count=len(valid), corpus_dynamics=corpus_dynamics, duration_mode=mode,
+                   duration_mae_seconds=float(np.mean([abs(r["duration_error_seconds"])
+                                                       for r in rows.values()])),
+                   duration_quartile_signed_bias_seconds=[
+                       float(np.mean([r["duration_error_seconds"] for r in q])) for q in groups if len(q)],
+                   speed_ratio=float(sum(r["speed"] for r in valid) / max(
+                       sum(r["ref_speed"] for r in valid), 1e-12)),
+                   accel_ratio=float(sum(r["accel"] for r in valid) / max(
+                       sum(r["ref_accel"] for r in valid), 1e-12)),
+                   mean_static_fraction=float(np.mean([r["static_fraction"] for r in valid])),
+                   mean_reference_static_fraction=float(np.mean([r["ref_static_fraction"] for r in valid])),
+                   soke_bt_bleu4=None,
+                   bt_status="geometry-only provisional; verified SOKE scorer unavailable")
+        if details:
+            out["neutral_reference_corpus_metrics"] = neutral_per_corpus
+            out["neutral_reference_metrics"] = {
+                k: float(np.mean([r["neutral_reference"][k] for r in rows.values()]))
+                for k in metrics
+            }
+        return out

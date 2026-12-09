@@ -250,3 +250,178 @@ def test_internal_scorer_manifest_must_exclude_development(tmp_path):
                 verify_specs(spec, train)
         else:
             verify_specs(spec, train)
+
+
+def test_how2sign_cluster_preserves_underscores_in_video_id():
+    assert select.cluster("how2sign/0vNfEYst_tQ_11-8-rgb_front") == ("how2sign", "0vNfEYst_tQ")
+    assert select.cluster("how2sign/g3Cc_1-V31U_12-3-rgb_front") == ("how2sign", "g3Cc_1-V31U")
+    assert select.cluster("how2sign/id_1") == ("how2sign", "id")
+
+
+def test_position_stats_handles_unobserved_tail_and_long_clips():
+    from methods.multimask_jepa_rae.v2.probe import PositionStats
+
+    stats = PositionStats(width=4, n_times=64, device=torch.device("cpu"))
+    rng = torch.Generator().manual_seed(7)
+    h = torch.randn((6, 40, 40, 4), generator=rng)
+    keep = torch.ones((6, 40, 40), dtype=torch.bool)
+    stats.add(h, keep)
+    rep_long = stats.report()
+
+    # Exact same data in a container sized to 40 patches must match identical variance & rank.
+    stats_exact = PositionStats(width=4, n_times=40, device=torch.device("cpu"))
+    stats_exact.add(h, keep)
+    rep_exact = stats_exact.report()
+    for part in ("body", "left", "right"):
+        assert rep_long[part]["variance"] == pytest.approx(rep_exact[part]["variance"], rel=1e-6)
+        assert rep_long[part]["effective_rank"] == pytest.approx(rep_exact[part]["effective_rank"], rel=1e-6)
+
+
+def test_codec_and_flow_forward_checkpoint_every(tmp_path):
+    from methods.multimask_jepa_rae.v2.study import Study
+
+    study = Study.__new__(Study)
+    study.cfg = config(None)
+    study.cfg["codec_eval_every"] = 2000
+    study.cfg["flow_eval_every"] = 4000
+    study.hp = {"stages": {"c2": {}, "c4": {}}}
+    study.check_dev = [SimpleNamespace(item={"src": "phoenix"})]
+    study.identity = {}
+    seen = {}
+
+    def fake_opt(stage, model, parent, opts, points, ident, patience, **kwargs):
+        seen[stage] = kwargs.get("checkpoint_every")
+        return parent / "step000001.pt"
+
+    study.optimized_checkpoints = fake_opt
+    study.teacher = lambda p: None
+    study.trainer = SimpleNamespace(seed=17, make_codec=lambda t: None, make_flow=lambda: None)
+    dummy_teacher = tmp_path / "teacher.pt"
+    dummy_teacher.write_bytes(b"teacher")
+    study.codec("J-only", tmp_path, dummy_teacher, 4000)
+    study.flow(tmp_path, 8000, {}, {}, rung="B")
+    assert seen["CODEC"] == 2000
+    assert seen["FLOW"] == 4000
+
+
+def test_score_pair_diagnostics_includes_seel_all_and_soke_avg():
+    from methods.multimask_jepa_rae.scoring import score_pair
+
+    rng = np.random.default_rng(17)
+    p = (rng.normal(size=(5, 144, 3)), rng.normal(size=(5, 21, 3)), rng.normal(size=(5, 21, 3)))
+    q = (rng.normal(size=(6, 144, 3)), rng.normal(size=(6, 21, 3)), rng.normal(size=(6, 21, 3)))
+    s = score_pair(p, q, diagnostics=True)
+    for k in ("soke_dtw_jpe_all", "soke_dtw_pa_jpe_all",
+              "soke_dtw_pa_jpe_avg_full", "soke_dtw_pa_jpe_avg_ua"):
+        assert k in s and np.isfinite(s[k]) and s[k] >= 0
+    assert s["soke_dtw_pa_jpe_avg_full"] == pytest.approx(
+        (12 * s["soke_dtw_pa_jpe_body"] + 42 * s["soke_dtw_pa_jpe_hand"]) / 54
+    )
+    assert s["soke_dtw_pa_jpe_avg_ua"] == pytest.approx(
+        (12 * s["soke_dtw_pa_jpe_body_ua"] + 42 * s["soke_dtw_pa_jpe_hand"]) / 54
+    )
+
+
+def test_lock_prefers_simpler_policy_within_two_percent(tmp_path):
+    from methods.multimask_jepa_rae.v2.study import Study
+
+    study = Study.__new__(Study)
+    study.cfg = {"corpora": ["phoenix"]}
+    study.identity = {"recipe": "r", "manifest": "m"}
+    study.output = tmp_path
+    j = tmp_path / "j.pt"
+    c0 = tmp_path / "c0.pt"
+    c4 = tmp_path / "c4.pt"
+    for f in (j, c0, c4):
+        f.write_bytes(f.name.encode())
+    records = [{
+        "seed": 17,
+        "candidates": {
+            "J-only": {"score": 0.0, "issues": [], "checkpoint": str(j), "paired_ci95": [0.0, 0.0]},
+            "C0": {"score": -0.105, "issues": [], "checkpoint": str(c0), "paired_ci95": [-0.2, -0.02]},
+            "C4": {"score": -0.100, "issues": [], "checkpoint": str(c4), "paired_ci95": [-0.2, -0.02]},
+        },
+    }]
+    locked = study.lock(records, ["J-only", "C0", "C4"])
+    # C4 is within log(1.02) of C0 and avoids S/B event boundaries.
+    assert locked["winner"] == "C4"
+
+
+def test_train_ssl_probes_all_snapshots_between_anchor_and_stop(tmp_path):
+    from methods.multimask_jepa_rae.v2.study import Study
+
+    class FakeModel(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.teacher = torch.nn.Linear(2, 2)
+
+    study = Study.__new__(Study)
+    study.cfg = config(None)
+    study.cfg["ssl_snapshots"] = [2000, 4000, 8000, 12000, 20000, 40000]
+    study.cfg["teacher_anchor"] = 4000
+    study.hp = {"stages": {"c1": {"steps": 40000}}}
+    study.output = tmp_path
+    study.identity = {"recipe": "r", "manifest": "m"}
+    study.ssl_source = None
+    study.dev_ssl = None
+    study.check_dev = []
+    probed = []
+
+    def fake_optimize(stage, model, source, stop, schedule, stage_dir, identity, **kwargs):
+        stage_dir.mkdir(parents=True, exist_ok=True)
+        for s in kwargs["snapshots"]:
+            torch.save({"model": model.state_dict(), "step": s, "identity": identity},
+                       stage_dir / f"step{s:06d}.pt")
+        return stage_dir / f"step{stop:06d}.pt"
+
+    study.trainer = SimpleNamespace(
+        seed=17, learner=FakeModel, optimize=fake_optimize,
+        fixed_bank=lambda m, s, c: {"loss": 0.1, "shuffled": 0.2, "shuffle_gain_relative": 0.5},
+    )
+
+    def fake_probe(teacher, path):
+        step = int(path.stem.replace("probe", ""))
+        probed.append(step)
+        return {"step": step}
+
+    study.probe = fake_probe
+    _, result = study.train_ssl("J-only", 20000)
+    assert probed == [4000, 8000, 12000, 20000]
+    assert sorted(result) == [4000, 8000, 12000, 20000]
+
+
+def test_paper_bundle_and_siclip_v2_alignment(tmp_path, monkeypatch):
+    from methods.multimask_jepa_rae.v2 import paper_eval, siclip
+
+    ann_file = tmp_path / "ann.txt"
+    ann_file.write_text("dummy")
+    rows = [{"name": "dev/clip_a", "text": "hello"}, {"name": "dev/clip_b", "text": "world"}]
+    monkeypatch.setattr(paper_eval, "released_annotations", lambda root, corpus, split: (rows, ann_file))
+    monkeypatch.setattr(siclip, "released_annotations", lambda root, corpus, split: (rows, ann_file))
+
+    archive = tmp_path / "predictions_native.npz"
+    np.savez_compressed(
+        archive,
+        phoenix__dev__clip_a=np.zeros((44, 133), dtype=np.float32),
+        phoenix__dev__clip_b=np.zeros((48, 133), dtype=np.float32),
+    )
+    clips = [
+        SimpleNamespace(split="val", item={"src": "phoenix", "name": "dev/clip_a"}),
+        SimpleNamespace(split="val", item={"src": "phoenix", "name": "dev/clip_b"}),
+    ]
+    metrics = {
+        "soke_dtw_jpe_body": 4.5, "soke_dtw_jpe_hand": 5.5,
+        "soke_dtw_pa_jpe_body": 4.2, "soke_dtw_pa_jpe_body_ua": 3.9,
+        "soke_dtw_pa_jpe_hand": 1.2, "soke_dtw_pa_jpe_avg_full": 1.86,
+        "soke_dtw_pa_jpe_avg_ua": 1.80, "soke_dtw_jpe_all": 8.1, "soke_dtw_pa_jpe_all": 3.7,
+    }
+    report = {"corpus_metrics": {"phoenix": metrics},
+              "neutral_reference_corpus_metrics": {"phoenix": metrics}}
+    bundle = paper_eval.write_paper_bundle(tmp_path, archive, report, clips, tmp_path)
+    b = bundle["corpora"]["phoenix"]["benchmarks"]
+    assert set(b) == {"SOKE", "SignNMFlow", "MaDiS", "SEEL"}
+    assert b["SEEL"]["dtw_jpe_all"] == pytest.approx(8.1)
+    assert bundle["corpora"]["phoenix"]["neutral_reference_geometry"]["dtw_jpe_hand"] == pytest.approx(5.5)
+
+    _, aligned = siclip.align_v2_bundle(tmp_path, tmp_path)
+    assert [k for k, _, _ in aligned["phoenix"]["rows"]] == ["phoenix__dev__clip_a", "phoenix__dev__clip_b"]
