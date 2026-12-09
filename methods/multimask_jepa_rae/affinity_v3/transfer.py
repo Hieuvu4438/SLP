@@ -187,3 +187,53 @@ def rank_stability(scores_a, scores_b):
     common = sorted(set(scores_a) & set(scores_b))
     return {"common": common, **correlations([scores_a[c] for c in common],
                                              [scores_b[c] for c in common])}
+
+
+def linear_contrast(arms, coefficients, *, seed, draws, weights=GEO):
+    """Paired cluster bootstrap of ``sum_a c_a Q(a)`` with ``Q = -E_geo`` (07 §7.3, §8.4).
+
+    ``arms`` are per-clip metric dicts on identical IDs; with coefficients summing to zero the
+    J denominator cancels, so the contrast is a log-ratio composite.  Used for the awareness
+    interactions ``I = Q(C0) - Q(C2) - Q(C3) + Q(C1)`` and ``Q11 - Q10 - Q01 + Q00``.
+    """
+    from collections import defaultdict
+
+    from ..v2.masks import rng_for
+    from ..v2.select import cluster
+
+    if abs(sum(coefficients)) > 1e-12 or len(arms) != len(coefficients):
+        raise ValueError("A linear contrast needs coefficients summing to zero, one per arm")
+    keys = sorted(arms[0])
+    if any(sorted(a) != keys for a in arms):
+        raise ValueError("Contrast arms must share development IDs")
+    strata = defaultdict(lambda: defaultdict(list))
+    for key in keys:
+        corpus, group = cluster(key)
+        strata[corpus][group].append(key)
+    rng = rng_for(seed, "bootstrap-contrast")
+    w = np.asarray(list(weights.values()))
+    c = np.asarray(coefficients, dtype=float)
+    boots, totals = [], []
+    for groups in strata.values():
+        names = sorted(groups)
+        mass = np.asarray([len(groups[g]) for g in names])
+        values = np.array([[[sum(float(a[k][m]) for k in groups[g]) for m in weights]
+                            for g in names] for a in arms])
+        sample = rng.integers(len(names), size=(draws, len(names)))
+        boot = np.log(values[:, sample, :].sum(2) / mass[sample].sum(1)[None, :, None])
+        overall = np.log(values.sum(1) / mass.sum())
+        boots.append(-(np.tensordot(c, boot, 1) @ w))
+        totals.append(float(-(c @ overall) @ w))
+    estimate = np.mean(boots, axis=0)
+    return {"contrast_q": float(np.mean(totals)),
+            "ci95": np.quantile(estimate, [.025, .975]).tolist(), "draws": draws}
+
+
+def factorial(results, cells, *, seed, draws):
+    """2x2 interaction ``Q11 - Q10 - Q01 + Q00`` from ``cells = {"00": name, ...}``."""
+    names = [cells[k] for k in ("11", "10", "01", "00")]
+    if any(n not in results for n in names):
+        return {"status": "unavailable", "missing": [n for n in names if n not in results]}
+    out = linear_contrast([results[n]["per_clip"] for n in names], [1, -1, -1, 1], seed=seed,
+                          draws=draws)
+    return out | {"cells": cells, "note": "placement-awareness interaction at fixed geometry"}

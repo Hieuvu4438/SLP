@@ -203,3 +203,37 @@ def lock(path, payload):
 
 def protected_groups():
     return [candidate_id(canonical(p)) for p in (*PROTECTED_PAIRS, *PROTECTED_TRIPLES)]
+
+
+def by_corpus(observations, families, *, steps=None):
+    """Per-corpus first-order ranks and their macro average (07 §4.5, §10 multilingual).
+
+    Each corpus is ranked within size on its own bank observations (affinity only, no proxy);
+    the macro rank is the unweighted mean over corpora.  A group whose held-out first-order
+    incoming affinity changes sign between corpora is flagged as not generalizing.
+    """
+    from .analysis import group_table
+
+    corpora = sorted({o.get("corpus") for o in observations if o.get("corpus") is not None})
+    per, signs = {}, {}
+    for corpus in corpora:
+        subset = [o for o in observations if o.get("corpus") == corpus]
+        found = sorted({o["step"] for o in subset})
+        use = [s for s in (steps or found) if s in found]
+        table = group_table(subset, families, steps=use)
+        per[corpus] = {r["group"]: r["R_tag"] for r in priority_table(table, proxies=())}
+        signs[corpus] = {r["group"]: r.get("mean_incoming") for r in table}
+    groups = sorted({g for ranks in per.values() for g in ranks})
+    rows = []
+    for g in groups:
+        ranks = [per[c].get(g) for c in corpora]
+        finite = [r for r in ranks if r is not None and np.isfinite(r)]
+        values = [signs[c].get(g) for c in corpora]
+        known = [v for v in values if v is not None and np.isfinite(v)]
+        rows.append({"group": g, "size": len(families_of(g)),
+                     **{f"R_tag_{c}": per[c].get(g) for c in corpora},
+                     "R_tag_macro": float(np.mean(finite)) if len(finite) == len(corpora) else None,
+                     "sign_consistent": (len({np.sign(v) for v in known}) <= 1
+                                         if len(known) == len(corpora) else None)})
+    return {"corpora": corpora, "rows": rows,
+            "note": "reported beside the PHX lock; a sign change means 'does not generalize'"}
