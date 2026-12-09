@@ -11,6 +11,9 @@ The new parts are:
 - the rung logic built around constituent and parent contrasts.
 
 Nothing here has been trained or run on data. The unit tests use tiny synthetic models.
+`tests/multimask_jepa_rae/test_affinity_v3_tracks.py` also runs the full `execute` path
+(audit → reference → A → B → C → D → lock) and the tracks, with training and evaluation
+stubbed.
 
 ## Commands
 
@@ -21,6 +24,9 @@ python -m methods.multimask_jepa_rae.affinity_v3 run --output OUT --until audit
 python -m methods.multimask_jepa_rae.affinity_v3 run --output OUT --until reference
 # A1-A4 pilots at 8k, then B/C/D
 python -m methods.multimask_jepa_rae.affinity_v3 run --output OUT --until A   # or B, C, D
+# conditional tracks after rung A (extension, legacy, rmatch, exposure, intervention, cka,
+# mae, pose, or all); each reuses the cached core reports
+python -m methods.multimask_jepa_rae.affinity_v3 track --output OUT --name rmatch
 # candidate weights and the matched extension rows for a background (no data access)
 python -m methods.multimask_jepa_rae.affinity_v3 policies --background H-C_h-T
 # sealed test of a checkpoint listed in final_lock.json (v2 evaluator and access log)
@@ -52,6 +58,16 @@ config or code change after launch is refused.
 | 6.1, 6.3 | B ≤6 / C ≤5 arms, required controls inside the cap, rescue counterexample, cap +1 if Spearman < .5; D 80k/50k/40k, seeds 17/29/43, dev_confirm | `study.AffinityStudy.promote`, `rescue`, `later_rung`, `final_teacher` |
 | 7.2 | `E_geo` vs J (v2 `GEO` weights), guards (v2 `generation_guards`), margin `−log .98`; within 2% prefer fewer families | `study.AffinityStudy.judge`, `lock` → `final_lock.json` |
 | 8 | Cs; Uj/Mj (shared counts, part allocation and Gumbel noise; η=1 vs η=.5); KA/KB with K0A/K0B; saliency and SLERP-error anchors; matched replacement rows and X08 cells | `extensions.py`, `sidecar.py`, `study.extension_policies` |
+| 4.1 | secondary encoder+predictor audit (shared predictor in the measured parameters) | `measure.Meter(scope="encoder+predictor")`, `measure.split_params` |
+| 5.3 | `Rmatch(S)`: random mask with the realized per-part counts of S's draw on the same key | `families.rmatch`, candidate `Rm@<group>`, `track rmatch` |
+| 5.3 | exposure-matched group at 2× updates (per-family exposure of singles, not compute-fair) | `track exposure` |
+| 6.3 | linear CKA per part between a group's teacher and each constituent's teacher (same clean clips/positions) | `tracks.cka`, `track cka` |
+| 7.3 | PCGrad (Yu et al. 2020: conflicting pairs projected in random order) and fixed per-family loss reweighting on the same group | `tracks.pcgrad`, `tracks.surrogate`, `AffinityTrainer.intervened`, candidates `<group>+pcgrad`/`+reweight`, `track intervention` |
+| 8.3 | GRM `G0`/`Gnear` (HH/HB hide one arm chain, FF one finger chain; .16/.24/.32 s; Gnear = .5 uniform + .5 softmax(−d/τ) of train-normalized FK distance; shared family/span/Gumbel noise) | `relations.py`, `extensions.proposal`, sidecar `relations` |
+| 8.4 | exact v2 C0–C3 rows and the awareness interaction `Q(C0) − Q(C2) − Q(C3) + Q(C1)`; X08 `Q11 − Q10 − Q01 + Q00` (paired cluster bootstrap) | `transfer.linear_contrast`, `transfer.factorial`, `track legacy`, `track extension` |
+| 10.1 | Method B: raw-pose FM (body 120D padded to 180, hands 180 per two-frame token) with `λ·ramp·SmoothL1(LN(E(Π x̂)), sg LN(E(x)))`, x̂ = x_τ + (1−τ)v, gated τ ≥ .5, λ = .1, 5k ramp; no-teacher and random-teacher controls; the teacher is frozen but differentiable w.r.t. its input | `tracks.PoseCodec`, `tracks.teacher_regularizer`, `AffinityTrainer.pose_flow_objective`, `track pose` |
+| 10.2 | Method A: MAE codec (trainable E → C → D on masked input), 20% clean examples, `rot6(S) + .25 rot6(O)` plus the shared geometry terms; MAE gradient bank with `g_total = .2 g_clean + .8 Σ p_i g_i`; the MAE codec feeds the same latent flow pilot | `tracks.MAECodec`, `tracks.mae_loss`, `measure.MAEMeter`, `track mae` |
+| 10.3 | R1 mask transfer helpers: patch mask → frame mask, velocity dependency closure | `tracks.frame_mask`, `tracks.velocity_closure` |
 | 9 | Spearman/Kendall/Pearson, sign F1/AUROC, regret, top-k recall per size and pooled | `transfer.signal_validity`, `transfer.regret_and_recall` |
 | 11.3 | `mask_audit.parquet`, `affinity_observations.parquet`, `group_priority.csv`, `representation_metrics_*.csv`, `generation_per_clip_*.parquet`, `transfer_summary_*.csv`, `signal_validity_*.csv`, `gpu_hours.jsonl` | `study.py` writers |
 
@@ -86,12 +102,35 @@ These are recorded in `recipe.json`. Change them only in a config before launch.
 - **Adaptive triple.** Its parent pair must not be clearly worse than its best constituent.
   The quad needs a triple with a positive parent MC whose CI excludes 0.
 
-## Not implemented here (out of scope or conditional)
+## Track choices
 
-- §10 transfer to Methods A, B and SSL_SLP R1/R2, which live in other method folders.
-- GRM and FAST (C1–C3 / X08 beyond the policy rows) runs. The exact v2 C0 and other legacy
-  rows are supported through `search.optional_c0` and `search.legacy`.
-- The secondary measurement over shared encoder+predictor parameters, PCGrad or reweighting
-  interventions, exposure-matched 2× runs, `Rmatch(S)` and CKA.
-- Native signer evaluation, the official SOKE back-translation BLEU, and any test-split access
-  during search.
+- **Track fidelity.** Tracks run at the rung-A fidelity (8k SSL, codec 4k, flow 8k, dev_screen,
+  Heun25, predicted length). They are judged in the same pool as the core rung-A arms, so the
+  contrasts are matched.
+  - Track rows persist in `seedS/tracks/arms.json`; `rung_A.json` is never rewritten.
+  - `background: auto` is the best feasible core arm at A. `groups: auto` are the best one or
+    two core groups.
+- **Promotion controls.** A later rung keeps a group's best constituent fixed at rung A, where
+  every constituent was measured. Without this, a group would lose its Δ_best control at C/D.
+- **PCGrad scope.** PCGrad projects the per-family losses of each microbatch; v2 accumulates
+  microbatches into one update. The surrogate loss has the plain loss value and the projected
+  gradient, so logs stay comparable.
+- **Method A.** The MAE uses the same encoder, compressor and decoder widths as Method C, with
+  no EMA. Candidates: clean-only, R-only, J-only and the top core groups. Its ranking is
+  measured on an MAE REF5 trajectory; no JEPA affinity is transplanted.
+- **Method B.** The pose "codec" is a parameter-free packing, so the v2 latent flow, sampler
+  and evaluator run unchanged in raw pose space. Arms:
+  - no teacher (the reference);
+  - a random teacher (the control);
+  - the J teacher;
+  - the selected group's teacher.
+
+## Not implemented here (out of scope)
+
+- **SSL_SLP R1/R2 training (§10.3–10.4).** It belongs to another method package, and
+  CLAUDE.md forbids cross-method imports. `tracks.frame_mask` and `tracks.velocity_closure`
+  give the locked mask transfer rule.
+- **FAST lexical boundaries.** FAST is not available in this repository. The C0–C3 rows use
+  the exact v2 motion-event heuristic and are labelled as such.
+- **Excluded by the protocol.** Native signer evaluation, the official SOKE back-translation
+  BLEU, and any test-split access during search.
