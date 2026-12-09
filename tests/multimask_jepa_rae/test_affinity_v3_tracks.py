@@ -2,6 +2,7 @@
 
 import math
 import types
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -14,6 +15,7 @@ from methods.multimask_jepa_rae.encoder import Encoder
 from methods.multimask_jepa_rae.jepa import JEPA
 from methods.multimask_jepa_rae.pose import PARTS, Standardizer
 from methods.multimask_jepa_rae.v2 import masks as v2masks
+from methods.multimask_jepa_rae.v2.audit import observed_patches
 
 OBSERVED = np.ones((48, 40), dtype=bool)
 BANK = {"R": {"2": [[.12, 10, 75, 120]]}}
@@ -385,7 +387,21 @@ def test_frame_masks_and_velocity_dependency_closure():
     valid[6] = False
     v = tracks.velocity_closure(frames, valid)
     assert v[2:5, 3].all() and not v[1, 3] and not v[5, 3]  # v_t needs x_t and x_{t-1}
-    assert v[0].all() and v[6].all()  # no previous frame; invalid frame
+    assert not v[0].any() and v[6].all()  # v_0 follows x_0 (R1 rule); invalid frame hidden
+
+
+def test_velocity_closure_matches_the_r1_frame_encoder_channel_mask():
+    from methods.multimask_signrae.jepa import SignJEPA
+
+    model = SignJEPA(width=16, depth=1, heads=2, pred_width=16, pred_depth=1, pred_heads=2,
+                     feature_layers=1)
+    g = torch.Generator().manual_seed(0)
+    groups = torch.rand(2, 9, 42, generator=g) < .2
+    valid = torch.ones(2, 9, dtype=torch.bool)
+    cm = model.channel_mask(groups, valid)
+    pose, vel = cm[..., :133], cm[..., 133:]
+    for b in range(2):
+        assert torch.equal(tracks.velocity_closure(pose[b], valid[b]), vel[b])
 
 
 def test_linear_cka_identity_and_invariances():
@@ -622,3 +638,125 @@ def test_per_corpus_ranks_macro_average_and_sign_consistency():
     assert r["R_tag_macro"] == pytest.approx((r["R_tag_csl"] + r["R_tag_phoenix"]) / 2)
     assert r["sign_consistent"] is True  # no T: same held-out gradients on both corpora
     assert all(rows[f"{f}-T"]["sign_consistent"] is False for f in ("J", "H", "C_h", "W"))
+
+
+def test_signrae_export_writes_r1_r2_configs_the_r1_sampler_accepts(tmp_path):
+    import yaml
+
+    from methods.multimask_jepa_rae.affinity_v3 import signrae_export, study
+    from methods.multimask_signrae import masking as r1
+
+    (tmp_path / "study").mkdir()
+    s = _stub_study(tmp_path / "study")
+    s.execute("D")
+    cfg = study.config(None)
+    root = Path(__file__).resolve().parents[2] / "methods" / "multimask_signrae" / "configs"
+    prov = signrae_export.export(tmp_path / "study", 17, root / "study_r1_phoenix.yaml",
+                                 root / "study_r2_joint_time.yaml", tmp_path / "out",
+                                 lambda n: study.resolve(n, cfg))
+    r1_cfg = yaml.safe_load((tmp_path / "out" / "r1_affinity.yaml").read_text())
+    r2_cfg = yaml.safe_load((tmp_path / "out" / "r2_affinity.yaml").read_text())
+    selected = signrae_export.signrae_name(prov["selected"])
+    assert r1_cfg["candidates"][:3] == ["J-only", "R0N_TRAJ", "R-only"]
+    assert selected in r1_cfg["candidates"] and selected in r2_cfg["candidates"]
+    assert "R0N_TRAJ" not in r2_cfg["candidates"] and r1_cfg["reference"] == "J-only"
+    for c in r1_cfg["candidates"] + r2_cfg["candidates"]:
+        if c in r1.LEGACY_POLICIES:
+            continue
+        custom = {**r1_cfg["custom_policies"], **r2_cfg["custom_policies"]}.get(c)
+        weights = r1.resolve_policy(c, custom)  # the R1 package's own validator
+        assert sum(weights.values()) == pytest.approx(100)
+    if "C_h" in str(prov["affinity_v3_weights"]):
+        assert "C_hand" in prov["parity_notes"]
+    base = yaml.safe_load((root / "study_r1_phoenix.yaml").read_text())
+    assert r1_cfg["method"] == base["method"]  # only the candidate pool changes
+    with pytest.raises(ValueError):
+        signrae_export.signrae_weights({"Mj": 100})
+
+
+# --------------------------------------------------------------------------- FAST boundaries
+def _boundary_file(tmp_path, clips, provenance=True):
+    import json
+
+    body = {"clips": clips}
+    if provenance:
+        body["provenance"] = {"segmentor": "FAST", "version": "test", "alignment": "audited",
+                              "training_data": "none"}
+    path = tmp_path / "fast.json"
+    path.write_text(json.dumps(body))
+    return path
+
+
+def test_boundary_file_validation_and_crop_events(tmp_path):
+    from methods.multimask_jepa_rae.affinity_v3 import boundaries
+
+    with pytest.raises(ValueError):
+        boundaries.load(_boundary_file(tmp_path, {}, provenance=False))
+    with pytest.raises(ValueError):
+        boundaries.load(_boundary_file(tmp_path, {"a": {"source_frames": [5, 3]}}))
+    b = boundaries.load(_boundary_file(tmp_path, {"phoenix/x": {
+        "source_frames": [2, 20, 22, 41, 60, 200], "confidence": [1, 1, 9, 1, 1, 1]}}))
+    # crop of source frames 10..69 (stride 1), patch 2 -> K = 30 patches
+    item = {"v2_key": "phoenix/x", "indices": np.arange(10, 70)}
+    events = boundaries.events_for(b, item, 2, 30)
+    # 2 and 200 lie outside the crop; 20 -> patch 5 and 22 -> patch 6 are < 3 apart, so only
+    # the more confident 22 is kept; 41 -> 15; 60 -> 25 (<= K - 3 = 27).
+    assert events == (6, 15, 25)
+    assert boundaries.events_for(b, {"v2_key": "phoenix/none", "indices": item["indices"]},
+                                 2, 30) == ()
+    clips = [SimpleNamespace(key="phoenix/x", item={"src": "phoenix"}, indices=np.arange(100),
+                             source_fps=25.),
+             SimpleNamespace(key="phoenix/y", item={"src": "phoenix"}, indices=np.arange(50),
+                             source_fps=25.)]
+    cov = boundaries.coverage(b, {"train": clips})
+    assert cov["splits"]["train"]["phoenix"]["coverage"] == .5
+    assert cov["splits"]["train"]["phoenix"]["boundaries_per_second"] == pytest.approx(6 / 6.)
+
+
+def test_boundary_masks_follow_v2_sampler_with_external_events(tmp_path):
+    from methods.multimask_jepa_rae.affinity_v3 import boundaries, study
+
+    b = boundaries.load(_boundary_file(tmp_path, {
+        f"phoenix/clip9-{i}": {"source_frames": [12, 24, 36]} for i in range(4)}))
+    cpu = _cpu_batch(9, lengths=(48, 48, 48, 48))
+    for row, item in enumerate(cpu.items):
+        item["draw"] = (1, row)
+    t = SimpleNamespace(hp={"patch": 2}, seed=17, legacy_audit={"banks": {"S": {}, "B": {},
+                                                                          "R": BANK["R"]}},
+                        boundaries=b, tracks={}, device=torch.device("cpu"))
+    rng = np.random.default_rng(0)
+    for item in cpu.items:  # motion tracks: angular [T-1, 30], wrist [T-1, 2]
+        t.tracks[item["v2_key"]] = (rng.random((47, 30)), rng.random((47, 2)))
+    t.boundary_masks = types.MethodType(study.AffinityTrainer.boundary_masks, t)
+    weights = v2masks.policy("C0")
+    visible, drawn = t.boundary_masks(cpu, None, weights, None)
+    for row, item in enumerate(cpu.items):
+        observed = observed_patches(cpu.available[row], 2)
+        events = boundaries.events_for(b, item, 2, len(observed))
+        assert events == (6, 12, 18)
+        from methods.multimask_jepa_rae.v2.audit import metadata_window
+
+        _, energy, _ = metadata_window(t.tracks[item["v2_key"]], item, 2, None)
+        m = v2masks.sample(observed, weights, key=(17, item["draw"], item["v2_key"], 0), fps=25.,
+                           patch=2, events=events, energy=energy, bank=t.legacy_audit["banks"])
+        expect = cpu.available[row] & ~torch.from_numpy(m.hidden.repeat(2, axis=0)[:48])
+        assert torch.equal(visible[row], expect) and drawn[row][1] == m.requested
+
+
+def test_pcgrad_matches_reference_loop_with_three_tasks():
+    """Port of WeiChengTseng/Pytorch-PCGrad ``_project_conflicting`` (per-task shuffle), summed."""
+    g = torch.Generator().manual_seed(3)
+    grads = [torch.randn(6, generator=g) for _ in range(3)]
+    grads[1] = -grads[0] + .1 * grads[1]  # force conflicts
+    ours = tracks.pcgrad(grads, torch.Generator().manual_seed(11))
+    order = torch.Generator().manual_seed(11)
+    expect = []
+    for g_i in [x.clone() for x in grads]:
+        for j in torch.randperm(3, generator=order).tolist():
+            g_j = grads[j]
+            dot = torch.dot(g_i, g_j)
+            if dot < 0:
+                g_i -= dot * g_j / g_j.norm() ** 2
+        expect.append(g_i)
+    torch.testing.assert_close(ours, torch.stack(expect).sum(0))
+    assert not torch.allclose(ours, sum(grads))  # conflicts were projected
