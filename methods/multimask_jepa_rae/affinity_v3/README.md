@@ -21,6 +21,17 @@ v2 optimizer on synthetic clips. It covers three stages:
 - the MAE stage, plus its gradient meter;
 - the pose-space FLOW stage with the frozen-teacher regularizer.
 
+`test_affinity_v3_ssl.py` covers R1/R2:
+- the frame policy: core draws, no face masking, no masking in padding, keyed by crop;
+- C_h keeps hand context on both sides; R reproduces the per-part counts of a bank row;
+- a hidden-pose change does not leak into the masked inputs, including through velocity;
+- the frame-model affinity matches the TAG and ETAP definitions;
+- the R2 provider: strict loading, a frozen teacher, a save/load round trip;
+- provenance of the pinned copy;
+- an end-to-end run of the real R1 pipeline (J-only, R-only, H-C_h) and R2 pipeline, from
+  JEPA through codec, calibration, flow and dev scoring, then the paired report, on
+  synthetic clips on CPU.
+
 ## Commands
 
 ```bash
@@ -33,7 +44,14 @@ python -m methods.multimask_jepa_rae.affinity_v3 run --output OUT --until A   # 
 # conditional tracks after rung A (extension, legacy, rmatch, exposure, intervention, cka,
 # mae, pose, or all); each reuses the cached core reports
 python -m methods.multimask_jepa_rae.affinity_v3 track --output OUT --name rmatch
-# SSL_SLP R1/R2 study configs (multimask_signrae format) from the dev-only lock (§10.3-10.4)
+# SSL_SLP R1/R2 transfer (§10.3-10.4), dev split only, after the lock:
+python -m methods.multimask_jepa_rae.affinity_v3 ssl --output OUT --stage plan
+python -m methods.multimask_jepa_rae.affinity_v3 ssl --output OUT --stage r1 [--arm J-only]
+python -m methods.multimask_jepa_rae.affinity_v3 ssl --output OUT --stage r1-audit
+python -m methods.multimask_jepa_rae.affinity_v3 ssl --output OUT --stage r2-compat
+python -m methods.multimask_jepa_rae.affinity_v3 ssl --output OUT --stage r2 [--arm J-only]
+python -m methods.multimask_jepa_rae.affinity_v3 ssl --output OUT --stage report --track r1
+# optional: the same arms as multimask_signrae study configs
 python -m methods.multimask_jepa_rae.affinity_v3 export-signrae --output OUT --dest DIR
 # candidate weights and the matched extension rows for a background (no data access)
 python -m methods.multimask_jepa_rae.affinity_v3 policies --background H-C_h-T
@@ -75,7 +93,11 @@ config or code change after launch is refused.
 | 8.4 | exact v2 C0–C3 rows and the awareness interaction `Q(C0) − Q(C2) − Q(C3) + Q(C1)`; X08 `Q11 − Q10 − Q01 + Q00` (paired cluster bootstrap) | `transfer.linear_contrast`, `transfer.factorial`, `track legacy`, `track extension` |
 | 10.1 | Method B: raw-pose FM (body 120D padded to 180, hands 180 per two-frame token) with `λ·ramp·SmoothL1(LN(E(Π x̂)), sg LN(E(x)))`, x̂ = x_τ + (1−τ)v, gated τ ≥ .5, λ = .1, 5k ramp; no-teacher and random-teacher controls; the teacher is frozen but differentiable w.r.t. its input | `tracks.PoseCodec`, `tracks.teacher_regularizer`, `AffinityTrainer.pose_flow_objective`, `track pose` |
 | 10.2 | Method A: MAE codec (trainable E → C → D on masked input), 20% clean examples, `rot6(S) + .25 rot6(O)` plus the shared geometry terms; MAE gradient bank with `g_total = .2 g_clean + .8 Σ p_i g_i`; the MAE codec feeds the same latent flow pilot | `tracks.MAECodec`, `tracks.mae_loss`, `measure.MAEMeter`, `track mae` |
-| 10.3–10.4 | R1/R2 transfer: the locked policy, its rung-A best constituent and parents written as `multimask_signrae` study configs (R1: J-only, R0N_TRAJ, R-only + selected; R2: J-only + selected + constituent), family map `C_h → C_hand`, provenance and parity notes; the frame model repeats its own audit (no transplanted affinities) | `signrae_export.py`, `export-signrae` |
+| 10.3 | R1 runs here: pinned SSL_SLP frame model (`ssl_slp/`, provenance in `ssl_slp/SOURCE.md`); only the mask changes. Core families at p = 1 on `M[T, 40]`, face groups never hidden, original frame teacher loss; frame-level R bank from the core law; arms J-only, R0N_TRAJ, R-only, selected, best constituent, parents | `frame_policy.py`, `ssl_transfer.run_arm`, `ssl --stage r1` |
+| 10.3 | gradient/TAG audit repeated on the frame model (shared online frame encoder, same keyed masks per family, exact lookahead and first-order) at R1 J-only snapshots | `frame_measure.py`, `ssl --stage r1-audit` |
+| 10.4 | R2 runs here: the frozen core EMA teacher of each arm + SignRAE `JointTimeAdapter` `[K,40,192] → [T,768]`, codec and flow fresh with one recipe; reuse only after the data/rotation/normalizer/cadence check | `ssl_slp/v2_teacher.py`, `ssl_transfer.r2_compatibility`, `ssl --stage r2-compat|r2` |
+| 10.3–10.4 | paired dev contrasts against J-only of the same track (`E_geo`, cluster bootstrap) | `ssl_transfer.compare`, `ssl --stage report` |
+| 10.3–10.4 | optional handoff of the same arms as `multimask_signrae` study configs (`C_h → C_hand`, parity notes) | `signrae_export.py`, `export-signrae` |
 | 10.3 | patch mask → frame mask; velocity closure `v_t` hidden when `x_t` or `x_{t−1}` is hidden or invalid (`v_0` follows `x_0`, identical to the R1 `channel_mask`) | `tracks.frame_mask`, `tracks.velocity_closure` |
 | 8.4 | FAST lexical boundaries for the exact C0–C3 rows: validated boundary file with provenance, crop-local events under the v2 legality rule, S/B template bank recalibrated from those events, coverage audit | `boundaries.py`, `legacy_boundaries` in `study.yaml`, `AffinityTrainer.boundary_masks` |
 | 9 | Spearman/Kendall/Pearson, sign F1/AUROC, regret, top-k recall per size and pooled | `transfer.signal_validity`, `transfer.regret_and_recall` |
@@ -142,15 +164,25 @@ These are recorded in `recipe.json`. Change them only in a config before launch.
   - the J teacher;
   - the selected group's teacher.
 
+## SSL_SLP R1/R2 (§10.3–10.4)
+
+- **Pinned copy, no cross-method import.** `ssl_slp/` is the committed SignRAE frame model
+  from `methods/multimask_signrae` at d153337. It has three marked hooks, listed in
+  `ssl_slp/SOURCE.md`, and a test re-checks the hashes against git.
+- **R1 masks come from the core sampler.** `C_h` therefore keeps hand context on both sides,
+  as in Method C. The `C_hand` of the other package does not.
+- **R2 needs a passing compatibility check first.** `r2-compat` compares the core rotations
+  with what the R2 provider rebuilds from SignRAE's normalized poses, on train clips. It checks
+  values and cadence; clips resampled by the MaDiS crop are skipped. `r2` refuses to run
+  without a passing report.
+- **Choices where the protocol is loose:**
+  - Every arm uses the SignRAE PHOENIX flow recipe (`runs.phoenix`).
+  - The frame audit measures the R1 J-only arm at 5/25/50% of its JEPA schedule, at the
+    core η, with the core direction-only option.
+  - Groups are scored by weighted incoming affinity, as in the core study.
+
 ## Not implemented here
 
-- **R1/R2 training runs (§10.3–10.4).** They execute in `methods/multimask_signrae`, which
-  already has the R1 frame-model and R2 joint-time studies. `export-signrae` hands over the
-  locked policy as configs for that package, since CLAUDE.md forbids cross-method imports.
-  `tests/` checks those configs with that package's own `resolve_policy` and checks velocity
-  parity with its `channel_mask`.
-  - That package's `C_hand` places the gap anywhere in `[0, k−n]`; our `C_h` keeps context on
-    both sides. Align them, or report the difference, before claiming geometry parity.
 - **The FAST segmentor itself.** FAST is an external model; `boundaries.py` consumes its
   output. Without a boundary file, C0–C3 use the v2 motion-event heuristic and are labelled
   as such.
