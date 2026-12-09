@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from torch import Tensor
 
-from methods.race_sign.rotations import axis_angle_to_matrix, matrix_to_axis_angle
+from slp.geometry import aa_to_matrix as axis_angle_to_matrix
+from slp.geometry import matrix_to_aa as matrix_to_axis_angle
 
 PROXIMAL_JOINTS = (1, 2, 4, 5, 6, 7)
 WRIST_JOINTS = (8, 9)
