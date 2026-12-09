@@ -5,6 +5,8 @@
     python -m methods.multimask_jepa_rae.affinity_v3 run --output OUT --until A|B|C|D
     python -m methods.multimask_jepa_rae.affinity_v3 track --output OUT --name rmatch|...|all
     python -m methods.multimask_jepa_rae.affinity_v3 export-signrae --output OUT --dest DIR
+    python -m methods.multimask_jepa_rae.affinity_v3 ssl --output OUT --stage plan|r1|r1-audit
+    python -m methods.multimask_jepa_rae.affinity_v3 ssl --output OUT --stage r2-compat|r2|report
     python -m methods.multimask_jepa_rae.affinity_v3 policies [--background H-C_h-T]
     python -m methods.multimask_jepa_rae.affinity_v3 test --output OUT --seed 17 --candidate X
 
@@ -23,6 +25,7 @@ from ..soke_eval import PHOENIX_RAW, SOKE_ROOT
 from ..v2.__main__ import locked_test
 from ..v2.data import DEFAULT_PACKED
 from . import families as fam
+from . import ssl_transfer
 from .signrae_export import export
 from .study import AffinityStudy, config, extension_policies, resolve
 from .track_runs import TRACKS
@@ -46,13 +49,22 @@ def main(argv=None):
                          default=Path("methods/multimask_signrae/configs/study_r1_phoenix.yaml"))
     signrae.add_argument("--r2-base", type=Path,
                          default=Path("methods/multimask_signrae/configs/study_r2_joint_time.yaml"))
+    ssl = sub.add_parser("ssl", help="SSL_SLP R1/R2 transfer runs (§10.3-§10.4), dev only")
+    ssl.add_argument("--stage", required=True,
+                     choices=["plan", "r1", "r1-audit", "r2-compat", "r2", "report"])
+    ssl.add_argument("--arm", help="One arm of the plan (default: every arm in order)")
+    ssl.add_argument("--track", choices=ssl_transfer.TRACKS, help="For --stage report")
+    ssl.add_argument("--teacher", type=Path, help="R2: explicit core SSL snapshot for --arm")
+    ssl.add_argument("--ssl-config", type=Path, help="Override of ssl_slp/config.yaml")
+    ssl.add_argument("--stats", type=Path, default=SOKE_ROOT / "deps" / "stats")
+    ssl.add_argument("--config", type=Path, help="affinity_v3 study config (seed, draws, eta)")
     listing = sub.add_parser("policies", help="Print candidate weights (no data access)")
     listing.add_argument("--config", type=Path)
     listing.add_argument("--background", help="Core background for matched extension rows (§8)")
     run.add_argument("--config", type=Path)
     run.add_argument("--until", choices=["audit", "reference", "A", "B", "C", "D"], default="A")
     run.add_argument("--csl-fps", type=float, help="Verified CSL source cadence; union only")
-    for p in (run, track, test):
+    for p in (run, track, test, ssl):
         p.add_argument("--output", type=Path, required=True, help="Study directory")
         p.add_argument("--device")
         p.add_argument("--soke-root", type=Path, default=SOKE_ROOT)
@@ -84,6 +96,17 @@ def main(argv=None):
             raise SystemExit(f"A worker already owns {args.output}") from error
         if args.action == "run":
             report = AffinityStudy(args).execute(args.until)
+        elif args.action == "ssl":
+            if args.arm and args.stage not in ("r1", "r2"):
+                raise SystemExit("--arm applies to r1/r2")
+            cfg = config(args.config)
+
+            def core_study():
+                study = AffinityStudy(args)
+                study.prepare(cfg["seed"])  # cached A0 assets; no training
+                return study
+
+            report = ssl_transfer.execute(args, cfg, core_study)
         elif args.action == "track":
             study = AffinityStudy(args)
             study.execute("A")  # cached core reports; computes nothing already done
