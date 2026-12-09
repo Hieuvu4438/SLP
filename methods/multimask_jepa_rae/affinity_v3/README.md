@@ -11,9 +11,15 @@ The new parts are:
 - the rung logic built around constituent and parent contrasts.
 
 Nothing here has been trained or run on data. The unit tests use tiny synthetic models.
-`tests/multimask_jepa_rae/test_affinity_v3_tracks.py` also runs the full `execute` path
+`tests/multimask_jepa_rae/test_affinity_v3_tracks.py` runs the full `execute` path
 (audit → reference → A → B → C → D → lock) and the tracks, with training and evaluation
 stubbed.
+
+`test_affinity_v3_integration.py` runs the real `AffinityTrainer` with SMPL-X geometry and the
+v2 optimizer on synthetic clips. It covers three stages:
+- SSL with PCGrad;
+- the MAE stage, plus its gradient meter;
+- the pose-space FLOW stage with the frozen-teacher regularizer.
 
 ## Commands
 
@@ -27,6 +33,8 @@ python -m methods.multimask_jepa_rae.affinity_v3 run --output OUT --until A   # 
 # conditional tracks after rung A (extension, legacy, rmatch, exposure, intervention, cka,
 # mae, pose, or all); each reuses the cached core reports
 python -m methods.multimask_jepa_rae.affinity_v3 track --output OUT --name rmatch
+# SSL_SLP R1/R2 study configs (multimask_signrae format) from the dev-only lock (§10.3-10.4)
+python -m methods.multimask_jepa_rae.affinity_v3 export-signrae --output OUT --dest DIR
 # candidate weights and the matched extension rows for a background (no data access)
 python -m methods.multimask_jepa_rae.affinity_v3 policies --background H-C_h-T
 # sealed test of a checkpoint listed in final_lock.json (v2 evaluator and access log)
@@ -67,7 +75,9 @@ config or code change after launch is refused.
 | 8.4 | exact v2 C0–C3 rows and the awareness interaction `Q(C0) − Q(C2) − Q(C3) + Q(C1)`; X08 `Q11 − Q10 − Q01 + Q00` (paired cluster bootstrap) | `transfer.linear_contrast`, `transfer.factorial`, `track legacy`, `track extension` |
 | 10.1 | Method B: raw-pose FM (body 120D padded to 180, hands 180 per two-frame token) with `λ·ramp·SmoothL1(LN(E(Π x̂)), sg LN(E(x)))`, x̂ = x_τ + (1−τ)v, gated τ ≥ .5, λ = .1, 5k ramp; no-teacher and random-teacher controls; the teacher is frozen but differentiable w.r.t. its input | `tracks.PoseCodec`, `tracks.teacher_regularizer`, `AffinityTrainer.pose_flow_objective`, `track pose` |
 | 10.2 | Method A: MAE codec (trainable E → C → D on masked input), 20% clean examples, `rot6(S) + .25 rot6(O)` plus the shared geometry terms; MAE gradient bank with `g_total = .2 g_clean + .8 Σ p_i g_i`; the MAE codec feeds the same latent flow pilot | `tracks.MAECodec`, `tracks.mae_loss`, `measure.MAEMeter`, `track mae` |
-| 10.3 | R1 mask transfer helpers: patch mask → frame mask, velocity dependency closure | `tracks.frame_mask`, `tracks.velocity_closure` |
+| 10.3–10.4 | R1/R2 transfer: the locked policy, its rung-A best constituent and parents written as `multimask_signrae` study configs (R1: J-only, R0N_TRAJ, R-only + selected; R2: J-only + selected + constituent), family map `C_h → C_hand`, provenance and parity notes; the frame model repeats its own audit (no transplanted affinities) | `signrae_export.py`, `export-signrae` |
+| 10.3 | patch mask → frame mask; velocity closure `v_t` hidden when `x_t` or `x_{t−1}` is hidden or invalid (`v_0` follows `x_0`, identical to the R1 `channel_mask`) | `tracks.frame_mask`, `tracks.velocity_closure` |
+| 8.4 | FAST lexical boundaries for the exact C0–C3 rows: validated boundary file with provenance, crop-local events under the v2 legality rule, S/B template bank recalibrated from those events, coverage audit | `boundaries.py`, `legacy_boundaries` in `study.yaml`, `AffinityTrainer.boundary_masks` |
 | 9 | Spearman/Kendall/Pearson, sign F1/AUROC, regret, top-k recall per size and pooled | `transfer.signal_validity`, `transfer.regret_and_recall` |
 | 11.3 | `mask_audit.parquet`, `affinity_observations.parquet`, `group_priority.csv`, `representation_metrics_*.csv`, `generation_per_clip_*.parquet`, `transfer_summary_*.csv`, `signal_validity_*.csv`, `gpu_hours.jsonl` | `study.py` writers |
 
@@ -115,6 +125,13 @@ These are recorded in `recipe.json`. Change them only in a config before launch.
 - **PCGrad scope.** PCGrad projects the per-family losses of each microbatch; v2 accumulates
   microbatches into one update. The surrogate loss has the plain loss value and the projected
   gradient, so logs stay comparable.
+  - The projection matches the reference code (tianheyu927/PCGrad and
+    WeiChengTseng/Pytorch-PCGrad): the running `g_i` is projected against the *original*
+    `g_j`, in a fresh random order per task, only when `g_i·g_j < 0`.
+  - Projected gradients are summed, as in the paper and the TF code.
+- **TAG normalization.** The official TAG code reports `(1 − L_after/L_before)/lr`. Protocol 07
+  §4.3 defines `Z` without the `/lr`, and we keep that. At a fixed η the factor is a constant,
+  so it does not change any ranking.
 - **Method A.** The MAE uses the same encoder, compressor and decoder widths as Method C, with
   no EMA. Candidates: clean-only, R-only, J-only and the top core groups. Its ranking is
   measured on an MAE REF5 trajectory; no JEPA affinity is transplanted.
@@ -125,12 +142,17 @@ These are recorded in `recipe.json`. Change them only in a config before launch.
   - the J teacher;
   - the selected group's teacher.
 
-## Not implemented here (out of scope)
+## Not implemented here
 
-- **SSL_SLP R1/R2 training (§10.3–10.4).** It belongs to another method package, and
-  CLAUDE.md forbids cross-method imports. `tracks.frame_mask` and `tracks.velocity_closure`
-  give the locked mask transfer rule.
-- **FAST lexical boundaries.** FAST is not available in this repository. The C0–C3 rows use
-  the exact v2 motion-event heuristic and are labelled as such.
+- **R1/R2 training runs (§10.3–10.4).** They execute in `methods/multimask_signrae`, which
+  already has the R1 frame-model and R2 joint-time studies. `export-signrae` hands over the
+  locked policy as configs for that package, since CLAUDE.md forbids cross-method imports.
+  `tests/` checks those configs with that package's own `resolve_policy` and checks velocity
+  parity with its `channel_mask`.
+  - That package's `C_hand` places the gap anywhere in `[0, k−n]`; our `C_h` keeps context on
+    both sides. Align them, or report the difference, before claiming geometry parity.
+- **The FAST segmentor itself.** FAST is an external model; `boundaries.py` consumes its
+  output. Without a boundary file, C0–C3 use the v2 motion-event heuristic and are labelled
+  as such.
 - **Excluded by the protocol.** Native signer evaluation, the official SOKE back-translation
   BLEU, and any test-split access during search.
