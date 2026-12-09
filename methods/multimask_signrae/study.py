@@ -43,15 +43,18 @@ from .data import (
 from .evaluate import (
     SMPLXJoints,
     evaluate_predictions,
+    is_uniform_native_clip,
     shuffled_captions,
     verify_soke_parity,
 )
 from .jepa import FrameEncoder, JointTimeJEPA, SignJEPA, default_manual_graph_distances
 from .masking import (
+    LEGACY_POLICIES,
     MaskPolicy,
     calibrate_motion_and_mask_bank,
     load_mask_bank,
     policy_sha256,
+    resolve_policy,
     save_mask_bank,
 )
 from .method import Method
@@ -233,6 +236,7 @@ class MultiFidelityStudy:
         mean, std = load_stats(self.stats_dir)
         self.soke_mean, self.soke_std = mean, std
         self.neutral_face_t = torch.from_numpy(neutral_face_normalized(mean, std))
+        self._hand_mean: np.ndarray | None = None
 
         self.train_splits = [
             load_split(
@@ -256,6 +260,11 @@ class MultiFidelityStudy:
         )
         self.primary_train = self.train_splits[0]
         self.primary_val = self.val_splits[0]
+        # Official SOKE reference keeps original GT jaw/expression (04 §1.2).
+        self.primary_val_official = load_split(
+            self.base_cfg["datasets"][self.primary_dataset], "val", self.stats_dir,
+            face_policy="full", fps_overrides=self.fps_overrides,
+        )
 
     @property
     def fk(self) -> SMPLXJoints:
@@ -263,12 +272,21 @@ class MultiFidelityStudy:
             self._fk = SMPLXJoints(self.smplx_dir, self.stats_dir, str(self.device))
         return self._fk
 
+    @property
+    def hand_mean(self) -> np.ndarray:
+        if self._hand_mean is None:
+            from slp.skeleton_fk import SkeletonFK
+            self._hand_mean = SkeletonFK(self.smplx_dir, self.stats_dir).hand_mean[:40].cpu().numpy()
+        return self._hand_mean
+
     def _candidate_hp(self, candidate: str) -> dict:
         hp = _deep_merge(self.base_cfg["method"], self.study_cfg.get("method", {}))
         hp["device"] = str(self.device)
         hp["face_policy"] = self.face_policy
         hp["jepa"]["mask"]["policy"] = candidate
         hp["jepa"]["mask"]["manual_only"] = (self.face_policy == "neutral")
+        if candidate == "R-only":
+            hp["jepa"]["mask"]["part_matched_random"] = True
         custom = self.study_cfg.get("custom_policies", {}).get(candidate)
         if custom is not None:
             hp["jepa"]["mask"]["custom_weights"] = dict(custom)
@@ -343,45 +361,84 @@ class MultiFidelityStudy:
             return _read_json(path)
         hp = self._candidate_hp("J-only")
         cfg = hp["jepa"]
+        enc_kind = str(hp.get("encoder", {}).get("kind", "frame"))
+        train_probe = [i for i in cohorts["train_probe_ids"] if i < len(self.primary_train)]
+        if not train_probe:
+            train_probe = stratified_cohort(
+                self.primary_train, min(1024, len(self.primary_train)), seed, "primary_train_probe"
+            )
         torch.manual_seed(seed)
-        model = SignJEPA(
-            width=cfg["width"], depth=cfg["depth"], heads=cfg["heads"],
-            pred_width=cfg["pred_width"], pred_depth=cfg["pred_depth"], pred_heads=cfg["pred_heads"],
-            mlp_ratio=cfg["mlp_ratio"], input_velocity=cfg["input_velocity"],
-            feature_layers=cfg["feature_layers"], manual_only=(self.face_policy == "neutral"),
-        ).to(self.device).eval()
-        probe = evaluate_ridge_probe(
-            model.teacher, cfg["feature_layers"], self.primary_train, self.primary_val,
-            cohorts["train_probe_ids"][: len(self.primary_train)], cohorts["dev_screen_ids"],
-            self.stats_dir, self.smplx_dir, self.device,
-            ridge_lambda=float(self.study_cfg.get("ridge_lambda", 1e-3)),
-            neutral_face=self.neutral_face_t if self.face_policy == "neutral" else None,
-        )
+        if enc_kind == "joint_time":
+            jt = cfg.get("joint_time", {})
+            model_jt = JointTimeJEPA(
+                distances=default_manual_graph_distances(),
+                patch=int(jt.get("patch", 2)),
+                width=int(jt.get("width", 192)),
+                heads=int(jt.get("heads", 6)),
+                local_blocks=int(jt.get("local_blocks", 2)),
+                global_blocks=int(jt.get("global_blocks", 4)),
+                local_window=int(jt.get("local_window", 8)),
+                relative_limit=int(jt.get("relative_limit", 64)),
+                mlp_ratio=float(jt.get("mlp_ratio", 4.0)),
+                dropout=float(jt.get("dropout", 0.0)),
+                pred_width=int(jt.get("pred_width", 192)),
+                pred_depth=int(jt.get("pred_depth", 4)),
+                pred_heads=int(jt.get("pred_heads", 6)),
+            ).to(self.device).eval()
+            probe = evaluate_ridge_probe_joint_time(
+                model_jt.teacher, model_jt.standardizer,
+                self.primary_train, self.primary_val,
+                train_probe, cohorts["dev_screen_ids"],
+                self.stats_dir, self.smplx_dir, self.device,
+                ridge_lambda=float(self.study_cfg.get("ridge_lambda", 1e-3)),
+            )
+        else:
+            model = SignJEPA(
+                width=cfg["width"], depth=cfg["depth"], heads=cfg["heads"],
+                pred_width=cfg["pred_width"], pred_depth=cfg["pred_depth"], pred_heads=cfg["pred_heads"],
+                mlp_ratio=cfg["mlp_ratio"], input_velocity=cfg["input_velocity"],
+                feature_layers=cfg["feature_layers"], manual_only=(self.face_policy == "neutral"),
+            ).to(self.device).eval()
+            probe = evaluate_ridge_probe(
+                model.teacher, cfg["feature_layers"], self.primary_train, self.primary_val,
+                train_probe, cohorts["dev_screen_ids"],
+                self.stats_dir, self.smplx_dir, self.device,
+                ridge_lambda=float(self.study_cfg.get("ridge_lambda", 1e-3)),
+                neutral_face=self.neutral_face_t if self.face_policy == "neutral" else None,
+            )
         _write_json(path, probe)
         return probe
 
     def _select_teacher_ckpt(
         self, candidate: str, ssl_dir: Path, current_step: int, cohorts: dict, seed: int
     ) -> tuple[Path, dict[str, Any]]:
-        """Compare anchor (e.g. 4k) vs current rung checkpoint on fixed ridge probes (05 §6)."""
+        """Compare all saved snapshots in [teacher_anchor, current_step] on fixed ridge probes."""
         anchor = int(self.study_cfg.get("teacher_anchor", 4000))
-        ckpts = []
-        anchor_p = ssl_dir / "snapshots" / f"jepa_step_{anchor}.pt"
+        snap_steps = sorted(
+            {int(s) for s in self.study_cfg.get("ssl_snapshots", []) if anchor <= int(s) < current_step}
+            | ({anchor} if anchor < current_step else set())
+        )
+        ckpts: list[tuple[int, Path]] = []
+        for s in snap_steps:
+            p = ssl_dir / "snapshots" / f"jepa_step_{s}.pt"
+            if p.is_file():
+                ckpts.append((s, p))
         latest_p = ssl_dir / "jepa.pt"
-        if anchor < current_step and anchor_p.is_file():
-            ckpts.append((anchor, anchor_p))
         ckpts.append((current_step, latest_p))
 
         train_probe = [i for i in cohorts["train_probe_ids"] if i < len(self.primary_train)]
+        if not train_probe:
+            train_probe = stratified_cohort(
+                self.primary_train, min(1024, len(self.primary_train)), seed, "primary_train_probe"
+            )
         dev_probe = cohorts["dev_screen_ids"]
-        best_step, best_path, best_probe = current_step, latest_p, None
         scored = []
         for step_num, path in ckpts:
             probe_file = ssl_dir / f"probe_step_{step_num}.json"
             if probe_file.is_file():
                 probe_res = _read_json(probe_file)
             else:
-                jepa, arch, jmeta = load_jepa(path, self.device)
+                jepa, arch, _jmeta = load_jepa(path, self.device)
                 if isinstance(jepa, SignJEPA):
                     probe_res = evaluate_ridge_probe(
                         jepa.teacher, int(arch["feature_layers"]),
@@ -403,50 +460,66 @@ class MultiFidelityStudy:
                 _write_json(probe_file, probe_res)
             scored.append((step_num, path, probe_res))
 
-        # Prefer current checkpoint if healthy and within 2% of anchor; else pick best probe.
         if len(scored) == 1:
             return scored[0][1], scored[0][2]
-        anc_step, anc_path, anc_probe = scored[0]
+        # Rank all candidate snapshots relative to the earliest (anchor) snapshot via E_probe.
+        ref_metrics = scored[0][2]["metrics"]
+        ranked = sorted(
+            scored,
+            key=lambda item: (e_probe(item[2]["metrics"], ref_metrics), -item[0]),
+        )
+        best_step, best_path, best_probe = ranked[0]
         cur_step, cur_path, cur_probe = scored[-1]
-        delta_cur_vs_anc = e_probe(cur_probe["metrics"], anc_probe["metrics"])
-        if delta_cur_vs_anc <= math.log(1.02):
+        # Prefer current checkpoint if within 2% relative E_probe of the best snapshot.
+        if e_probe(cur_probe["metrics"], best_probe["metrics"]) <= math.log(1.02):
             return cur_path, cur_probe
-        return anc_path, anc_probe
+        return best_path, best_probe
 
     def _eval_oracle_codec(self, space: LatentSpace, dev_ids: list[int]) -> dict[str, Any]:
         space.eval()
-        preds, refs, keys = [], [], []
+        preds, refs, keys, fps_list, uniform_list = [], [], [], [], []
         for idx in dev_ids:
-            pose_np = np.asarray(self.primary_val.targets[idx], dtype=np.float32)
-            t = torch.from_numpy(pose_np).unsqueeze(0).to(self.device)
-            L = torch.tensor([len(pose_np)], device=self.device, dtype=torch.long)
+            # Encode neutral input pose, score against official SOKE GT reference (+ neutral track).
+            pose_in = np.asarray(self.primary_val.targets[idx], dtype=np.float32)
+            pose_ref = np.asarray(self.primary_val_official.targets[idx], dtype=np.float32)
+            t = torch.from_numpy(pose_in).unsqueeze(0).to(self.device)
+            L = torch.tensor([len(pose_in)], device=self.device, dtype=torch.long)
             with torch.no_grad():
                 mean, _ = space.posterior(t, L)
                 recon = space.decode(mean, L)[0].cpu().numpy()
             preds.append(recon)
-            refs.append(pose_np)
+            refs.append(pose_ref)
             item = self.primary_val.inputs[idx]
             keys.append(f"{item.get('src', 'phoenix')}/{item['name']}")
+            fmeta = self.primary_val_official.frame_metadata(idx)
+            fps_list.append(float(fmeta["effective_fps"]))
+            uniform_list.append(is_uniform_native_clip(fmeta))
         return evaluate_predictions(
             preds, refs, self.fk, keys=keys,
-            fps=float(self.fps_overrides.get(self.primary_val.name, 25.0)),
+            fps_list=fps_list,
+            is_uniform_list=uniform_list,
             expect_neutral_face=(self.face_policy == "neutral"),
             include_neutral_reference_track=True,
+            corpus=self.primary_val_official.name,
         )
 
     def _eval_flow_dev(self, model: Method, dev_ids: list[int], seed: int, *,
                        oracle_length: bool = False, shuffle_test: bool = False) -> dict[str, Any]:
-        items = [self.primary_val.inputs[i] for i in dev_ids]
-        refs = [np.asarray(self.primary_val.targets[i], dtype=np.float32) for i in dev_ids]
+        items = [self.primary_val_official.inputs[i] for i in dev_ids]
+        refs = [np.asarray(self.primary_val_official.targets[i], dtype=np.float32) for i in dev_ids]
         keys = [f"{it.get('src', 'phoenix')}/{it['name']}" for it in items]
         oracle_lens = [len(r) for r in refs]
-        fps = float(self.fps_overrides.get(self.primary_val.name, 25.0))
+        fmetas = [self.primary_val_official.frame_metadata(i) for i in dev_ids]
+        fps_list = [float(fm["effective_fps"]) for fm in fmetas]
+        uniform_list = [is_uniform_native_clip(fm) for fm in fmetas]
 
         preds = model.predict(items, oracle_lengths=oracle_lens if oracle_length else None)
         res = evaluate_predictions(
-            preds, refs, self.fk, keys=keys, fps=fps,
+            preds, refs, self.fk, keys=keys, fps_list=fps_list,
+            is_uniform_list=uniform_list,
             expect_neutral_face=(self.face_policy == "neutral"),
             include_neutral_reference_track=True,
+            corpus=self.primary_val_official.name,
         )
         if shuffle_test:
             shuf_items, changed_frac = shuffled_captions(items, oracle_lens, seed=seed)
@@ -462,15 +535,19 @@ class MultiFidelityStudy:
                 res
                 if oracle_length
                 else evaluate_predictions(
-                    true_oracle_preds, refs, self.fk, keys=keys, fps=fps,
+                    true_oracle_preds, refs, self.fk, keys=keys, fps_list=fps_list,
+                    is_uniform_list=uniform_list,
                     expect_neutral_face=(self.face_policy == "neutral"),
                     include_neutral_reference_track=False,
+                    corpus=self.primary_val_official.name,
                 )
             )
             shuf_eval = evaluate_predictions(
-                shuf_oracle_preds, refs, self.fk, keys=keys, fps=fps,
+                shuf_oracle_preds, refs, self.fk, keys=keys, fps_list=fps_list,
+                is_uniform_list=uniform_list,
                 expect_neutral_face=(self.face_policy == "neutral"),
                 include_neutral_reference_track=False,
+                corpus=self.primary_val_official.name,
             )
             # Positive delta means shuffled error > true error (true caption is strictly better).
             boot = paired_cluster_bootstrap(
@@ -487,11 +564,20 @@ class MultiFidelityStudy:
 
     def run_rung(self, rung_name: str, active: list[str], seed: int,
                  cohorts: dict[str, Any], motion_bank: dict[str, Any]) -> dict[str, Any]:
+        seed_dir = self.out_dir / f"seed{seed}"
+        rung_json = seed_dir / f"rung_{rung_name}.json"
+        if rung_json.is_file():
+            saved = _read_json(rung_json)
+            if saved.get("active") != list(active):
+                raise ValueError(
+                    f"Persisted {rung_json} has active={saved.get('active')} != {list(active)}"
+                )
+            self.logger.info("Reusing completed rung %s (seed=%d) from %s", rung_name, seed, rung_json)
+            return saved
         rung_cfg = self.study_cfg["rungs"][rung_name]
         ssl_target = int(rung_cfg["ssl"])
         planned_ssl = int(self.study_cfg["rungs"]["D"]["ssl"])
         snaps = set(int(x) for x in self.study_cfg.get("ssl_snapshots", []))
-        seed_dir = self.out_dir / f"seed{seed}"
         dev_ids = (
             cohorts["dev_screen_ids"]
             if rung_name in ("A", "B")
@@ -526,7 +612,11 @@ class MultiFidelityStudy:
             ssl_info: dict[str, Any] = {"step": ssl_target, "elapsed_s": 0.0, "valid_frames": 0, "target_slots": 0}
             if need_ssl:
                 torch.manual_seed(seed)
-                dev_policy = MaskPolicy("C4", manual_only=(self.face_policy == "neutral"), bank=motion_bank)
+                enc_kind = str(hp.get("encoder", {}).get("kind", "frame"))
+                dev_policy = MaskPolicy(
+                    "C4", manual_only=(self.face_policy == "neutral"),
+                    patch=2 if enc_kind == "joint_time" else 1, bank=motion_bank,
+                )
                 _, _, ssl_info = train_jepa(
                     self.train_union, self.val_union, hp, self.device, hp["precision"], ctx,
                     jepa_path,
@@ -538,6 +628,8 @@ class MultiFidelityStudy:
                     snapshot_steps=snaps,
                     snapshot_dir=ssl_dir / "snapshots",
                     stats_sha=self.stats_sha,
+                    soke_stats=(self.soke_mean, self.soke_std),
+                    hand_mean=self.hand_mean if enc_kind == "joint_time" else None,
                     dev_policy=dev_policy,
                 )
 
@@ -571,8 +663,14 @@ class MultiFidelityStudy:
             if full_h_updates > 0:
                 fh_dir = cand_dir / f"rung_{rung_name}_full_h"
                 fh_dir.mkdir(parents=True, exist_ok=True)
-                sp_fh = LatentSpace(**space_spec(hp, jepa_arch)).to(self.device)
+                sp_fh = LatentSpace(**space_spec(hp, jepa_arch, encoder_kind=jepa_meta.get("encoder_kind", "frame"))).to(self.device)
                 sp_fh.set_neutral_face(self.neutral_face_t)
+                if sp_fh.provider is not None:
+                    sp_fh.provider.set_soke_assets(
+                        torch.from_numpy(self.soke_mean),
+                        torch.from_numpy(self.soke_std),
+                        torch.from_numpy(self.hand_mean),
+                    )
                 sp_fh.load_teacher(jepa_model)
                 _, fh_info = train_full_h(
                     sp_fh, self.primary_train, self.primary_val, hp,
@@ -589,10 +687,16 @@ class MultiFidelityStudy:
                 ae_dir = cand_dir / f"rung_{rung_name}_ae"
                 ae_dir.mkdir(parents=True, exist_ok=True)
                 ae_path = ae_dir / "ae.pt"
-                spec = space_spec(hp, jepa_arch)
+                spec = space_spec(hp, jepa_arch, encoder_kind=jepa_meta.get("encoder_kind", "frame"))
                 torch.manual_seed(seed)
                 space = LatentSpace(**spec).to(self.device)
                 space.set_neutral_face(self.neutral_face_t)
+                if space.provider is not None:
+                    space.provider.set_soke_assets(
+                        torch.from_numpy(self.soke_mean),
+                        torch.from_numpy(self.soke_std),
+                        torch.from_numpy(self.hand_mean),
+                    )
                 space.load_teacher(jepa_model)
                 ae_meta = {
                     "teacher_sha256": teacher_sha,
@@ -616,9 +720,14 @@ class MultiFidelityStudy:
 
                 # Oracle codec eval + latent spectrum diagnostics.
                 entry["oracle"] = self._eval_oracle_codec(space, dev_ids)
+                primary_probe_ids = [i for i in cohorts["train_probe_ids"] if i < len(self.primary_train)][:256]
+                if not primary_probe_ids:
+                    primary_probe_ids = stratified_cohort(
+                        self.primary_train, min(256, len(self.primary_train)), seed, "primary_lat_spec"
+                    )
                 tr_lat = encode_split(
                     space, self.primary_train,
-                    cohorts["train_probe_ids"][: min(256, len(self.primary_train))],
+                    primary_probe_ids,
                     self.device, int(hp.get("workers", 0)),
                 )
                 dv_lat = encode_split(
@@ -640,6 +749,9 @@ class MultiFidelityStudy:
                         "data": {"name": self.primary_dataset, **self.base_cfg["datasets"][self.primary_dataset]},
                         "seed": seed,
                     }
+                    (flow_dir / "config.yaml").write_text(
+                        yaml.safe_dump(run_cfg, sort_keys=False), encoding="utf-8"
+                    )
                     method = Method(run_cfg, RunContext(flow_dir, seed, self.logger))
                     flow_info = method.fit(
                         self.primary_train, self.primary_val,
@@ -699,6 +811,20 @@ class MultiFidelityStudy:
         keep = int(rung_cfg.get("keep", len(active)))
         protected = list(self.study_cfg.get("protected", ["J-only", "C0"]))
         promoted = promote_candidates(scoring_rows, keep=keep, protected=protected, rescue=True)
+        # Keep a finite reference control measurable at the next rung so E_geo has a denominator.
+        if ref_name not in promoted and ref_name in branch_results and np.isfinite(scoring_rows[ref_name]["score"]):
+            promoted.insert(0, ref_name)
+        if rung_name == "B" and promoted == [ref_name]:
+            # An inconclusive shuffle CI at 8k pilot flow can gain power at 20k; other guards stay binding.
+            rescued_pool = [
+                c for c, sr in scoring_rows.items()
+                if c != ref_name
+                and len(sr["issues"]) == 1
+                and "true-vs-shuffled" in sr["issues"][0]
+                and (branch_results[c]["generation"] or {}).get("shuffle_diag", {}).get("delta", 0.0) > 0.0
+            ]
+            if rescued_pool:
+                promoted.append(min(rescued_pool, key=lambda c: (scoring_rows[c]["score"], c)))
 
         # Write full 48-column experiment registry rows.
         for cand, ent in branch_results.items():
@@ -733,7 +859,7 @@ class MultiFidelityStudy:
                     "valid_frames": ent["ssl_info"].get("valid_frames", 0),
                     "target_slots": ent["ssl_info"].get("target_slots", 0),
                     "body_target_fraction": ent["ssl_info"].get("last_val", {}).get("body_target_fraction"),
-                    "mask_fallback": None,
+                    "mask_fallback": ent["ssl_info"].get("last_val", {}).get("mask_fallback"),
                     "elapsed_gpu_s": ent["ssl_info"].get("elapsed_s", 0.0),
                     "probe_finger": pm["fingertip_mm"],
                     "probe_wrist": pm["wrist_mm"],
@@ -813,14 +939,60 @@ class MultiFidelityStudy:
         # If Rung D finished on seed 0, optionally run confirm_seeds and lock finalists.
         if until == "D" and active:
             confirm_seeds = list(self.study_cfg.get("confirm_seeds", []))
+            all_seeds = [seed, *confirm_seeds]
             per_seed = {str(seed): results.get("D")}
             for cseed in confirm_seeds:
                 per_seed[str(cseed)] = self.run_rung("D", active, int(cseed), cohorts, motion_bank)
+            ref_name = str(self.study_cfg.get("reference", "J-only"))
+            cand_summary: dict[str, Any] = {}
+            for cname in active:
+                scores_s = [float(per_seed[str(s)]["scores"][cname]["score"]) for s in all_seeds]
+                cis_s = [per_seed[str(s)]["scores"][cname]["paired_ci95"] for s in all_seeds]
+                issues_s = [per_seed[str(s)]["scores"][cname]["issues"] for s in all_seeds]
+                cand_summary[cname] = {
+                    "mean_e_geo": float(np.mean(scores_s)),
+                    "std_e_geo": float(np.std(scores_s, ddof=1)) if len(scores_s) > 1 else None,
+                    "eligible": all(not iss for iss in issues_s),
+                    "beats_ref_all_seeds": all(ci[1] < 0.0 for ci in cis_s),
+                }
+            eligible_alts = [
+                n for n in active
+                if n != ref_name and cand_summary[n]["eligible"]
+                and cand_summary[n]["mean_e_geo"] < 0.0
+                and cand_summary[n]["beats_ref_all_seeds"]
+            ]
+            eligible_alts.sort(key=lambda n: cand_summary[n]["mean_e_geo"])
+            winner = None
+            if eligible_alts:
+                best_geo = cand_summary[eligible_alts[0]]["mean_e_geo"]
+                near = [n for n in eligible_alts if cand_summary[n]["mean_e_geo"] - best_geo <= math.log(1.02)]
+                custom = self.study_cfg.get("custom_policies", {})
+                def _complexity(n: str) -> int:
+                    if n in LEGACY_POLICIES:
+                        return 0
+                    try:
+                        w = resolve_policy(n, custom.get(n))
+                    except ValueError:
+                        return 0
+                    return int(bool({"S", "B"} & set(w)))
+                near.sort(key=lambda n: (_complexity(n), cand_summary[n]["mean_e_geo"], n))
+                winner = near[0]
+            permitted: dict[str, dict[str, dict[str, str]]] = {}
+            for s in all_seeds:
+                permitted[str(s)] = {}
+                for cname in active:
+                    ckpt = self.out_dir / f"seed{s}" / cname / "rung_D_flow" / "checkpoints" / "model.pt"
+                    if ckpt.is_file():
+                        permitted[str(s)][cname] = {"path": str(ckpt), "sha256": file_sha256(ckpt)}
             lock = {
                 "study": self.study_cfg.get("study"),
-                "reference": self.study_cfg.get("reference", "J-only"),
+                "reference": ref_name,
+                "winner": winner,
+                "status": "finalist geometry only" if winner else "no demonstrated winner",
                 "finalists": active,
-                "seeds": [seed, *confirm_seeds],
+                "seeds": all_seeds,
+                "candidate_summary": cand_summary,
+                "permitted_test_checkpoints": permitted,
                 "per_seed": per_seed,
                 "locked": True,
             }
@@ -830,6 +1002,8 @@ class MultiFidelityStudy:
 
     def run_locked_test(self, candidate: str, seed: int) -> dict[str, Any]:
         """Strictly gated final test evaluation (only permitted after final_lock.json exists!)."""
+        from datetime import datetime
+
         lock_path = self.out_dir / "final_lock.json"
         if not lock_path.is_file():
             raise PermissionError(
@@ -844,15 +1018,40 @@ class MultiFidelityStudy:
         ckpt = flow_dir / "checkpoints" / "model.pt"
         if not ckpt.is_file():
             raise FileNotFoundError(f"Locked checkpoint not found: {ckpt}")
+        pinned = lock.get("permitted_test_checkpoints", {}).get(str(seed), {}).get(candidate)
+        if pinned is not None and file_sha256(ckpt) != pinned["sha256"]:
+            raise ValueError(f"Locked checkpoint SHA-256 mismatch for {ckpt}")
 
+        # Official SOKE test reference retains original GT face; neutral track reported alongside.
+        ds_cfg = self.base_cfg["datasets"][self.primary_dataset]
         test_split = load_split(
-            self.base_cfg["datasets"][self.primary_dataset], "test", self.stats_dir,
-            face_policy=self.face_policy, fps_overrides=self.fps_overrides,
+            ds_cfg, "test", self.stats_dir,
+            face_policy="full", fps_overrides=self.fps_overrides,
         )
+        # Disjointness guard: ensure test IDs do not overlap train or val.
+        dev_ids_set = {it["name"] for it in self.primary_train.inputs} | {it["name"] for it in self.primary_val.inputs}
+        test_ids_set = {it["name"] for it in test_split.inputs}
+        if dev_ids_set & test_ids_set:
+            raise ValueError(f"Test split overlaps train/val IDs: {sorted(dev_ids_set & test_ids_set)[:5]}")
+
+        audit_log = Path("results/test_access_log.jsonl")
+        if audit_log.parent.is_dir():
+            with audit_log.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps({
+                    "time": datetime.now().astimezone().isoformat(),
+                    "event": "test_evaluation_started",
+                    "method": "multimask_signrae",
+                    "study": self.study_cfg.get("study"),
+                    "dataset": self.primary_dataset,
+                    "candidate": candidate,
+                    "seed": int(seed),
+                    "checkpoint_sha256": file_sha256(ckpt),
+                }) + "\n")
+
         hp = self._candidate_hp(candidate)
         run_cfg = {
             "method": hp,
-            "data": {"name": self.primary_dataset, **self.base_cfg["datasets"][self.primary_dataset]},
+            "data": {"name": self.primary_dataset, **ds_cfg},
             "seed": int(seed),
         }
         test_dir = self.out_dir / "test" / f"seed{seed}" / candidate
@@ -860,16 +1059,75 @@ class MultiFidelityStudy:
         model = Method(run_cfg, RunContext(test_dir, int(seed), self.logger))
         model.load_checkpoint(ckpt)
         preds = model.predict(test_split.inputs)
-        keys = [it["name"].replace("/", "__") for it in test_split.inputs]
-        np.savez_compressed(test_dir / "predictions.npz", **dict(zip(keys, preds, strict=True)))
+        corpus = test_split.name
+        archive_keys = [(corpus + "/" + it["name"]).replace("/", "__") for it in test_split.inputs]
+        archive_path = test_dir / "predictions_native.npz"
+        np.savez_compressed(archive_path, **dict(zip(archive_keys, preds, strict=True)))
 
         refs = [np.asarray(test_split.targets[i], dtype=np.float32) for i in range(len(test_split))]
-        eval_keys = [f"{it.get('src', 'phoenix')}/{it['name']}" for it in test_split.inputs]
+        fmetas = [test_split.frame_metadata(i) for i in range(len(test_split))]
+        fps_list = [float(fm["effective_fps"]) for fm in fmetas]
+        uniform_list = [is_uniform_native_clip(fm) for fm in fmetas]
+        eval_keys = [f"{corpus}/{it['name']}" for it in test_split.inputs]
+
+        madis_metrics = None
+        if corpus == "how2sign":
+            madis_split = load_split(
+                ds_cfg, "test", self.stats_dir,
+                face_policy="full", fps_overrides=self.fps_overrides, subsample_rule="madis",
+            )
+            madis_refs = [np.asarray(madis_split.targets[i], dtype=np.float32) for i in range(len(madis_split))]
+            madis_metrics = evaluate_predictions(
+                preds, madis_refs, self.fk, keys=eval_keys,
+                fps_list=fps_list, is_uniform_list=uniform_list,
+                expect_neutral_face=(self.face_policy == "neutral"),
+                include_neutral_reference_track=False, corpus=corpus,
+            )["metrics"]
+
         report = evaluate_predictions(
             preds, refs, self.fk, keys=eval_keys,
-            fps=float(self.fps_overrides.get(test_split.name, 25.0)),
+            fps_list=fps_list, is_uniform_list=uniform_list,
             expect_neutral_face=(self.face_policy == "neutral"),
-            include_neutral_reference_track=True,
+            include_neutral_reference_track=True, corpus=corpus,
+            madis_reference_metrics=madis_metrics,
         )
+        report["checkpoint_sha256"] = file_sha256(ckpt)
+        report["predictions_sha256"] = file_sha256(archive_path)
         _write_json(test_dir / "metrics.json", report)
+        # Write SOKE/MaDiS/SignNMFlow/SEEL paper bundle compatible with v2/siclip.py & score-bt.
+        from slp.data.soke_release import released_annotations
+        _, ann_path = released_annotations(Path(ds_cfg["root"]), corpus, "test")
+        bundle = {
+            "paper": "https://arxiv.org/html/2411.17799v3#S4.SS1",
+            "split": "test",
+            "predictions_file": archive_path.name,
+            "predictions_sha256": report["predictions_sha256"],
+            "corpora": {
+                corpus: {
+                    "annotation_sha256": file_sha256(ann_path),
+                    "official_clips": len(test_split),
+                    "ids": archive_keys,
+                    "source_ids": [it["name"] for it in test_split.inputs],
+                    "geometry": report["metrics"],
+                    "neutral_reference_geometry": report.get("neutral_reference_metrics"),
+                    "madis_reference_geometry": madis_metrics,
+                    "benchmarks": report["benchmarks"],
+                    "soke_bt_bleu4": None,
+                }
+            },
+        }
+        _write_json(test_dir / "soke_table1.json", bundle)
+        if audit_log.parent.is_dir():
+            with audit_log.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps({
+                    "time": datetime.now().astimezone().isoformat(),
+                    "event": "test_evaluation_completed",
+                    "method": "multimask_signrae",
+                    "study": self.study_cfg.get("study"),
+                    "dataset": self.primary_dataset,
+                    "candidate": candidate,
+                    "seed": int(seed),
+                    "metrics": report["metrics"],
+                    "report": str((test_dir / "metrics.json").resolve()),
+                }) + "\n")
         return report

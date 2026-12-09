@@ -149,3 +149,75 @@ def test_scoring_guardrails_bootstrap_promotion_and_budget():
     })
     assert est["ssl_updates"]["search_subtotal_A_to_C"] == 136000
     assert est["ssl_updates"]["search_ssl_savings_pct"] > 70.0
+
+
+def test_how2sign_cluster_soke_bt_and_multi_paper_benchmarks(tmp_path):
+    from methods.multimask_signrae.data import fps24_indices
+    from methods.multimask_signrae.evaluate import (
+        benchmark_protocol_summary,
+        is_uniform_native_clip,
+        score_back_translation_soke,
+        score_joint_pair,
+    )
+    from methods.multimask_signrae.jepa import JointTimeJEPA, SignJEPA, default_manual_graph_distances
+    from methods.multimask_signrae.select import clip_cluster_id
+    from methods.multimask_signrae.study import MultiFidelityStudy
+
+    # 1. How2Sign video ID with underscores must stay intact.
+    assert clip_cluster_id("how2sign/0vNfEYst_tQ_11-8-rgb_front") == ("how2sign", "0vNfEYst_tQ")
+    assert clip_cluster_id("how2sign/g3Cc_1-V31U_12-3-rgb_front") == ("how2sign", "g3Cc_1-V31U")
+
+    # 2. SEEL DTW-JPE All + SOKE Table 2/S8 Avg + multi-paper benchmark summary.
+    rng = np.random.default_rng(17)
+    p = (rng.normal(size=(5, 144, 3)), rng.normal(size=(5, 21, 3)), rng.normal(size=(5, 21, 3)))
+    q = (rng.normal(size=(6, 144, 3)), rng.normal(size=(6, 21, 3)), rng.normal(size=(6, 21, 3)))
+    s = score_joint_pair(p, q, fps=25.0)
+    assert "soke_dtw_jpe_all" in s and s["soke_dtw_jpe_all"] > 0
+    assert math.isclose(
+        s["soke_dtw_pa_jpe_avg_full"],
+        (12 * s["soke_dtw_pa_jpe_body_full"] + 42 * s["soke_dtw_pa_jpe_hand"]) / 54,
+    )
+    bm = benchmark_protocol_summary(s, corpus="phoenix")
+    assert set(bm) == {"SOKE", "SignNMFlow", "MaDiS", "SEEL"}
+    assert math.isclose(bm["SEEL"]["dtw_jpe_all"], s["soke_dtw_jpe_all"])
+
+    # 3. Uniform native clip filter & SOKE vs MaDiS fps24 rules.
+    assert is_uniform_native_clip({
+        "is_resampled_by_crop": False, "source_indices": np.arange(40),
+        "source_fps": 25.0, "effective_fps": 25.0,
+    })
+    assert not is_uniform_native_clip({
+        "is_resampled_by_crop": True, "source_indices": np.linspace(0, 19, 40, dtype=int),
+        "source_fps": 25.0, "effective_fps": 25.0,
+    })
+    soke_i = fps24_indices(100, 30.0, rule="soke")
+    madis_i = fps24_indices(100, 30.0, rule="madis")
+    assert len(soke_i) == len(madis_i) == 80 and not np.array_equal(soke_i, madis_i)
+
+    # 4. SOKE raw_corpus_bleu word & char branches.
+    soke_root = Path("third_party/SOKE")
+    if (soke_root / "mGPT/metrics/sacrebleu.py").is_file():
+        bt_w = score_back_translation_soke(["hello world today here"], ["hello world today here"], soke_root, corpus="phoenix")
+        bt_c = score_back_translation_soke(["今天天气很好啊"], ["今天天气很好啊"], soke_root, corpus="csl")
+        assert bt_w["bleu_level"] == "word" and bt_w["bleu4"] > 99.0
+        assert bt_c["bleu_level"] == "char" and bt_c["bleu4"] > 99.0
+
+    # 5. Teachers stay permanently in eval mode even after .train().
+    m1 = SignJEPA(width=32, depth=1, heads=2, pred_width=16, pred_depth=1, pred_heads=2, feature_layers=1)
+    m1.train()
+    assert not m1.teacher.training
+    m2 = JointTimeJEPA(default_manual_graph_distances(), patch=2, width=24, heads=2,
+                       local_blocks=1, global_blocks=1, pred_width=24, pred_depth=2, pred_heads=2)
+    m2.train()
+    assert not m2.teacher.training
+
+    # 6. run_rung reuses completed rung JSON instead of retraining on resume.
+    study = MultiFidelityStudy.__new__(MultiFidelityStudy)
+    study.out_dir = tmp_path
+    study.logger = __import__("logging").getLogger("test")
+    seed_dir = tmp_path / "seed17"
+    seed_dir.mkdir(parents=True, exist_ok=True)
+    cached = {"rung": "A", "seed": 17, "active": ["J-only", "C4"], "promoted": ["J-only", "C4"]}
+    (seed_dir / "rung_A.json").write_text(__import__("json").dumps(cached), encoding="utf-8")
+    out = study.run_rung("A", ["J-only", "C4"], 17, {}, {})
+    assert out == cached

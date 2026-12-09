@@ -595,11 +595,15 @@ a4Nxq0QV_WA_9-3-rgb_front fzrJBu2qsM8_11-8-rgb_front g3Cc_1-V31U_12-3-rgb_front"
 )
 
 
-def fps24_indices(n: int, fps: float) -> np.ndarray:
-    """Subsample How2Sign to 24 fps with SOKE's exact frame selection rule."""
+def fps24_indices(n: int, fps: float, rule: str = "soke") -> np.ndarray:
+    """Subsample How2Sign to 24 fps with SOKE (floor) or MaDiS (linspace) frame selection."""
     count = int(24 * n / fps)
-    ss = float(n) / count
-    return np.array([int(np.floor(i * ss)) for i in range(count)], dtype=int)
+    if rule == "soke":
+        ss = float(n) / count
+        return np.array([int(np.floor(i * ss)) for i in range(count)], dtype=int)
+    if rule == "madis":
+        return np.linspace(0, n - 1, count, dtype=int)
+    raise ValueError(f"Unknown fps24 rule {rule!r}; expected 'soke' or 'madis'")
 
 
 class LazyPoses:
@@ -608,7 +612,8 @@ class LazyPoses:
     def __init__(self, files: list[Path], mean: np.ndarray, std: np.ndarray,
                  fps: list[float] | None = None, *, source: str = "phoenix",
                  default_fps: float = 25.0, face_policy: str = "neutral",
-                 apply_madis_crop: bool = True, eps: float = 1e-10):
+                 apply_madis_crop: bool = True, subsample_rule: str = "soke",
+                 eps: float = 1e-10):
         if face_policy not in ("full", "neutral"):
             raise ValueError(f"Unsupported face_policy={face_policy!r}; expected 'full' or 'neutral'")
         self.files = files
@@ -619,6 +624,7 @@ class LazyPoses:
         self.default_fps = float(default_fps)
         self.face_policy = face_policy
         self.apply_madis_crop = bool(apply_madis_crop)
+        self.subsample_rule = str(subsample_rule)
         self.eps = float(eps)
         self._meta_cache: dict[int, dict[str, Any]] = {}
 
@@ -635,7 +641,7 @@ class LazyPoses:
         effective_fps = source_fps
 
         if self.fps is not None and source_fps > 24.0:
-            sub = fps24_indices(raw_len, source_fps)
+            sub = fps24_indices(raw_len, source_fps, rule=self.subsample_rule)
             raw = raw[sub]
             indices = indices[sub]
             effective_fps = source_fps * (len(sub) / max(1, raw_len))
@@ -761,12 +767,16 @@ def _csl(root: Path, split: str):
     return rows
 
 
-def _how2sign(root: Path, split: str):
+def _how2sign(root: Path, split: str, *, max_duration: float | None = None):
     rows = []
     fn = root / split / "re_aligned" / f"how2sign_realigned_{split}_preprocessed_fps.csv"
     with open(fn, newline="", encoding="utf-8") as h:
         for r in csv.DictReader(h):
             name = r["SENTENCE_NAME"]
+            if max_duration is not None:
+                dur = float(r["END_REALIGNED"]) - float(r["START_REALIGNED"])
+                if dur >= float(max_duration):
+                    continue
             p = root / "poses_video_level" / split / "poses" / f"{name}.pkl"
             if p.exists() and name not in SOKE_BAD_HOW2SIGN_IDS:
                 rows.append(
@@ -791,11 +801,22 @@ LOADERS = {"phoenix": _phoenix, "csl": _csl, "how2sign": _how2sign}
 def load_split(dataset: dict, split: str, stats_dir: str | Path, *,
                face_policy: str = "neutral", apply_madis_crop: bool = True,
                fps_overrides: dict[str, float] | None = None,
+               h2s_max_duration: float | None = None,
+               subsample_rule: str = "soke",
                eps: float = 1e-10) -> Split:
     """Read one official split and lazily normalize its packed SOKE poses."""
     root = Path(dataset["root"]).expanduser()
     source = dataset["source"]
-    rows = LOADERS[source](root, split)
+    if source == "how2sign":
+        if h2s_max_duration is not None:
+            max_dur = h2s_max_duration
+        elif "max_duration" in dataset:
+            max_dur = dataset["max_duration"]
+        else:
+            max_dur = 30.0  # Upstream SOKE DURATION < 30s default
+        rows = _how2sign(root, split, max_duration=max_dur)
+    else:
+        rows = LOADERS[source](root, split)
     if not rows:
         raise FileNotFoundError(f"No packed {source} poses for {split} under {root}")
     mean, std = load_stats(stats_dir)
@@ -812,6 +833,7 @@ def load_split(dataset: dict, split: str, stats_dir: str | Path, *,
             default_fps=default_fps,
             face_policy=face_policy,
             apply_madis_crop=apply_madis_crop,
+            subsample_rule=subsample_rule,
             eps=eps,
         ),
         name=source,

@@ -294,11 +294,20 @@ def train_jepa(
         cfg, hp["workers"], device, ctx.seed, shuffle=False,
     )
 
+    import time
+
     legacy_rng = torch.Generator().manual_seed(ctx.seed + start_step)
-    draw_counter = {"step": start_step}
+    draw_counter = {"step": start_step, "mb": 0}
+    progress = {
+        "t0": time.perf_counter(),
+        "elapsed_s": elapsed_s,
+        "valid_frames": valid_frames_acc,
+        "target_slots": target_slots_acc,
+    }
 
     def _step_hook(s: int) -> None:
         draw_counter["step"] = s
+        draw_counter["mb"] = 0
 
     def make_criterion(active_policy: MaskPolicy, *, fixed_seed: int | None = None,
                        compute_shuffle: bool = False) -> Callable[[Batch], dict]:
@@ -309,22 +318,31 @@ def train_jepa(
             if fixed_seed is not None:
                 d_idx = eval_batch_idx["i"]
                 eval_batch_idx["i"] += 1
-                gm, _ = active_policy.sample_batch(
+                gm, records = active_policy.sample_batch(
                     batch.lengths.cpu(), seed=fixed_seed, draw_index=d_idx,
                     meta=batch.meta, legacy_generator=eval_gen, max_len=batch.values.shape[1],
                 )
             else:
-                gm, _ = active_policy.sample_batch(
-                    batch.lengths.cpu(), seed=ctx.seed, draw_index=draw_counter["step"],
+                d_idx = draw_counter["step"] * 1000 + draw_counter["mb"]
+                draw_counter["mb"] += 1
+                gm, records = active_policy.sample_batch(
+                    batch.lengths.cpu(), seed=ctx.seed, draw_index=d_idx,
                     meta=batch.meta, legacy_generator=legacy_rng, max_len=batch.values.shape[1],
                 )
             gm = gm.to(device)
             if encoder_kind == "frame":
                 assert isinstance(model, SignJEPA)
-                return model.loss(batch.values, batch.lengths, gm, compute_shuffle_gap=compute_shuffle)
-            assert isinstance(model, JointTimeJEPA) and soke_m_t is not None and soke_s_t is not None and hand_m_t is not None
-            rot6_norm = _poses_to_rot6d_norm(batch.values, soke_m_t, soke_s_t, hand_m_t, model.standardizer)
-            return model.loss(rot6_norm, batch.lengths, gm)
+                out = model.loss(batch.values, batch.lengths, gm, compute_shuffle_gap=compute_shuffle)
+            else:
+                assert isinstance(model, JointTimeJEPA) and soke_m_t is not None and soke_s_t is not None and hand_m_t is not None
+                rot6_norm = _poses_to_rot6d_norm(batch.values, soke_m_t, soke_s_t, hand_m_t, model.standardizer)
+                out = model.loss(rot6_norm, batch.lengths, gm, compute_shuffle_gap=compute_shuffle)
+            fb = float(np.mean([float(r.get("fallback", False)) for r in records])) if records else 0.0
+            out["mask_fallback"] = torch.tensor(fb, device=device, dtype=torch.float32)
+            if fixed_seed is None:
+                progress["valid_frames"] += int(out.get("valid_frames", torch.tensor(0.0)).item())
+                progress["target_slots"] += int(out.get("target_slots", torch.tensor(0.0)).item())
+            return out
 
         return fn
 
@@ -337,6 +355,7 @@ def train_jepa(
         )
 
     def _meta(step_num: int, stats_out: dict | None = None) -> dict[str, Any]:
+        cur_elapsed = progress["elapsed_s"] + (time.perf_counter() - progress["t0"])
         return {
             "encoder_kind": encoder_kind,
             "face_policy": face_policy,
@@ -347,12 +366,13 @@ def train_jepa(
             "step": int(step_num),
             "planned_total": planned,
             "seed": int(ctx.seed),
-            "elapsed_s": float((stats_out or {}).get("elapsed_s", elapsed_s)),
-            "valid_frames": int((stats_out or {}).get("valid_frames", valid_frames_acc)),
-            "target_slots": int((stats_out or {}).get("target_slots", target_slots_acc)),
+            "elapsed_s": float((stats_out or {}).get("elapsed_s", cur_elapsed)),
+            "valid_frames": int((stats_out or {}).get("valid_frames", progress["valid_frames"])),
+            "target_slots": int((stats_out or {}).get("target_slots", progress["target_slots"])),
         }
 
     def _save_final(step_num: int) -> None:
+        cur_elapsed = progress["elapsed_s"] + (time.perf_counter() - progress["t0"])
         save_jepa(model, arch, out_path, encoder_kind=encoder_kind, meta=_meta(step_num))
         if resume_path is not None:
             atomic_save(
@@ -366,9 +386,9 @@ def train_jepa(
                     "model": model.state_dict(),
                     "optimizer": optimizer.state_dict(),
                     "rng": capture_rng_state(device),
-                    "elapsed_s": elapsed_s,
-                    "valid_frames": valid_frames_acc,
-                    "target_slots": target_slots_acc,
+                    "elapsed_s": float(cur_elapsed),
+                    "valid_frames": int(progress["valid_frames"]),
+                    "target_slots": int(progress["target_slots"]),
                 },
                 resume_path,
             )
@@ -492,22 +512,23 @@ def train_full_h(
         return evaluate_loader(val_loader, criterion, device, precision)
 
     def _save(_step: int) -> None:
-        atomic_save(
-            {
-                "version": AE_VERSION,
-                "in_dim": space.feature_dim,
-                "manual_only": space.manual_only,
-                "decoder": decoder.state_dict(),
-            },
-            out_path,
-        )
+        payload = {
+            "version": AE_VERSION,
+            "in_dim": space.feature_dim,
+            "manual_only": space.manual_only,
+            "decoder": decoder.state_dict(),
+        }
+        if space.provider is not None:
+            payload["adapter"] = space.provider.adapter.state_dict()
+        atomic_save(payload, out_path)
 
+    trained_models = (decoder, space.provider.adapter) if space.provider is not None else (decoder,)
     info = train_stage(
         "full_h",
         loader,
         cfg,
         optimizer,
-        (decoder,),
+        trained_models,
         criterion,
         device,
         precision,
@@ -519,6 +540,8 @@ def train_full_h(
     if out_path.is_file():
         best = torch.load(out_path, map_location="cpu", weights_only=True)
         decoder.load_state_dict(best["decoder"])
+        if space.provider is not None and "adapter" in best:
+            space.provider.adapter.load_state_dict(best["adapter"])
     return decoder.eval(), info
 
 

@@ -100,7 +100,8 @@ class SMPLXJoints:
                  force_neutral_face: bool = False):
         f = torch.as_tensor(np.asarray(feats_norm), dtype=torch.float32, device=self.device)
         if normalized:
-            f = f * (self.std + 1e-10) + self.mean
+            # Matches upstream SOKE mGPT/data/H2S.py::feats2joints exact denormalization.
+            f = f * self.std + self.mean
         if force_neutral_face:
             f = f.clone()
             f[..., MANUAL_DIM:] = 0.0
@@ -242,6 +243,7 @@ def score_joint_pair(gen_tuple, ref_tuple, *, fps: float = 25.0) -> dict[str, fl
     rj, rl, rr = ref_tuple
 
     c_body, p_body = dtw_cost_with_path(pairwise_part_cost(gj, rj, UPPER_BODY_IDX, "root"))
+    c_all, p_all = dtw_cost_with_path(pairwise_part_cost(gj, rj, None, "root"))
     c_l, p_l = dtw_cost_with_path(pairwise_part_cost(gl, rl, None, "root"))
     c_r, p_r = dtw_cost_with_path(pairwise_part_cost(gr, rr, None, "root"))
     c_pa_ua, p_pa_ua = dtw_cost_with_path(
@@ -250,8 +252,10 @@ def score_joint_pair(gen_tuple, ref_tuple, *, fps: float = 25.0) -> dict[str, fl
     c_pa_full, p_pa_full = dtw_cost_with_path(
         pairwise_part_cost(gj, rj, UPPER_BODY_IDX, "procrustes")
     )
+    c_pa_all, _ = dtw_cost_with_path(pairwise_part_cost(gj, rj, None, "procrustes"))
     c_pa_l, p_pa_l = dtw_cost_with_path(pairwise_part_cost(gl, rl, None, "procrustes"))
     c_pa_r, p_pa_r = dtw_cost_with_path(pairwise_part_cost(gr, rr, None, "procrustes"))
+    c_pa_hand = 0.5 * (c_pa_l + c_pa_r)
 
     gj_np = gj.detach().cpu().numpy() if torch.is_tensor(gj) else np.asarray(gj)
     gl_np = gl.detach().cpu().numpy() if torch.is_tensor(gl) else np.asarray(gl)
@@ -277,11 +281,16 @@ def score_joint_pair(gen_tuple, ref_tuple, *, fps: float = 25.0) -> dict[str, fl
     return {
         "soke_dtw_jpe_body": c_body,
         "soke_dtw_jpe_hand": 0.5 * (c_l + c_r),
+        "soke_dtw_jpe_all": c_all,
         "soke_dtw_pa_jpe_body_ua": c_pa_ua,
         "soke_dtw_pa_jpe_body_full": c_pa_full,
-        "soke_dtw_pa_jpe_hand": 0.5 * (c_pa_l + c_pa_r),
+        "soke_dtw_pa_jpe_hand": c_pa_hand,
+        "soke_dtw_pa_jpe_all": c_pa_all,
+        "soke_dtw_pa_jpe_avg_full": (12.0 * c_pa_full + 42.0 * c_pa_hand) / 54.0,
+        "soke_dtw_pa_jpe_avg_ua": (12.0 * c_pa_ua + 42.0 * c_pa_hand) / 54.0,
         "dtw_jpe_body_per_step": c_body / p_body,
         "dtw_jpe_hand_per_step": 0.5 * (c_l / p_l + c_r / p_r),
+        "dtw_pathlen_all": float(p_all),
         "dtw_pathlen_body": float(p_body),
         "dtw_pathlen_hand": 0.5 * (p_l + p_r),
         "pred_speed": gdyn["speed"],
@@ -299,6 +308,102 @@ def score_joint_pair(gen_tuple, ref_tuple, *, fps: float = 25.0) -> dict[str, fl
     }
 
 
+def is_uniform_native_clip(meta: dict[str, Any]) -> bool:
+    """True iff the benchmark frame grid has uniform native spacing (no replication/subsampling)."""
+    if meta.get("is_resampled_by_crop", False):
+        return False
+    src = np.asarray(meta.get("source_indices", ()), dtype=np.float64)
+    if len(src) < 3:
+        return False
+    sfps = max(float(meta.get("source_fps", 25.0)), 1e-6)
+    efps = max(float(meta.get("effective_fps", sfps)), 1e-6)
+    dt = np.diff(src) / sfps
+    return bool(np.allclose(dt, 1.0 / efps, atol=1e-6, rtol=0.0))
+
+
+def benchmark_protocol_summary(
+    metrics: dict[str, Any],
+    *,
+    corpus: str = "phoenix",
+    madis_metrics: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Structured benchmark views for SOKE, SignNMFlow, MaDiS, and SEEL."""
+    madis_src = madis_metrics if (corpus == "how2sign" and madis_metrics is not None) else metrics
+    return {
+        "SOKE": {
+            "dtw_jpe_body": metrics["soke_dtw_jpe_body"],
+            "dtw_jpe_hand": metrics["soke_dtw_jpe_hand"],
+            "dtw_pa_jpe_body_fit_full": metrics["soke_dtw_pa_jpe_body_full"],
+            "dtw_pa_jpe_body_fit_upper": metrics["soke_dtw_pa_jpe_body_ua"],
+            "dtw_pa_jpe_hand": metrics["soke_dtw_pa_jpe_hand"],
+            "dtw_pa_jpe_avg_full": metrics["soke_dtw_pa_jpe_avg_full"],
+            "dtw_pa_jpe_avg_upper": metrics["soke_dtw_pa_jpe_avg_ua"],
+            "bt_bleu4": metrics.get("bt_bleu_soke"),
+        },
+        "SignNMFlow": {
+            "dtw_jpe_body": metrics["soke_dtw_jpe_body"],
+            "dtw_jpe_hand": metrics["soke_dtw_jpe_hand"],
+            "dtw_pa_jpe_body_fit_full": metrics["soke_dtw_pa_jpe_body_full"],
+            "dtw_pa_jpe_body_fit_upper": metrics["soke_dtw_pa_jpe_body_ua"],
+            "dtw_pa_jpe_hand": metrics["soke_dtw_pa_jpe_hand"],
+            "bt_bleu4": metrics.get("bt_bleu_soke"),
+        },
+        "MaDiS": {
+            "dtw_jpe_body": madis_src["soke_dtw_jpe_body"],
+            "dtw_jpe_hand": madis_src["soke_dtw_jpe_hand"],
+            "reference_rule": "madis_linspace_24fps" if corpus == "how2sign" else "native_same_as_soke",
+            "siclip_r1": None,
+            "siclip_r5": None,
+            "siclip_r10": None,
+            "sibleu4": "N/A (continuous generator)",
+        },
+        "SEEL": {
+            "dtw_jpe_body": metrics["soke_dtw_jpe_body"],
+            "dtw_jpe_hand": metrics["soke_dtw_jpe_hand"],
+            "dtw_jpe_all": metrics["soke_dtw_jpe_all"],
+            "siclip_r1": None,
+        },
+    }
+
+
+def score_back_translation_soke(
+    hypotheses: list[str],
+    references: list[str],
+    soke_root: str | Path,
+    *,
+    corpus: str = "phoenix",
+    level: str | None = None,
+) -> dict[str, Any]:
+    """Compute exact SOKE release raw_corpus_bleu (char for CSL, word for PHOENIX/How2Sign)."""
+    import importlib.util
+
+    if len(hypotheses) != len(references) or not hypotheses:
+        raise ValueError("hypotheses and references must be nonempty and equal length")
+    use_level = level or ("char" if corpus == "csl" else "word")
+    if use_level not in ("word", "char"):
+        raise ValueError(f"BLEU level must be 'word' or 'char', got {use_level!r}")
+    hyp = [" ".join(x) for x in hypotheses] if use_level == "char" else list(hypotheses)
+    ref = [" ".join(x) for x in references] if use_level == "char" else list(references)
+
+    mod_path = Path(soke_root) / "mGPT/metrics/sacrebleu.py"
+    spec = importlib.util.spec_from_file_location("soke_sacrebleu_ms", mod_path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Cannot load SOKE sacrebleu at {mod_path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    scores = mod.raw_corpus_bleu(hyp, [ref]).scores
+    return {
+        "corpus": corpus,
+        "clips": len(hypotheses),
+        "bleu_level": use_level,
+        "bleu1": float(scores[0]),
+        "bleu2": float(scores[1]),
+        "bleu3": float(scores[2]),
+        "bleu4": float(scores[3]),
+        "implementation": "SOKE raw_corpus_bleu",
+    }
+
+
 def evaluate_predictions(
     predictions: list[np.ndarray],
     targets: list[np.ndarray] | Any,
@@ -306,21 +411,31 @@ def evaluate_predictions(
     *,
     keys: list[str] | None = None,
     fps: float = 25.0,
+    fps_list: list[float] | None = None,
+    is_uniform_list: list[bool] | None = None,
     expect_neutral_face: bool = False,
     include_neutral_reference_track: bool = True,
+    corpus: str | None = None,
+    madis_reference_metrics: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Fail-closed official-compatible SOKE evaluation with full diagnostics."""
+    """Fail-closed official-compatible SOKE/MaDiS/SignNMFlow/SEEL evaluation."""
     if len(predictions) != len(targets) or not predictions:
         raise ValueError("Predictions and targets must be nonempty and have identical length")
     clip_keys = keys if keys is not None else [f"clip_{i}" for i in range(len(predictions))]
     if len(set(clip_keys)) != len(clip_keys):
         raise ValueError("Duplicate clip keys in evaluation")
+    if fps_list is not None and len(fps_list) != len(predictions):
+        raise ValueError("fps_list length must match predictions length")
+    if is_uniform_list is not None and len(is_uniform_list) != len(predictions):
+        raise ValueError("is_uniform_list length must match predictions length")
+    clip_fps = [float(x) for x in fps_list] if fps_list is not None else [float(fps)] * len(predictions)
+    uniform_flags = [bool(x) for x in is_uniform_list] if is_uniform_list is not None else [True] * len(predictions)
 
     per_clip: dict[str, dict[str, float]] = {}
     neutral_ref_clips: dict[str, dict[str, float]] = {}
     nf_expected = fk.neutral_face.detach().cpu().numpy()
 
-    for key, pred, target in zip(clip_keys, predictions, targets, strict=True):
+    for key, pred, target, cfps, is_u in zip(clip_keys, predictions, targets, clip_fps, uniform_flags, strict=True):
         pred_arr = np.asarray(pred, dtype=np.float32)
         if (
             pred_arr.ndim != 2
@@ -336,18 +451,23 @@ def evaluate_predictions(
 
         gen_j = fk(pred_arr)
         ref_j = fk(target)
-        per_clip[key] = score_joint_pair(gen_j, ref_j, fps=fps)
+        row = score_joint_pair(gen_j, ref_j, fps=cfps)
+        row["uniform_native_grid"] = float(is_u)
+        per_clip[key] = row
 
         if include_neutral_reference_track:
             ref_n = fk(target, force_neutral_face=True)
-            neutral_ref_clips[key] = score_joint_pair(gen_j, ref_n, fps=fps)
+            nrow = score_joint_pair(gen_j, ref_n, fps=cfps)
+            nrow["uniform_native_grid"] = float(is_u)
+            neutral_ref_clips[key] = nrow
 
     def _aggregate(rows: dict[str, dict[str, float]]) -> dict[str, Any]:
         vals = list(rows.values())
-        ref_speed = float(np.mean([r["ref_speed"] for r in vals]))
-        ref_accel = float(np.mean([r["ref_accel"] for r in vals]))
-        pred_speed = float(np.mean([r["pred_speed"] for r in vals]))
-        pred_accel = float(np.mean([r["pred_accel"] for r in vals]))
+        dyn_vals = [r for r in vals if r.get("uniform_native_grid", 1.0) > 0.5] or vals
+        ref_speed = float(np.mean([r["ref_speed"] for r in dyn_vals]))
+        ref_accel = float(np.mean([r["ref_accel"] for r in dyn_vals]))
+        pred_speed = float(np.mean([r["pred_speed"] for r in dyn_vals]))
+        pred_accel = float(np.mean([r["pred_accel"] for r in dyn_vals]))
         ref_lens = np.array([r["reference_frames"] for r in vals], dtype=np.float64)
         signed = np.array([r["duration_signed_err_s"] for r in vals], dtype=np.float64)
         qs = np.quantile(ref_lens, [0.25, 0.50, 0.75])
@@ -363,19 +483,25 @@ def evaluate_predictions(
 
         return {
             "clips": len(vals),
+            "dynamics_uniform_clips": len([r for r in vals if r.get("uniform_native_grid", 1.0) > 0.5]),
             "soke_dtw_jpe_body": float(np.mean([r["soke_dtw_jpe_body"] for r in vals])),
             "soke_dtw_jpe_hand": float(np.mean([r["soke_dtw_jpe_hand"] for r in vals])),
+            "soke_dtw_jpe_all": float(np.mean([r["soke_dtw_jpe_all"] for r in vals])),
             "soke_dtw_pa_jpe_body_ua": float(np.mean([r["soke_dtw_pa_jpe_body_ua"] for r in vals])),
             "soke_dtw_pa_jpe_body_full": float(np.mean([r["soke_dtw_pa_jpe_body_full"] for r in vals])),
             "soke_dtw_pa_jpe_hand": float(np.mean([r["soke_dtw_pa_jpe_hand"] for r in vals])),
+            "soke_dtw_pa_jpe_all": float(np.mean([r["soke_dtw_pa_jpe_all"] for r in vals])),
+            "soke_dtw_pa_jpe_avg_full": float(np.mean([r["soke_dtw_pa_jpe_avg_full"] for r in vals])),
+            "soke_dtw_pa_jpe_avg_ua": float(np.mean([r["soke_dtw_pa_jpe_avg_ua"] for r in vals])),
             "dtw_jpe_body_per_step": float(np.mean([r["dtw_jpe_body_per_step"] for r in vals])),
             "dtw_jpe_hand_per_step": float(np.mean([r["dtw_jpe_hand_per_step"] for r in vals])),
+            "dtw_pathlen_all": float(np.mean([r["dtw_pathlen_all"] for r in vals])),
             "dtw_pathlen_body": float(np.mean([r["dtw_pathlen_body"] for r in vals])),
             "dtw_pathlen_hand": float(np.mean([r["dtw_pathlen_hand"] for r in vals])),
             "speed_ratio": float(pred_speed / max(ref_speed, 1e-8)),
             "accel_ratio": float(pred_accel / max(ref_accel, 1e-8)),
-            "pred_static_fraction": float(np.mean([r["pred_static_fraction"] for r in vals])),
-            "ref_static_fraction": float(np.mean([r["ref_static_fraction"] for r in vals])),
+            "pred_static_fraction": float(np.mean([r["pred_static_fraction"] for r in dyn_vals])),
+            "ref_static_fraction": float(np.mean([r["ref_static_fraction"] for r in dyn_vals])),
             "wrist_rel_mm": float(np.mean([r["wrist_rel_mm"] for r in vals])),
             "bimanual_mae_mm": float(np.mean([r["bimanual_mae_mm"] for r in vals])),
             "duration_mae_seconds": float(np.mean([r["duration_abs_err_s"] for r in vals])),
@@ -387,12 +513,18 @@ def evaluate_predictions(
         }
 
     summary = _aggregate(per_clip)
+    inferred_corpus = corpus or (clip_keys[0].split("/", 1)[0] if "/" in clip_keys[0] else "phoenix")
     result: dict[str, Any] = {
         "metrics": summary,
+        "benchmarks": benchmark_protocol_summary(
+            summary, corpus=inferred_corpus, madis_metrics=madis_reference_metrics
+        ),
         "per_clip": per_clip,
     }
     if include_neutral_reference_track:
         result["neutral_reference_metrics"] = _aggregate(neutral_ref_clips)
+    if madis_reference_metrics is not None:
+        result["madis_reference_metrics"] = madis_reference_metrics
     return result
 
 

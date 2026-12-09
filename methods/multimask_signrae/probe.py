@@ -310,7 +310,7 @@ def evaluate_ridge_probe(
         {"batch_size": batch_size, "microbatch": batch_size},
         workers, device, seed=0, shuffle=False,
     )
-    pos_stats = SamePositionStats(encoder.width, n_times=64, device=device)
+    pos_stats = SamePositionStats(encoder.width, n_times=400, device=device)
     clips: dict[str, dict[str, float]] = {}
 
     for mbs in dev_loader:
@@ -407,7 +407,7 @@ def evaluate_ridge_probe_joint_time(
         {"batch_size": batch_size, "microbatch": batch_size},
         workers, device, seed=0, shuffle=False,
     )
-    pos_stats = SamePositionStats(encoder.width, n_times=64, device=device)
+    pos_stats = SamePositionStats(encoder.width, n_times=200, device=device)
     clips: dict[str, dict[str, float]] = {}
     for mbs in dev_loader:
         for mb in mbs:

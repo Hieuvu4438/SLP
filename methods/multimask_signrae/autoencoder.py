@@ -310,6 +310,14 @@ class LatentSpace(nn.Module):
         self.register_buffer("latent_mean", torch.zeros(self.latent_dim))
         self.register_buffer("latent_std", torch.ones(self.latent_dim))
 
+    def train(self, mode: bool = True):
+        super().train(mode)
+        if self.encoder is not None:
+            self.encoder.eval()
+        if self.provider is not None:
+            self.provider.encoder.eval()
+        return self
+
     def set_neutral_face(self, neutral_face: Tensor) -> None:
         nf = neutral_face.float().to(self.neutral_face.device)
         self.neutral_face.copy_(nf)

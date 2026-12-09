@@ -102,7 +102,8 @@ def clip_cluster_id(key: str) -> tuple[str, str]:
         # PHOENIX clip names share broadcast date+edition prefix before final clip counter.
         return corpus, name.rsplit("-", 1)[0]
     if corpus == "how2sign":
-        return corpus, name.split("_")[0]
+        stem = name[:-len("-rgb_front")] if name.endswith("-rgb_front") else name
+        return corpus, stem.rsplit("_", 1)[0]
     return corpus, name
 
 

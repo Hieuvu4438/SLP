@@ -142,7 +142,13 @@ class SignJEPA(nn.Module):
         self.mask_value = nn.Parameter(torch.zeros(self.in_dim))
         nn.init.trunc_normal_(self.mask_value, std=0.02)
         self.teacher = copy.deepcopy(self.online).requires_grad_(False)
+        self.teacher.eval()
         self.register_buffer("pose_members", pose_group_channel_matrix(), persistent=False)
+
+    def train(self, mode: bool = True):
+        super().train(mode)
+        self.teacher.eval()
+        return self
 
     def normalize_group_mask(self, group_mask: Tensor, t_len: int, valid: Tensor) -> Tensor:
         """Convert [B, 42] or [B, T, 42] boolean mask to valid-scoped [B, T, 42]."""
@@ -257,15 +263,17 @@ class SignJEPA(nn.Module):
                 shuf_h, _ = self.online(self.masked_inputs(shuf_u, shuf_gm, lengths[perm]), shuf_valid)
                 shuf_pred = self.predictor(shuf_h, shuf_valid)
                 both = valid & shuf_valid
+                eval_mask = (both & hidden_frame) if (mode != "all_frames" and (both & hidden_frame).any()) else both
                 shuf_err = F.smooth_l1_loss(shuf_pred.float(), target, reduction="none")
-                shuf_loss = masked_mean(shuf_err, both)
+                shuf_loss = masked_mean(shuf_err, eval_mask)
+                ref_loss = masked_mean(error.detach(), eval_mask)
                 const_pred = target[valid].mean(0, keepdim=True).expand_as(target)
-                const_loss = masked_mean(F.smooth_l1_loss(const_pred, target, reduction="none"), valid)
+                const_loss = masked_mean(F.smooth_l1_loss(const_pred, target, reduction="none"), eval_mask)
                 out["shuffle_loss"] = shuf_loss.detach()
-                out["shuffle_gap"] = (shuf_loss - loss).detach()
+                out["shuffle_gap"] = (shuf_loss - ref_loss).detach()
                 out["constant_loss"] = const_loss.detach()
                 out["norm_shuffle_gap"] = (
-                    (shuf_loss - loss) / const_loss.clamp_min(1e-6)
+                    (shuf_loss - ref_loss) / const_loss.clamp_min(1e-6)
                 ).detach()
         return out
 
@@ -317,11 +325,13 @@ class Standardizer(nn.Module):
 
     @torch.no_grad()
     def fit(self, observations, floor: float = 1e-3) -> None:
-        total = torch.zeros_like(self.mean, dtype=torch.float64)
+        dev = self.mean.device
+        total = torch.zeros_like(self.mean, dtype=torch.float64, device=dev)
         squares = torch.zeros_like(total)
         count = torch.zeros_like(total[..., :1])
         for x, mask in observations:
-            x = x.double().masked_fill(~mask[..., None], 0.0)
+            mask = mask.to(device=dev, dtype=torch.bool)
+            x = x.to(device=dev, dtype=torch.float64).masked_fill(~mask[..., None], 0.0)
             axes = tuple(range(x.ndim - self.mean.ndim))
             total += x.sum(axes)
             squares += x.square().sum(axes)
@@ -476,9 +486,16 @@ class JointTimeJEPA(nn.Module):
             mlp_ratio=mlp_ratio,
         )
         self.teacher = copy.deepcopy(self.online).requires_grad_(False)
+        self.teacher.eval()
         self.standardizer = Standardizer((N_MANUAL_GROUPS, 6))
 
-    def loss(self, rot6d_norm: Tensor, lengths: Tensor, hidden_frame_mask: Tensor) -> dict[str, Tensor]:
+    def train(self, mode: bool = True):
+        super().train(mode)
+        self.teacher.eval()
+        return self
+
+    def loss(self, rot6d_norm: Tensor, lengths: Tensor, hidden_frame_mask: Tensor, *,
+             compute_shuffle_gap: bool = False) -> dict[str, Tensor]:
         """hidden_frame_mask: [B, T, 40] or [B, T, 42] bool (True = hidden)."""
         b, t_len, _, _ = rot6d_norm.shape
         valid = valid_frames(lengths, t_len)
@@ -500,12 +517,18 @@ class JointTimeJEPA(nn.Module):
             tgt = self.teacher(rot6d_norm, avail, avail, valid)
             tgt = F.layer_norm(tgt.float(), (tgt.shape[-1],))
 
-        err = F.smooth_l1_loss(pred.float(), tgt, reduction="none")
+        err = F.smooth_l1_loss(pred.float(), tgt, reduction="none")  # [B, K, 40, D]
         mask = target_p if target_p.any() else a_p
-        loss = masked_mean(err, mask)
+        # Per-part balanced mean across active parts (body / lhand / rhand, 04 §2.3).
+        part_losses = []
+        for sl in MANUAL_PART_GROUPS:
+            pm = mask[..., sl]
+            if pm.any():
+                part_losses.append(masked_mean(err[..., sl, :], pm))
+        loss = torch.stack(part_losses).mean() if part_losses else masked_mean(err, mask)
         vals = tgt[a_p]
         spread = vals.std(0).mean() if len(vals) > 1 else tgt.new_zeros(())
-        return {
+        out: dict[str, Tensor] = {
             "loss": loss,
             "target_std": spread.detach(),
             "target_slots": target_p.float().sum().detach(),
@@ -514,6 +537,23 @@ class JointTimeJEPA(nn.Module):
                 target_p[..., :10].float().sum() / target_p.float().sum().clamp_min(1.0)
             ).detach(),
         }
+        if compute_shuffle_gap and b > 1:
+            with torch.no_grad():
+                perm = torch.roll(torch.arange(b, device=rot6d_norm.device), shifts=1)
+                shuf_h = self.online(rot6d_norm[perm], avail[perm], visible[perm], valid[perm])
+                shuf_pred = self.predictor(shuf_h, target_p, valid_p)
+                shuf_err = F.smooth_l1_loss(shuf_pred.float(), tgt, reduction="none")
+                shuf_loss = masked_mean(shuf_err, mask)
+                ref_loss = masked_mean(err.detach(), mask)
+                const_pred = tgt[a_p].mean(0, keepdim=True).expand_as(tgt)
+                const_loss = masked_mean(F.smooth_l1_loss(const_pred, tgt, reduction="none"), mask)
+                out["shuffle_loss"] = shuf_loss.detach()
+                out["shuffle_gap"] = (shuf_loss - ref_loss).detach()
+                out["constant_loss"] = const_loss.detach()
+                out["norm_shuffle_gap"] = (
+                    (shuf_loss - ref_loss) / const_loss.clamp_min(1e-6)
+                ).detach()
+        return out
 
     @torch.no_grad()
     def update_teacher(self, momentum: float) -> None:

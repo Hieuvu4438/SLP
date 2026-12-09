@@ -8,6 +8,7 @@ datasets:
   how2sign_smplx_soke:
     source: how2sign
     root: data/processed/madis/How2Sign
+    max_duration: 30.0
 
 method:
   device: auto

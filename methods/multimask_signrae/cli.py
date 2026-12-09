@@ -41,13 +41,15 @@ from .data import (
 from .evaluate import (
     SMPLXJoints,
     evaluate_predictions,
+    is_uniform_native_clip,
+    score_back_translation_soke,
     shuffled_captions,
     verify_soke_parity,
 )
-from .jepa import SignJEPA
+from .jepa import JointTimeJEPA, SignJEPA
 from .masking import calibrate_motion_and_mask_bank, load_mask_bank, save_mask_bank
 from .method import Method
-from .probe import evaluate_ridge_probe
+from .probe import evaluate_ridge_probe, evaluate_ridge_probe_joint_time
 from .select import (
     GEO_WEIGHTS,
     e_geo,
@@ -126,19 +128,21 @@ def cmd_mask_audit(args, config: dict, stats: Path) -> None:
 
 def cmd_parity(args, config: dict, stats: Path) -> None:
     smplx_dir = Path(os.environ.get("SLP_SMPLX_DIR", str(ASSETS / "smpl_models"))).expanduser()
-    real_clips = []
-    if args.dataset:
-        ds = config["datasets"][args.dataset]
-        tr = load_split(ds, "train", stats, face_policy="neutral")
-        dv = load_split(ds, "val", stats, face_policy="neutral")
-        real_clips = [tr.targets[0], dv.targets[0]]
-    report = verify_soke_parity(
-        args.soke_root, stats, smplx_dir, device=resolve_device(args.device), real_clips=real_clips
-    )
+    ds_names = list(config["datasets"]) if args.dataset == "all" else [args.dataset]
+    reports = {}
+    for name in ds_names:
+        ds = config["datasets"][name]
+        tr = load_split(ds, "train", stats, face_policy="full")
+        dv = load_split(ds, "val", stats, face_policy="full")
+        reports[name] = verify_soke_parity(
+            args.soke_root, stats, smplx_dir, device=resolve_device(args.device),
+            real_clips=[tr.targets[0], dv.targets[0]],
+        )
+    out_obj = reports[ds_names[0]] if len(ds_names) == 1 else reports
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(json.dumps(report, indent=2), encoding="utf-8")
-    print(json.dumps(report, indent=2))
+        args.out.write_text(json.dumps(out_obj, indent=2), encoding="utf-8")
+    print(json.dumps(out_obj, indent=2))
 
 
 def cmd_pretrain(args, config: dict, stats: Path) -> None:
@@ -157,6 +161,13 @@ def cmd_pretrain(args, config: dict, stats: Path) -> None:
             hp["jepa"]["updates"] = int(args.updates)
         else:
             hp["ae"]["updates"] = int(args.updates)
+    if args.microbatch:
+        hp[args.stage]["microbatch"] = int(args.microbatch)
+    if args.batch_size:
+        hp[args.stage]["batch_size"] = int(args.batch_size)
+    if hp.get("encoder", {}).get("kind") == "joint_time" and not args.microbatch:
+        hp["jepa"]["microbatch"] = min(int(hp["jepa"]["microbatch"]), 8)
+        hp["ae"]["microbatch"] = min(int(hp["ae"]["microbatch"]), 8)
 
     device = torch.device(resolve_device(args.device))
     names = _resolve_datasets(config, args.datasets)
@@ -175,6 +186,13 @@ def cmd_pretrain(args, config: dict, stats: Path) -> None:
         exist_ok=bool(args.resume),
     )
 
+    smplx_dir = Path(os.environ.get("SLP_SMPLX_DIR", str(ASSETS / "smpl_models"))).expanduser()
+    hand_mean = None
+    if hp.get("encoder", {}).get("kind") == "joint_time" or args.stage == "ae":
+        if smplx_dir.exists():
+            from slp.skeleton_fk import SkeletonFK
+            hand_mean = SkeletonFK(smplx_dir, stats).hand_mean[:40].cpu().numpy()
+
     if args.stage == "jepa":
         mean, std = load_stats(stats)
         train_jepa(
@@ -182,7 +200,7 @@ def cmd_pretrain(args, config: dict, stats: Path) -> None:
             val_limit=val_limit, motion_bank=bank,
             resume_path=args.out / "jepa_resume.pt" if args.resume else None,
             stop_step=args.stop_step, planned_total=args.planned_total,
-            stats_sha=stats_hash(stats), soke_stats=(mean, std),
+            stats_sha=stats_hash(stats), soke_stats=(mean, std), hand_mean=hand_mean,
         )
         return
 
@@ -193,7 +211,8 @@ def cmd_pretrain(args, config: dict, stats: Path) -> None:
     mean, std = load_stats(stats)
     space.set_neutral_face(torch.from_numpy(neutral_face_normalized(mean, std)))
     if space.provider is not None:
-        space.provider.set_soke_assets(torch.from_numpy(mean), torch.from_numpy(std))
+        hm_t = torch.from_numpy(hand_mean) if hand_mean is not None else None
+        space.provider.set_soke_assets(torch.from_numpy(mean), torch.from_numpy(std), hm_t)
     space.load_teacher(jepa)
     del jepa
 
@@ -218,8 +237,6 @@ def cmd_pretrain(args, config: dict, stats: Path) -> None:
 def cmd_probe(args, config: dict, stats: Path) -> None:
     device = torch.device(resolve_device(args.device))
     jepa, arch, jmeta = load_jepa(args.jepa, device)
-    if not isinstance(jepa, SignJEPA):
-        raise ValueError("probe CLI currently expects a SignJEPA frame teacher checkpoint")
     face_policy = jmeta.get("face_policy", "neutral")
     ds = config["datasets"][args.dataset]
     train = load_split(ds, "train", stats, face_policy=face_policy)
@@ -229,10 +246,18 @@ def cmd_probe(args, config: dict, stats: Path) -> None:
     mean, std = load_stats(stats)
     nf = torch.from_numpy(neutral_face_normalized(mean, std)) if face_policy == "neutral" else None
     smplx_dir = Path(os.environ.get("SLP_SMPLX_DIR", str(ASSETS / "smpl_models"))).expanduser()
-    report = evaluate_ridge_probe(
-        jepa.teacher, int(arch["feature_layers"]), train, dev, tr_ids, dv_ids,
-        stats, smplx_dir, device, ridge_lambda=args.ridge_lambda, neutral_face=nf,
-    )
+    if isinstance(jepa, SignJEPA):
+        report = evaluate_ridge_probe(
+            jepa.teacher, int(arch["feature_layers"]), train, dev, tr_ids, dv_ids,
+            stats, smplx_dir, device, ridge_lambda=args.ridge_lambda, neutral_face=nf,
+        )
+    elif isinstance(jepa, JointTimeJEPA):
+        report = evaluate_ridge_probe_joint_time(
+            jepa.teacher, jepa.standardizer, train, dev, tr_ids, dv_ids,
+            stats, smplx_dir, device, ridge_lambda=args.ridge_lambda,
+        )
+    else:
+        raise ValueError(f"Unsupported JEPA checkpoint type {type(jepa).__name__}")
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(report, indent=2), encoding="utf-8")
@@ -252,6 +277,13 @@ def cmd_full_h(args, config: dict, stats: Path) -> None:
     space = LatentSpace(**spec).to(device)
     mean, std = load_stats(stats)
     space.set_neutral_face(torch.from_numpy(neutral_face_normalized(mean, std)))
+    if space.provider is not None:
+        smplx_dir = Path(os.environ.get("SLP_SMPLX_DIR", str(ASSETS / "smpl_models"))).expanduser()
+        hm_t = None
+        if smplx_dir.exists():
+            from slp.skeleton_fk import SkeletonFK
+            hm_t = SkeletonFK(smplx_dir, stats).hand_mean[:40].cpu()
+        space.provider.set_soke_assets(torch.from_numpy(mean), torch.from_numpy(std), hm_t)
     space.load_teacher(jepa)
     ctx = start_run(args.out, args.seed, {"stage": "full_h", "jepa": str(args.jepa), "updates": args.updates})
     dv_ids = stratified_cohort(dev, args.dev_clips, args.seed, "dev_screen")
@@ -325,26 +357,87 @@ def cmd_predict(args, config: dict, stats: Path) -> None:
 
 
 def cmd_evaluate(args, config: dict, stats: Path) -> None:
-    # Official reference keeps original GT face; neutral-reference diagnostic is reported alongside.
-    split = load_split(config["datasets"][args.dataset], args.split, stats, face_policy="full")
-    keys = [item["name"].replace("/", "__") for item in split.inputs]
+    # Official reference keeps original GT face; neutral-reference & MaDiS tracks reported alongside.
+    ds_cfg = dict(config["datasets"][args.dataset])
+    if getattr(args, "no_h2s_duration_filter", False):
+        ds_cfg["max_duration"] = None
+    elif getattr(args, "soke_strict_h2s", False):
+        ds_cfg["max_duration"] = 30.0
+    split = load_split(ds_cfg, args.split, stats, face_policy="full")
+    corpus = split.name
+    keys_plain = [item["name"].replace("/", "__") for item in split.inputs]
+    keys_prefixed = [(corpus + "/" + item["name"]).replace("/", "__") for item in split.inputs]
     with np.load(args.predictions, allow_pickle=False) as pack:
-        if len(keys) != len(set(keys)) or set(pack.files) != set(keys):
+        files = set(pack.files)
+        if len(keys_plain) == len(set(keys_plain)) and files == set(keys_plain):
+            predictions = [pack[key] for key in keys_plain]
+        elif len(keys_prefixed) == len(set(keys_prefixed)) and files == set(keys_prefixed):
+            predictions = [pack[key] for key in keys_prefixed]
+        else:
             raise ValueError("Prediction IDs must exactly match the selected split")
-        predictions = [pack[key] for key in keys]
     targets = [split.targets[i] for i in range(len(split))]
-    eval_keys = [f"{item.get('src', args.dataset)}/{item['name']}" for item in split.inputs]
+    fmetas = [split.frame_metadata(i) for i in range(len(split))]
+    fps_list = [float(fm["effective_fps"]) for fm in fmetas]
+    uniform_list = [is_uniform_native_clip(fm) for fm in fmetas]
+    eval_keys = [f"{item.get('src', corpus)}/{item['name']}" for item in split.inputs]
     smplx_dir = os.environ.get("SLP_SMPLX_DIR", str(ASSETS / "smpl_models"))
     fk = SMPLXJoints(smplx_dir, stats, resolve_device(args.device))
+
+    madis_metrics = None
+    if corpus == "how2sign":
+        madis_split = load_split(ds_cfg, args.split, stats, face_policy="full", subsample_rule="madis")
+        madis_targets = [madis_split.targets[i] for i in range(len(madis_split))]
+        madis_metrics = evaluate_predictions(
+            predictions, madis_targets, fk, keys=eval_keys,
+            fps_list=fps_list, is_uniform_list=uniform_list,
+            expect_neutral_face=bool(args.expect_neutral_face),
+            include_neutral_reference_track=False, corpus=corpus,
+        )["metrics"]
+
     report = evaluate_predictions(
         predictions, targets, fk, keys=eval_keys,
+        fps_list=fps_list, is_uniform_list=uniform_list,
         expect_neutral_face=bool(args.expect_neutral_face),
-        include_neutral_reference_track=True,
+        include_neutral_reference_track=True, corpus=corpus,
+        madis_reference_metrics=madis_metrics,
     )
+    report["protocol"] = {
+        "dataset": args.dataset,
+        "corpus": corpus,
+        "split": args.split,
+        "clips": len(split),
+        "soke_strict_h2s_dur_lt_30": bool(ds_cfg.get("max_duration") == 30.0) if corpus == "how2sign" else None,
+        "reference_face_policy": "full_gt",
+        "prediction_neutral_face_checked": bool(args.expect_neutral_face),
+    }
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps({k: v for k, v in report.items() if k != "per_clip"}, indent=2))
+
+
+def cmd_score_bt(args, config: dict, stats: Path) -> None:
+    ds_cfg = dict(config["datasets"][args.dataset])
+    split = load_split(ds_cfg, args.split, stats, face_policy="full")
+    corpus = split.name
+    payload = json.loads(args.hypotheses.read_text(encoding="utf-8"))
+    by_id = payload["hypotheses"] if isinstance(payload, dict) and "hypotheses" in payload else payload
+    keys_plain = [item["name"].replace("/", "__") for item in split.inputs]
+    keys_prefixed = [(corpus + "/" + item["name"]).replace("/", "__") for item in split.inputs]
+    if set(by_id) == set(keys_prefixed):
+        hyps = [str(by_id[k]) for k in keys_prefixed]
+    elif set(by_id) == set(keys_plain):
+        hyps = [str(by_id[k]) for k in keys_plain]
+    else:
+        raise ValueError("Hypothesis IDs must exactly cover every clip in the selected split")
+    refs = [str(item["text"]) for item in split.inputs]
+    res = score_back_translation_soke(hyps, refs, args.soke_root, corpus=corpus, level=args.level)
+    res["split"] = args.split
+    res["dataset"] = args.dataset
+    if args.out:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps(res, indent=2), encoding="utf-8")
+    print(json.dumps(res, indent=2))
 
 
 def cmd_select(args, _config: dict, _stats: Path) -> None:
@@ -385,7 +478,14 @@ def cmd_study(args, config: dict, stats: Path) -> None:
 
 
 def cmd_locked_test(args, config: dict, stats: Path) -> None:
-    study_cfg = load_yaml(args.study_config or STUDY_CONFIG)
+    if args.study_config is not None:
+        study_cfg = load_yaml(args.study_config)
+    else:
+        lock_cfg = args.study_dir / "shared" / "study_config_lock.json"
+        if lock_cfg.is_file():
+            study_cfg = json.loads(lock_cfg.read_text(encoding="utf-8"))["study"]
+        else:
+            study_cfg = load_yaml(STUDY_CONFIG)
     smplx_dir = Path(os.environ.get("SLP_SMPLX_DIR", str(ASSETS / "smpl_models"))).expanduser()
     runner = MultiFidelityStudy(
         config, study_cfg, args.study_dir, stats_dir=stats, smplx_dir=smplx_dir,
@@ -403,9 +503,12 @@ def cmd_diagnose(args, config: dict, stats: Path) -> None:
     face_policy = cfg["method"].get("face_policy", "neutral")
     ds_name = cfg["data"]["name"]
     dev = load_split(config["datasets"][ds_name], "val", stats, face_policy=face_policy)
+    dev_official = load_split(config["datasets"][ds_name], "val", stats, face_policy="full")
     dev_ids = stratified_cohort(dev, args.dev_clips, int(cfg["seed"]), "dev_screen")
-    items = [dev.inputs[i] for i in dev_ids]
-    refs = [np.asarray(dev.targets[i], dtype=np.float32) for i in dev_ids]
+    items = [dev_official.inputs[i] for i in dev_ids]
+    in_poses = [np.asarray(dev.targets[i], dtype=np.float32) for i in dev_ids]
+    refs = [np.asarray(dev_official.targets[i], dtype=np.float32) for i in dev_ids]
+    fps_list = [float(dev_official.frame_metadata(i)["effective_fps"]) for i in dev_ids]
     keys = [f"{it.get('src', ds_name)}/{it['name']}" for it in items]
     oracle_lens = [len(r) for r in refs]
     smplx_dir = os.environ.get("SLP_SMPLX_DIR", str(ASSETS / "smpl_models"))
@@ -416,13 +519,16 @@ def cmd_diagnose(args, config: dict, stats: Path) -> None:
     if ae_ckpt.is_file():
         space, _, _ = load_space(ae_ckpt, device)
         o_preds = []
-        for r in refs:
+        for r in in_poses:
             t = torch.from_numpy(r).unsqueeze(0).to(device)
             L = torch.tensor([len(r)], device=device, dtype=torch.long)
             with torch.no_grad():
                 mean, _ = space.posterior(t, L)
                 o_preds.append(space.decode(mean, L)[0].cpu().numpy())
-        report["F1_oracle_codec"] = evaluate_predictions(o_preds, refs, fk, keys=keys)["metrics"]
+        report["F1_oracle_codec"] = evaluate_predictions(
+            o_preds, refs, fk, keys=keys, fps_list=fps_list,
+            expect_neutral_face=(face_policy == "neutral"),
+        )["metrics"]
 
     flow_ckpt = args.run / "checkpoints" / "model.pt"
     if flow_ckpt.is_file():
@@ -434,9 +540,9 @@ def cmd_diagnose(args, config: dict, stats: Path) -> None:
         shuf_t = model.predict(
             shuf_items, oracle_lengths=oracle_lens, noise_names=[str(it["name"]) for it in items]
         )
-        ev_pred = evaluate_predictions(pred_t, refs, fk, keys=keys)
-        ev_ora = evaluate_predictions(oracle_t, refs, fk, keys=keys)
-        ev_shuf = evaluate_predictions(shuf_t, refs, fk, keys=keys)
+        ev_pred = evaluate_predictions(pred_t, refs, fk, keys=keys, fps_list=fps_list)
+        ev_ora = evaluate_predictions(oracle_t, refs, fk, keys=keys, fps_list=fps_list)
+        ev_shuf = evaluate_predictions(shuf_t, refs, fk, keys=keys, fps_list=fps_list)
         boot = paired_cluster_bootstrap(ev_shuf["per_clip"], ev_ora["per_clip"], GEO_WEIGHTS, seed=int(cfg["seed"]))
         report["F2_true_vs_shuffled"] = {
             "changed_fraction": changed,
@@ -471,7 +577,7 @@ def main(argv: list[str] | None = None) -> None:
 
     p_par = sub.add_parser("parity", help="Verify exact upstream SOKE DTW/Procrustes/FK parity")
     p_par.add_argument("--soke-root", type=Path, default=SOKE_ROOT)
-    p_par.add_argument("--dataset", choices=tuple(config["datasets"]), default="phoenix_smplx")
+    p_par.add_argument("--dataset", choices=("all", *config["datasets"]), default="all")
     p_par.add_argument("--out", type=Path, default=None)
     p_par.set_defaults(action=cmd_parity)
 
@@ -485,6 +591,8 @@ def main(argv: list[str] | None = None) -> None:
     p_pre.add_argument("--target-mode", choices=("all_frames", "hidden_frames", "hidden_frames_aux"), default=None)
     p_pre.add_argument("--mask-bank", type=Path, default=None)
     p_pre.add_argument("--updates", type=int, default=None)
+    p_pre.add_argument("--batch-size", type=int, default=None)
+    p_pre.add_argument("--microbatch", type=int, default=None)
     p_pre.add_argument("--stop-step", type=int, default=None)
     p_pre.add_argument("--planned-total", type=int, default=None)
     p_pre.add_argument("--resume", action="store_true")
@@ -530,13 +638,26 @@ def main(argv: list[str] | None = None) -> None:
     p_pred.add_argument("--out", type=Path, required=True)
     p_pred.set_defaults(action=cmd_predict)
 
-    p_ev = sub.add_parser("evaluate", help="Official-compatible SOKE evaluation")
+    p_ev = sub.add_parser("evaluate", help="Official-compatible SOKE/MaDiS/SignNMFlow/SEEL evaluation")
     p_ev.add_argument("dataset", choices=tuple(config["datasets"]))
     p_ev.add_argument("--predictions", type=Path, required=True)
     p_ev.add_argument("--split", choices=("val", "test"), default="val")
     p_ev.add_argument("--expect-neutral-face", action="store_true")
+    p_ev.add_argument("--soke-strict-h2s", action="store_true",
+                      help="Enforce upstream SOKE How2Sign DURATION < 30s filter (default via config)")
+    p_ev.add_argument("--no-h2s-duration-filter", action="store_true",
+                      help="Disable How2Sign <30s filter (legacy 2316-clip compatibility)")
     p_ev.add_argument("--out", type=Path, default=None)
     p_ev.set_defaults(action=cmd_evaluate)
+
+    p_bt = sub.add_parser("score-bt", help="Score pose-to-text hypotheses with SOKE raw_corpus_bleu")
+    p_bt.add_argument("dataset", choices=tuple(config["datasets"]))
+    p_bt.add_argument("--hypotheses", type=Path, required=True)
+    p_bt.add_argument("--split", choices=("val", "test"), default="val")
+    p_bt.add_argument("--level", choices=("word", "char"), default=None)
+    p_bt.add_argument("--soke-root", type=Path, default=SOKE_ROOT)
+    p_bt.add_argument("--out", type=Path, default=None)
+    p_bt.set_defaults(action=cmd_score_bt)
 
     p_sel = sub.add_parser("select", help="Score candidates, guardrails & promotion")
     p_sel.add_argument("eval_jsons", nargs="+", type=Path)

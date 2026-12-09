@@ -741,6 +741,7 @@ def calibrate_motion_and_mask_bank(train_split, indices: list[int], *, patch: in
         "event_threshold": threshold,
         "event_quantile": float(quantile),
         "segmentation_label": "motion_event_heuristic",
+        "random_audit_part_matched": True,
         "S": dict(s_templates),
         "B": dict(b_templates),
         "R": {},
@@ -785,6 +786,7 @@ def calibrate_motion_and_mask_bank(train_split, indices: list[int], *, patch: in
                 sample = sample_v2_mask(
                     observed, fam_w, key=(seed, "audit", fam, entry["clip_key"], d),
                     fps=meta["effective_fps"], patch=patch, events=events, energy=energy, bank=bank,
+                    part_matched=(fam == "R"),
                 )
                 rec = sample.record(observed, meta["effective_fps"], patch, 0)
                 per_family[fam].append(rec)
@@ -835,6 +837,7 @@ def calibrate_motion_and_mask_bank(train_split, indices: list[int], *, patch: in
         "patch": patch,
         "event_threshold": threshold,
         "segmentation_label": "motion_event_heuristic",
+        "random_audit_part_matched": True,
         "resampled_by_crop_fraction": float(resampled_count / max(1, len(indices))),
         "eligible_event_clip_fraction": float(
             np.mean([len(v["events"]) > 0 for v in clips_motion.values()])
