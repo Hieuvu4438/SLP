@@ -3,6 +3,7 @@
     python -m methods.multimask_jepa_rae.affinity_v3 run --output OUT --until audit
     python -m methods.multimask_jepa_rae.affinity_v3 run --output OUT --until reference
     python -m methods.multimask_jepa_rae.affinity_v3 run --output OUT --until A|B|C|D
+    python -m methods.multimask_jepa_rae.affinity_v3 track --output OUT --name rmatch|...|all
     python -m methods.multimask_jepa_rae.affinity_v3 policies [--background H-C_h-T]
     python -m methods.multimask_jepa_rae.affinity_v3 test --output OUT --seed 17 --candidate X
 
@@ -22,6 +23,7 @@ from ..v2.__main__ import locked_test
 from ..v2.data import DEFAULT_PACKED
 from . import families as fam
 from .study import AffinityStudy, config, extension_policies
+from .track_runs import TRACKS
 
 
 def main(argv=None):
@@ -29,6 +31,10 @@ def main(argv=None):
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="action", required=True)
     run = sub.add_parser("run")
+    track = sub.add_parser("track", help="Conditional §5.3/§6.3/§7.3/§8/§10 tracks after rung A")
+    track.add_argument("--config", type=Path)
+    track.add_argument("--name", choices=[*TRACKS, "all"], required=True)
+    track.add_argument("--csl-fps", type=float, help="Verified CSL source cadence; union only")
     test = sub.add_parser("test")
     listing = sub.add_parser("policies", help="Print candidate weights (no data access)")
     listing.add_argument("--config", type=Path)
@@ -36,7 +42,7 @@ def main(argv=None):
     run.add_argument("--config", type=Path)
     run.add_argument("--until", choices=["audit", "reference", "A", "B", "C", "D"], default="A")
     run.add_argument("--csl-fps", type=float, help="Verified CSL source cadence; union only")
-    for p in (run, test):
+    for p in (run, track, test):
         p.add_argument("--output", type=Path, required=True, help="Study directory")
         p.add_argument("--device")
         p.add_argument("--soke-root", type=Path, default=SOKE_ROOT)
@@ -62,6 +68,10 @@ def main(argv=None):
             raise SystemExit(f"A worker already owns {args.output}") from error
         if args.action == "run":
             report = AffinityStudy(args).execute(args.until)
+        elif args.action == "track":
+            study = AffinityStudy(args)
+            study.execute("A")  # cached core reports; computes nothing already done
+            report = study.track(args.name)
         else:
             report = locked_test(args)
     print(json.dumps(report, indent=2, allow_nan=False, default=str))

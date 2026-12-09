@@ -61,9 +61,33 @@ pilot_extension:                   # uniform extension if a pilot is inadequate 
   static_speed_ratio: 0.5          # near-static generation -> flow inadequate
 
 extensions:                        # §8 (conditional; off for the core study)
-  enabled: false
+  enabled: false                   # computes saliency, KIN anchors and GRM distances sidecars
   kin_floor_quantile: 0.25
-  options: {eta: 0.5, tau: 1.0, ratio_range: [0.08, 0.16], kb_patches: [1, 4]}
+  options: {eta: 0.5, tau: 1.0, grm_tau: 1.0, ratio_range: [0.08, 0.16], kb_patches: [1, 4]}
+
+interventions:                     # §7.3 controlled interventions (names: <group>+<key>)
+  pcgrad: {kind: pcgrad}
+  reweight: {kind: reweight, weights: {}}   # family -> loss factor, fixed before results
+
+tracks:                            # run with `track --name ...` after the core rungs (§8, §10)
+  background: auto                 # best feasible core arm at rung A, or an explicit ID
+  groups: auto                     # groups for Rmatch/exposure/intervention: best A groups
+  max_groups: 2
+  extension: {rows: [Ext-M0, Ext-M1, Ext-K0, Ext-K1], factorial: false}
+  legacy_factorial: false          # C0-C3 awareness interaction (v2 event heuristic labels)
+  exposure: {multipliers: [2.0]}   # group at 2x updates matches singles' per-family exposure
+  intervention: {kinds: [pcgrad, reweight]}
+  mae:                             # Method A (§10.2, file 01 §7)
+    clean_probability: 0.2
+    candidates: auto               # clean-only, R-only, J-only, selected group, runner-up
+    ssl: 8000
+    affinity: true                 # MAE gradient bank on an MAE REF5 trajectory
+  pose:                            # Method B (§10.1, file 02 §7.2)
+    teachers: auto                 # none (raw FM), random, J-only, selected group
+    lambda: 0.1
+    ramp_updates: 5000
+    flow: 8000
+  cka: true
 
 ssl_snapshots: [2000, 4000, 8000, 12000, 20000, 40000, 60000, 80000]
 ssl_checkpoint_every: 2000

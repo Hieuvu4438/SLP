@@ -29,6 +29,7 @@ from pathlib import Path
 import numpy as np
 import torch
 import yaml
+from torch.nn.utils.rnn import pad_sequence
 
 from ..method import save_inference
 from ..pose import PARTS
@@ -40,22 +41,25 @@ from ..v2.audit import metadata_window, motion_tracks, observed_patches
 from ..v2.back_translation import compare, verify_specs
 from ..v2.data import CROP, Source, cohort, index_splits, release_identity, upstream_parity
 from ..v2.evaluate import GEO, HAND
-from ..v2.optimize import StudyTrainer, initialize
+from ..flow import flow_training_pair, velocity_loss
+from ..v2.optimize import StudyTrainer, frame_intervals, initialize
 from ..v2.paper_eval import write_paper_bundle
 from ..v2.parity import verify
 from ..v2.probe import PROBE_WEIGHTS, latent_report
 from ..v2.select import (generation_guards, macro_geo, paired_delta, rank_transfer,
                          representation_guards, weighted_log)
 from ..v2.study import Study, freeze, merge, read_json
-from . import analysis, extensions, mask_audit, measure, proxies, ranking, transfer
+from . import (analysis, extensions, mask_audit, measure, proxies, ranking, relations, tracks,
+               transfer)
 from . import families as fam
 from . import sidecar as side
 from .affinity import array, jsonable, relative_change
+from .track_runs import TrackRuns
 
 ROOT = Path(__file__).parent
 LEGACY = (set(v2masks.FAMILIES) | {"C_hand"}) - set(fam.ORDER)  # S, B, S0, B0, E(T), C, C_hand
 FIXED = (*fam.CORE, fam.BASELINE)  # fixed dev bank families (diagnostic only)
-NEEDS_SIDECAR = {"Mj", "KA", "KB", "K0A", "K0B"}
+NEEDS_SIDECAR = {"Mj", "KA", "KB", "K0A", "K0B", "Gnear"}
 SAFE = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
 
 
@@ -93,8 +97,33 @@ def config(path):
     return cfg
 
 
+def parse(name):
+    """Split ``base+intervention`` and ``row@background`` names (derived, recipe-stable)."""
+    base, _, intervention = name.partition("+")
+    row, _, background = base.partition("@")
+    return row, background or None, intervention or None
+
+
 def resolve(name, cfg):
-    """Conditional family weights (percent) of a named candidate."""
+    """Conditional family weights (percent) of a named candidate.
+
+    Derived names keep the frozen recipe valid while extending the pool after core evidence:
+    ``Ext-M1@H-C_h-T`` (matched extension row on a core background, §8), ``Rm@H-C_h-T``
+    (Rmatch(S), §5.3) and ``J-T+pcgrad`` / ``J-T+reweight`` (same policy, §7.3 intervention).
+    """
+    row, background, intervention = parse(name)
+    if intervention is not None:
+        if intervention not in cfg["interventions"]:
+            raise KeyError(f"Unknown intervention {intervention}")
+        return resolve(row if background is None else f"{row}@{background}", cfg)
+    if background is not None:
+        if row == "Rm":
+            resolve(background, cfg)
+            return {"Rm": 100.0}
+        rows = extensions.replacement_policies(resolve(background, cfg))
+        if row not in rows:
+            raise KeyError(f"No extension row {row} for background {background}")
+        return rows[row]
     custom = cfg["custom_policies"].get(name)
     if custom is not None:
         if set(custom) & LEGACY:
@@ -154,7 +183,17 @@ class AffinityTrainer(StudyTrainer):
         self.r_bank = None        # {"R": {length_bin: [[ratio, body, left, right], ...]}}
         self.legacy_audit = None  # v2 calibration, only for legacy policies such as C0
         self.sidecars = None      # clip key -> native saliency/anchors (extensions only)
-        self.extension_options = hp.get("affinity_v3", {}).get("extension_options", {})
+        self.extension_options = dict(hp.get("affinity_v3", {}).get("extension_options", {}))
+        self.step = 0                 # current optimizer update (set by ``rate``; resume-safe)
+        self.mae_clean = .2           # Method A clean-branch probability (1.0 = clean-only)
+        self.pose_teacher = None      # Method B frozen teacher (None = raw pose FM)
+        self.pose_lambda = .1
+        self.pose_ramp = 5000
+        self.intervention = None      # {"kind": "pcgrad"} or {"kind": "reweight", "weights": {}}
+
+    def rate(self, step, opts):
+        self.step = step
+        return super().rate(step, opts)
 
     def sidecar_for(self, item):
         if self.sidecars is None or item["v2_key"] not in self.sidecars:
@@ -206,9 +245,15 @@ class AffinityTrainer(StudyTrainer):
 
     def objective_v2(self, stage, model, cpu, source, generator, totals, *, weights=None,
                      latents=None, fixed=False):
+        if stage == "MAE":
+            return self.mae_objective(model, cpu, source, weights, totals)
+        if stage == "FLOW" and self.pose_teacher is not None:
+            return self.pose_flow_objective(model, cpu, latents, generator, fixed)
         if stage != "SSL":
             return super().objective_v2(stage, model, cpu, source, generator, totals,
                                         weights=weights, latents=latents, fixed=fixed)
+        if self.intervention is not None and not fixed:
+            return self.intervened(model, cpu, source, weights, totals)
         batch = cpu.to(self.device)
         visible, drawn = self.masks(cpu, source, weights, totals, fixed=fixed)
         output = model(self.normalized(batch), batch, visible, diagnostic=fixed)
@@ -216,6 +261,69 @@ class AffinityTrainer(StudyTrainer):
             for (src, family), loss in zip(drawn, output[1].cpu().tolist(), strict=True):
                 totals.add(f"{src}/{family}/loss", loss)
         return output[0], output[2] if fixed else {}
+
+
+    def intervened(self, model, cpu, source, weights, totals):
+        """Per-family JEPA losses of the microbatch combined by PCGrad or reweighting (§7.3)."""
+        batch = cpu.to(self.device)
+        x = self.normalized(batch)
+        visible, drawn = self.masks(cpu, source, weights, totals)
+        rows = defaultdict(list)
+        for i, (_, family) in enumerate(drawn):
+            rows[family].append(i)
+        n = len(drawn)
+        losses = {f: model(x[r], measure.take(batch, r), visible[r])[0] for f, r in rows.items()}
+        share = {f: len(r) / n for f, r in rows.items()}
+        plain = sum(share[f] * losses[f] for f in losses)
+        kind = self.intervention["kind"]
+        if kind == "reweight":
+            w = {f: float(self.intervention["weights"].get(f, 1.)) for f in losses}
+            norm = sum(w[f] * share[f] for f in losses)
+            return sum(w[f] * share[f] * losses[f] for f in losses) / norm, {}
+        if kind != "pcgrad":
+            raise ValueError(f"Unknown intervention {kind}")
+        params = [p for p in model.parameters() if p.requires_grad]
+        grads = []
+        for f in sorted(losses):
+            g = torch.autograd.grad(share[f] * losses[f], params, retain_graph=True,
+                                    allow_unused=True)
+            grads.append(torch.cat([(torch.zeros_like(p) if v is None else v).float().flatten()
+                                    for p, v in zip(params, g, strict=True)]))
+        key = (self.seed, cpu.items[0]["draw"], "pcgrad")
+        gen = torch.Generator().manual_seed(int(v2masks.rng_for(*key).integers(2**62)))
+        combined = tracks.pcgrad([g.cpu() for g in grads], gen).to(self.device)
+        return tracks.surrogate(plain, params, combined), {}
+
+    def mae_objective(self, model, cpu, source, weights, totals):
+        batch = cpu.to(self.device)
+        x = self.normalized(batch)
+        visible, _ = self.masks(cpu, source, weights, totals)
+        clean = tracks.clean_rows(self.seed, cpu.items, self.mae_clean).to(self.device)
+        visible = torch.where(clean[:, None, None], batch.available, visible)
+        pose = model(x, batch.available, batch.valid, visible)
+        loss, parts = tracks.mae_loss(self, pose, x, batch, visible, clean,
+                                      frame_intervals(cpu, self.device))
+        return loss, parts
+
+    def pose_flow_objective(self, model, cpu, latents, generator, fixed):
+        """Raw-pose FM plus the gated, ramped frozen-teacher regularizer (file 02 §7.2)."""
+        tokens, mask, language = self.text_for(cpu.items)
+        z, valid = zip(*(latents[item["v2_key"]] for item in cpu.items))
+        z = pad_sequence(z, batch_first=True).to(self.device)
+        valid = pad_sequence(valid, batch_first=True).to(self.device)
+        y = self.codec.stats(z)
+        dropout = 0 if fixed else self.hp["flow"]["text_dropout"]
+        path, velocity, predicted, tau, _ = flow_training_pair(
+            model, y, valid, tokens, mask, language, dropout, generator)
+        loss = velocity_loss(predicted, velocity, valid)
+        patch = self.hp["patch"]
+        lengths = torch.tensor([len(i["indices"]) for i in cpu.items], device=self.device)
+        frames = torch.arange(z.shape[1] * patch, device=self.device) < lengths[:, None]
+        y_hat = path + (1 - tau)[:, None, None, None] * predicted
+        rep, parts = tracks.teacher_regularizer(self.pose_teacher, self.pose_stats, y_hat, z,
+                                                self.codec, tau, frames, valid)
+        weight = self.pose_lambda * tracks.ramp(self.step, self.pose_ramp)
+        return loss + weight * rep, parts | {"teacher_weight": torch.tensor(weight)}
 
 
 def calibrate_random(trainer, source, train, count, draws, seed):
@@ -248,7 +356,7 @@ def calibrate_random(trainer, source, train, count, draws, seed):
     return {"R": dict(bank)}, examples
 
 
-class AffinityStudy(Study):
+class AffinityStudy(TrackRuns, Study):
     """v2 ``Study`` with the protocol-07 recipe, sampler, measurement and rung logic."""
 
     def __init__(self, args):  # noqa: PLR0915 - mirrors the v2 provenance contract
@@ -441,13 +549,15 @@ class AffinityStudy(Study):
         t, cfg = self.trainer, self.cfg
         geometry = t.geometry
         calib = cohort(self.data["train"], cfg["audit_train_per_corpus"], cfg["seed"], "sidecar")
-        features, errors = [], []
+        features, errors, distances = [], [], []
         for c in calib:
             x, a, _ = self.ssl_source.sample(c, "sidecar")
             x, a = x.to(t.device), a.to(t.device)
             features.append(side.motion_features(geometry, x, a, c.indices, c.source_fps))
             errors.append(side.initial_errors(geometry, x, a, c.indices, c.source_fps))
+            distances.append(relations.relation_distances(geometry, side.tracks(geometry, x, a)[0], a))
         scales = side.saliency_scales(features)
+        relation_scales = relations.distance_scales(distances)
         kin = side.kin_calibration(errors, cfg["extensions"]["kin_floor_quantile"])
         clips = {}
         for split in ("train", "val"):
@@ -457,12 +567,16 @@ class AffinityStudy(Study):
                 x, a = x.to(t.device), a.to(t.device)
                 f = side.motion_features(geometry, x, a, c.indices, c.source_fps)
                 anchors, modes = side.kin_anchors(geometry, x, a, c.indices, c.source_fps, kin)
+                rel = relations.relation_distances(geometry, side.tracks(geometry, x, a)[0], a)
                 clips[c.key] = {"saliency": side.saliency(f, scales).astype(np.float32),
-                                "anchors": anchors, "modes": modes}
+                                "anchors": anchors, "modes": modes,
+                                "relations": {k: v.astype(np.float32) for k, v in
+                                              relations.normalized(rel, relation_scales).items()}}
         atomic_torch_save({"identity": self.identity, "scales": scales, "kin": kin,
-                           "clips": clips}, path)
+                           "relation_scales": relation_scales, "clips": clips}, path)
         write_json(self.shared / "sidecar_calibration.json",
-                   {"saliency_scales": scales, "kin": kin, "calibration_ids": [c.key for c in calib],
+                   {"saliency_scales": scales, "kin": kin, "relation_scales": relation_scales,
+                    "calibration_ids": [c.key for c in calib],
                     "note": "metadata used only for mask placement, never a model input"})
         return clips
 
@@ -470,16 +584,27 @@ class AffinityStudy(Study):
     def train_ssl(self, candidate, stop, *, probe_steps=None):
         t, cfg = self.trainer, self.cfg
         weights = self.weights(candidate)
+        row, background, intervention = parse(candidate)
+        t.extension_options.pop("rmatch_source", None)
+        if row == "Rm":
+            t.extension_options["rmatch_source"] = self.weights(background)
+        t.intervention = (cfg["interventions"][intervention] if intervention else None)
+        if set(weights) & NEEDS_SIDECAR and t.sidecars is None:
+            raise ValueError(f"{candidate} needs sidecars: set extensions.enabled")
         stage = self.output / f"seed{t.seed}" / candidate / "ssl"
         model = initialize(t.seed, t.learner)
         budgets = {r["ssl"] for r in cfg["rungs"].values()} | {cfg["reference"]["cap"]}
+        budgets |= {int(m * cfg["rungs"]["A"]["ssl"]) for m in cfg["tracks"]["exposure"]["multipliers"]}
         steps = set(cfg["ssl_snapshots"]) | budgets | set(cfg["reference"]["checkpoints"])
         started = time.monotonic()
         snapshot = t.optimize("SSL", model, self.ssl_source, stop, self.hp["stages"]["c1"], stage,
-                              self.identity | {"weights": weights}, seed_offset=0, weights=weights,
+                              self.identity | {"weights": weights, "intervention": t.intervention,
+                                               "sampler": {k: v for k, v in t.extension_options.items()}},
+                              seed_offset=0, weights=weights,
                               snapshots=[s for s in steps if 1 <= s <= stop],
                               checkpoint_every=cfg["ssl_checkpoint_every"])
         self.charge(f"ssl/{candidate}/{stop}", time.monotonic() - started, seed=t.seed)
+        t.intervention = None
         model.zero_grad(set_to_none=True)  # the last update leaves .grad; measurement forbids it
         probes = {}
         for step in sorted(probe_steps or {stop}):
@@ -715,6 +840,9 @@ class AffinityStudy(Study):
         write_parquet(seed_path / "affinity_observations.parquet", rows)
         write_json(directory / "pairs.json", {"pairs": pairs, "weighted_norms": norms})
         write_json(directory / "finite_tables.json", tables)
+        if len({o.get("corpus") for o in observations}) > 1:  # multilingual bank (07 §10)
+            write_json(directory / "priority_by_corpus.json",
+                       ranking.by_corpus(observations, list(fam.CORE), steps=steps))
         payload = {"basis": basis, "sign_agreement_heldout": agreement, "unstable": bool(unstable),
                    "checkpoints": steps, "bank_sha256": bank["sha256"], "rows": table,
                    "decisions": choice, "shortlist": shortlist,
@@ -748,13 +876,17 @@ class AffinityStudy(Study):
         self.charge(f"{stage}/{directory}", time.monotonic() - started, seed=t.seed)
         return model, path
 
-    def pilot(self, name, rung, teacher_path, length_path, *, clips):
-        """Codec + latent flow + generation for one teacher (fresh downstream per teacher)."""
+    def pilot(self, name, rung, teacher_path, length_path, *, clips, limits=None, label=None,
+              codec=None, codec_path=None):
+        """Codec + latent flow + generation for one teacher (fresh downstream per teacher).
+
+        ``codec``/``codec_path`` skip the codec stage (Method A MAE codec, Method B pose codec).
+        """
         t, cfg = self.trainer, self.cfg
-        limits = self.limits(rung)
+        limits = limits or self.limits(rung)
         select = cfg["rungs"][rung]["select_downstream"]
         tag = f"codec{limits['codec']}_flow{limits['flow']}"
-        path = self.output / f"seed{t.seed}" / name / rung / tag
+        path = self.output / f"seed{t.seed}" / name / (label or rung) / tag
         report = path / "result.json"
         if report.exists():
             return read_json(report)
@@ -772,12 +904,13 @@ class AffinityStudy(Study):
             write_json(codec_dir / f"dev{step:06d}.json", r | {"step": step, "score": value})
             return {"score": value}
 
-        codec = initialize(t.seed + 300, lambda: t.make_codec(self.teacher(teacher_path)))
-        codec, codec_path = self.stage_model(
-            "CODEC", codec, codec_dir, limits["codec"],
-            base | {"candidate": name}, select=select, seed_offset=300,
-            opts=self.hp["stages"]["c2"], interval=cfg["codec_eval_every"],
-            patience=cfg["codec_patience"], validate=codec_dev)
+        if codec is None:
+            codec = initialize(t.seed + 300, lambda: t.make_codec(self.teacher(teacher_path)))
+            codec, codec_path = self.stage_model(
+                "CODEC", codec, codec_dir, limits["codec"],
+                base | {"candidate": name}, select=select, seed_offset=300,
+                opts=self.hp["stages"]["c2"], interval=cfg["codec_eval_every"],
+                patience=cfg["codec_patience"], validate=codec_dev)
         t.codec = codec
         codec_id = base | {"codec_sha256": sha256(codec_path)}
         flow_space = space / ("latent_" + codec_id["codec_sha256"][:20])
@@ -849,10 +982,11 @@ class AffinityStudy(Study):
         return limits
 
     # ------------------------------------------------------------------ candidate evaluation
-    def evaluate(self, name, rung, length_path, random, *, clips, teacher_step=None):
+    def evaluate(self, name, rung, length_path, random, *, clips, teacher_step=None, limits=None,
+                 label=None):
         """SSL to the rung budget, probes, Full-H (A), pilot generation; one result row."""
         t, cfg = self.trainer, self.cfg
-        limits = self.limits(rung)
+        limits = limits or self.limits(rung)
         steps = {limits["ssl"]} | ({4000} if rung == "A" and limits["ssl"] > 4000 else set())
         if rung == "D":
             steps |= {cfg["rungs"]["C"]["ssl"]}
@@ -861,19 +995,21 @@ class AffinityStudy(Study):
         step = teacher_step or limits["ssl"]
         teacher = stage / f"step{step:06d}.pt"
         probe = probes[step]
-        row = {"candidate": name, "rung": rung, "seed": t.seed, "teacher_step": step,
+        row = {"candidate": name, "rung": label or rung, "seed": t.seed, "teacher_step": step,
                "teacher_sha256": sha256(teacher), "weights": self.weights(name),
                "probe": probe["metrics"], "probe_steps": {s: p["metrics"] for s, p in probes.items()},
                "issues": representation_guards(
                    probe, self.reference_probes.get(step, probe), random)}
+        row["representation_issues"] = list(row["issues"])
         if name == "J-only":
             self.reference_probes[step] = probe
         if rung == "A":
-            full = self.full_h(name, teacher, limits["full"], rung)
+            full = self.full_h(name, teacher, limits["full"], label or rung)
             row["full_h_oracle"] = full["metrics"]
         if row["issues"]:
             return row, None
-        result = self.pilot(name, rung, teacher, length_path, clips=clips)
+        result = self.pilot(name, rung, teacher, length_path, clips=clips, limits=limits,
+                            label=label)
         row |= {"predicted": result["predicted"]["metrics"], "oracle": result["oracle"]["metrics"],
                 "oracle_length": result["oracle_length"]["metrics"],
                 "shuffle_gap": result["shuffle_gap"], "checkpoint": result["checkpoint"],
@@ -894,7 +1030,9 @@ class AffinityStudy(Study):
                 row["score"] = None
                 continue
             pred = results[name]["predicted"]
-            row["issues"] = row["issues"] + generation_guards(pred, ref, results[name]["shuffle_gap"])
+            # Re-entrant: issues are rebuilt from the representation guards on every judgement.
+            row["issues"] = (list(row.get("representation_issues", row["issues"]))
+                             + generation_guards(pred, ref, results[name]["shuffle_gap"]))
             if self.bt_specs is not None:
                 bt = compare(pred["internal_bt"], ref["internal_bt"], cfg["bootstrap_draws"],
                              cfg["seed"])
@@ -1079,7 +1217,7 @@ class AffinityStudy(Study):
         for name in feasible:
             if name in chosen:
                 continue
-            controls = [c for c in self.controls(groups.get(name) or {}, scored)
+            controls = [c for c in self.controls(name, groups.get(name) or {}, scored)
                         if c not in chosen]
             if len(chosen) + 1 + len(controls) > budget:
                 reasons[name] = "not promoted: arm plus its required controls exceed the cap"
@@ -1092,7 +1230,8 @@ class AffinityStudy(Study):
         rescue = self.rescue(rows, feasible, exclude=chosen)
         if rescue is not None:
             chosen.append(rescue)
-            missing = [c for c in self.controls(groups.get(rescue) or {}, scored) if c not in chosen]
+            missing = [c for c in self.controls(rescue, groups.get(rescue) or {}, scored)
+                       if c not in chosen]
             reasons[rescue] = ("rescue counterexample (locked priority vs outcome discordance)"
                                + (f"; controls {missing} not promoted, no transfer claim"
                                   if missing else ""))
@@ -1100,11 +1239,19 @@ class AffinityStudy(Study):
                            "priority_spearman": spearman}
         return chosen, reasons
 
-    @staticmethod
-    def controls(group, available):
-        names = (group.get("best_constituent"),
-                 *[m["parent"] for m in (group.get("marginal") or {}).values()])
+    def controls(self, name, group, available):
+        """Best constituent and measured parents.  After rung A not every single of a group is
+        re-measured, so the best constituent fixed at rung A (all singles measured) is kept."""
+        best = group.get("best_constituent") or self.anchor_constituent(name)
+        names = (best, *[m["parent"] for m in (group.get("marginal") or {}).values()])
         return list(dict.fromkeys(c for c in names if c and c in available))
+
+    def anchor_constituent(self, name):
+        path = self.output / f"seed{self.cfg['seed']}" / "rung_A.json"
+        if not path.exists():
+            return None
+        return next((g.get("best_constituent") for g in read_json(path)["groups"]
+                     if g["candidate"] == name), None)
 
     def rescue(self, rows, feasible, exclude=()):
         """Feasible arm (not already chosen) with the largest |priority - outcome| rank gap."""
