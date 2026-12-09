@@ -480,6 +480,7 @@ class AffinityStudy(Study):
                               snapshots=[s for s in steps if 1 <= s <= stop],
                               checkpoint_every=cfg["ssl_checkpoint_every"])
         self.charge(f"ssl/{candidate}/{stop}", time.monotonic() - started, seed=t.seed)
+        model.zero_grad(set_to_none=True)  # the last update leaves .grad; measurement forbids it
         probes = {}
         for step in sorted(probe_steps or {stop}):
             path = stage / f"step{step:06d}.pt"
@@ -501,7 +502,7 @@ class AffinityStudy(Study):
         freeze(path, payload)
         return payload
 
-    def fit_proxies(self, model, directory):
+    def fit_proxies(self, model, directory, step):
         aff, t = self.cfg["affinity"], self.trainer
         encoder = model.online
         training = encoder.training
@@ -526,7 +527,7 @@ class AffinityStudy(Study):
             report["txt"] = {"valid": txt.valid, "reason": txt.reason, "report": txt.report,
                              "head_sha256": txt.sha256}
         encoder.train(training)
-        write_json(directory / "proxies.json", report)
+        write_json(directory / f"proxies{step:06d}.json", report)
         return geo, txt
 
     def observe_step(self, model, step, checkpoint, bank, directory):
@@ -537,7 +538,7 @@ class AffinityStudy(Study):
                     read_jsonl(directory / f"finite{step:06d}.jsonl"))
         aff, t = self.cfg["affinity"], self.trainer
         started = time.monotonic()
-        geo, txt = self.fit_proxies(model, directory) if step in aff["proxy_steps"] else (None, None)
+        geo, txt = self.fit_proxies(model, directory, step) if step in aff["proxy_steps"] else (None, None)
         meter = measure.Meter(t, model, fam.CORE, eta=aff["virtual_sgd_lr"], seed=self.cfg["seed"],
                               min_rows=aff["min_common_rows"],
                               sample_options={"bank": t.r_bank}, geo=geo, txt=txt)
@@ -611,7 +612,7 @@ class AffinityStudy(Study):
             return read_jsonl(path)
         aff, t = self.cfg["affinity"], self.trainer
         started = time.monotonic()
-        geo, txt = self.fit_proxies(model, directory)
+        geo, txt = self.fit_proxies(model, directory, step)
         meter = measure.Meter(t, model, fam.CORE, eta=aff["virtual_sgd_lr"], seed=self.cfg["seed"],
                               min_rows=aff["min_common_rows"], sample_options={"bank": t.r_bank},
                               geo=geo, txt=txt)

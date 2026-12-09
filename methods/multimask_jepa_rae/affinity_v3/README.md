@@ -81,6 +81,8 @@ These are recorded in `recipe.json`. Change them only in a config before launch.
   - codec inadequate: compact-Z hand error > 1.25× Full-H;
   - flow inadequate: no positive shuffle-gap CI or speed ratio < .5.
   - The extension then applies to all A/B pilots.
+- **Global best single.** `Δ_global` uses the core singles only; R-only is a
+  non-semantic baseline and is reported separately.
 - **Adaptive triple.** Its parent pair must not be clearly worse than its best constituent.
   The quad needs a triple with a positive parent MC whose CI excludes 0.
 
