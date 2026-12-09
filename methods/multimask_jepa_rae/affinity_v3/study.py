@@ -49,8 +49,8 @@ from ..v2.probe import PROBE_WEIGHTS, latent_report
 from ..v2.select import (generation_guards, macro_geo, paired_delta, rank_transfer,
                          representation_guards, weighted_log)
 from ..v2.study import Study, freeze, merge, read_json
-from . import (analysis, extensions, mask_audit, measure, proxies, ranking, relations, tracks,
-               transfer)
+from . import (analysis, boundaries, extensions, mask_audit, measure, proxies, ranking, relations,
+               tracks, transfer)
 from . import families as fam
 from . import sidecar as side
 from .affinity import array, jsonable, relative_change
@@ -182,6 +182,7 @@ class AffinityTrainer(StudyTrainer):
         super().__init__(hp, output, seed, audit)
         self.r_bank = None        # {"R": {length_bin: [[ratio, body, left, right], ...]}}
         self.legacy_audit = None  # v2 calibration, only for legacy policies such as C0
+        self.boundaries = None    # external lexical boundaries (FAST) for legacy S/B rows
         self.sidecars = None      # clip key -> native saliency/anchors (extensions only)
         self.extension_options = dict(hp.get("affinity_v3", {}).get("extension_options", {}))
         self.step = 0                 # current optimizer update (set by ``rate``; resume-safe)
@@ -204,6 +205,8 @@ class AffinityTrainer(StudyTrainer):
         if not fixed and set(weights) & LEGACY:
             if self.legacy_audit is None:
                 raise ValueError("Legacy v2 policy requested without the v2 event calibration")
+            if self.boundaries is not None:
+                return self.boundary_masks(cpu, source, weights, totals)
             current, self.audit = self.audit, self.legacy_audit
             try:
                 out = super().masks(cpu, source, weights, totals, fixed=False)
@@ -262,6 +265,36 @@ class AffinityTrainer(StudyTrainer):
                 totals.add(f"{src}/{family}/loss", loss)
         return output[0], output[2] if fixed else {}
 
+
+    def boundary_masks(self, cpu, source, weights, totals):
+        """Exact v2 legacy rows with S/B events from external lexical boundaries (07 §8.4)."""
+        patch = self.hp["patch"]
+        visible = cpu.available.clone()
+        drawn = []
+        for row, item in enumerate(cpu.items):
+            n = int(cpu.lengths[row])
+            observed = observed_patches(cpu.available[row, :n], patch)
+            key = (self.seed, item["draw"], item["v2_key"], item["crop_offset"])
+            events, energy = (), None
+            if set(weights) & (boundaries.EVENT_FAMILIES | {"E(T)"}):
+                if item["v2_key"] not in self.tracks:
+                    x, a, _ = source.sample(source.lookup[item["v2_key"]], "events")
+                    self.tracks[item["v2_key"]] = motion_tracks(self, x, a)
+                _, energy, _ = metadata_window(self.tracks[item["v2_key"]], item, patch, None)
+                events = boundaries.events_for(self.boundaries, item, patch, len(observed))
+            m = v2masks.sample(observed, weights, key=key, fps=item["nominal_fps"], patch=patch,
+                               events=events, energy=energy, bank=self.legacy_audit["banks"],
+                               part_matched=weights == {"R": 100})
+            visible[row, :n] &= ~torch.from_numpy(m.hidden.repeat(patch, axis=0)[:n])
+            drawn.append((item["src"], str(m.requested)))
+            if totals is not None:
+                rec = m.record(observed, item["nominal_fps"], patch, item["crop_offset"])
+                tag = f"{item['src']}/{m.requested}"
+                totals.add(tag + "/fallback", rec["fallback"])
+                totals.add(tag + "/ratio", rec["ratio"])
+                totals.add(f"{tag}/effective/{m.effective}", 1.)
+                totals.add(tag + "/fast_events", len(events))
+        return visible.to(self.device), drawn
 
     def intervened(self, model, cpu, source, weights, totals):
         """Per-family JEPA losses of the microbatch combined by PCGrad or reweighting (§7.3)."""
@@ -495,16 +528,31 @@ class AffinityStudy(TrackRuns, Study):
         return any(set(self.weights(n)) & LEGACY for n in names)
 
     def legacy_calibration(self):
-        path = self.shared / "legacy_v2_audit.json"
+        t, cfg = self.trainer, self.cfg
+        source = cfg["legacy_boundaries"]["source"]
+        if source == "fast":
+            t.boundaries = boundaries.load(cfg["legacy_boundaries"]["path"])
+        elif source != "heuristic":
+            raise ValueError(f"Unknown legacy boundary source {source}")
+        path = self.shared / ("legacy_v2_audit.json" if source == "heuristic"
+                              else "legacy_fast_audit.json")
         if path.exists():
             state = read_json(path)
             if state["identity"] != self.identity:
                 raise ValueError("Legacy calibration belongs to a different study")
+            if source == "fast" and state["boundary_sha256"] != t.boundaries["sha256"]:
+                raise ValueError("Boundary file changed after calibration")
             return state
-        t, cfg = self.trainer, self.cfg
         original, t.seed = t.seed, cfg["seed"]
-        state = v2_calibrate(t, self.ssl_source, self.data["train"],
-                             cfg["audit_train_per_corpus"], cfg["audit_draws"])
+        if source == "fast":
+            write_json(self.shared / "fast_boundary_audit.json", boundaries.coverage(
+                t.boundaries, {"train": self.data["train"], "dev": self.val_all}))
+            state = boundaries.calibrate(t, self.ssl_source, self.data["train"],
+                                         cfg["audit_train_per_corpus"], cfg["audit_draws"],
+                                         t.boundaries)
+        else:
+            state = v2_calibrate(t, self.ssl_source, self.data["train"],
+                                 cfg["audit_train_per_corpus"], cfg["audit_draws"])
         t.seed = original
         state = state | {"identity": self.identity}
         write_json(path, state)

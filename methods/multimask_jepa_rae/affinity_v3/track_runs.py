@@ -156,7 +156,8 @@ class TrackRuns:
         return replacement_policies(self.weights(background))
 
     def track_legacy(self):
-        """Exact v2 C0-C3 (event-heuristic boundaries, labelled; not lexical) and their I."""
+        """Exact v2 C0-C3 and their interaction I; events from FAST boundaries when configured,
+        else the v2 motion-event heuristic (labelled, not lexical)."""
         names = ["C0", "C1", "C2", "C3"]
         if self.trainer.legacy_audit is None:
             self.trainer.legacy_audit = self.legacy_calibration()
@@ -167,7 +168,10 @@ class TrackRuns:
                                    draws=self.cfg["bootstrap_draws"])
         return self.save("legacy", {"arms": names, "interaction_C0_C2_C3_C1": inter,
                                     "vs_J": {n: self.contrast(scored, n, "J-only") for n in names},
-                                    "segmentation": "motion-event heuristic (v2), no FAST"})
+                                    "segmentation": self.trainer.legacy_audit.get(
+                                        "segmentation", "motion_event_heuristic"),
+                                    "boundary_sha256": self.trainer.legacy_audit.get(
+                                        "boundary_sha256")})
 
     # ------------------------------------------------------------------ §5.3 controls
     def track_rmatch(self):

@@ -47,6 +47,9 @@ search:                            # §5.1, §11.2
   max_adaptive_quad: 1
   optional_c0: false               # legacy v2 C0 native reproduction (needs event calibration)
   legacy: []                       # other exact v2 rows, e.g. [C4, C7]
+legacy_boundaries:                 # S/B events of legacy rows (07 §8.4)
+  source: heuristic                # heuristic (v2 motion events, labelled) | fast (external file)
+  path: null                       # FAST boundary JSON (see boundaries.py) when source: fast
 
 rungs:                             # §6.1; budgets are absolute updates on one 80k schedule
   A: {ssl: 8000, full: 1000, codec: 4000, flow: 8000, select_downstream: false}
@@ -74,7 +77,7 @@ tracks:                            # run with `track --name ...` after the core 
   groups: auto                     # groups for Rmatch/exposure/intervention: best A groups
   max_groups: 2
   extension: {rows: [Ext-M0, Ext-M1, Ext-K0, Ext-K1], factorial: false}
-  legacy_factorial: false          # C0-C3 awareness interaction (v2 event heuristic labels)
+  legacy_factorial: false          # C0-C3 awareness interaction (labelled by boundary source)
   exposure: {multipliers: [2.0]}   # group at 2x updates matches singles' per-family exposure
   intervention: {kinds: [pcgrad, reweight]}
   mae:                             # Method A (§10.2, file 01 §7)
