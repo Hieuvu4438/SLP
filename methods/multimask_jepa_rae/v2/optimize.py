@@ -133,10 +133,12 @@ class StudyTrainer(Trainer):
         missing = {a["v2_key"]: a for a in items if a["v2_key"] not in self.text_cache}
         if missing:
             self.make_text()
-            with self.autocast():
-                text, mask, langs = super().embed(list(missing.values()))
-            for i, key in enumerate(missing):
-                self.text_cache[key] = text[i, mask[i]].float().cpu(), int(langs[i])
+            # Embed frozen captions in FP32 one clip at a time so cached features and rounded
+            # durations cannot drift across batch groupings or process restarts.
+            with torch.autocast(self.device.type, enabled=False):
+                for key, item in missing.items():
+                    text, mask, langs = super().embed([item])
+                    self.text_cache[key] = text[0, mask[0]].float().cpu(), int(langs[0])
         rows, langs = zip(*(self.text_cache[a["v2_key"]] for a in items))
         tokens = pad_sequence(rows, batch_first=True).to(self.device)
         lengths = torch.tensor([len(x) for x in rows], device=self.device)

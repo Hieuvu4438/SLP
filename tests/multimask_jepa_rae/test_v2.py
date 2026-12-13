@@ -425,3 +425,33 @@ def test_paper_bundle_and_siclip_v2_alignment(tmp_path, monkeypatch):
 
     _, aligned = siclip.align_v2_bundle(tmp_path, tmp_path)
     assert [k for k, _, _ in aligned["phoenix"]["rows"]] == ["phoenix__dev__clip_a", "phoenix__dev__clip_b"]
+
+
+def test_text_for_embeds_each_caption_independently_in_fp32(monkeypatch):
+    from methods.multimask_jepa_rae.training import Trainer
+    from methods.multimask_jepa_rae.v2.optimize import StudyTrainer
+
+    seen = []
+
+    def fake_embed(self, items):
+        seen.append((len(items), torch.is_autocast_enabled()))
+        # Deliberately depend on batch size so batched calls would diverge from single-item calls.
+        bias = float(len(items))
+        tokens = torch.full((len(items), 3, 4), bias)
+        mask = torch.ones((len(items), 3), dtype=torch.bool)
+        langs = torch.zeros(len(items), dtype=torch.long)
+        return tokens, mask, langs
+
+    monkeypatch.setattr(Trainer, "embed", fake_embed)
+    a, b = {"v2_key": "k/a", "text": "a", "lang": "de_DGS"}, {"v2_key": "k/b", "text": "b", "lang": "de_DGS"}
+    outputs = []
+    for order in (([a, b],), ([b], [a])):
+        trainer = StudyTrainer.__new__(StudyTrainer)
+        trainer.device = torch.device("cpu")
+        trainer.text_cache = {}
+        trainer.make_text = lambda: 4
+        for batch in order:
+            trainer.text_for(batch)
+        outputs.append(trainer.text_for([a, b])[0])
+    assert torch.equal(outputs[0], outputs[1])
+    assert seen and all(batch_len == 1 and not amp for batch_len, amp in seen)
