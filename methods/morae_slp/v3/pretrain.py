@@ -34,9 +34,9 @@ from slp.utils.git import git_diff, git_info
 from slp.utils.logging import get_logger
 from slp.utils.seed import set_seed
 
-from .autoencoder import LatentSpace
-from .data import ConcatSplit
-from .stages import (calibrate, load_jepa, resolve, save_space, space_spec, train_autoencoder,
+from ..core.autoencoder import LatentSpace
+from ..core.data import ConcatSplit
+from ..core.stages import (calibrate, load_jepa, resolve, save_space, space_spec, train_autoencoder,
                      train_jepa)
 
 

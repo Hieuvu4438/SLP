@@ -29,7 +29,7 @@ def main(argv=None) -> int:
     from slp.tracking.run import RunContext
 
     from .gloss import GlossRecognizer, GlossVocab, save_recognizer
-    from .stages import encode_split, latent_stats, load_space
+    from ..core.stages import encode_split, latent_stats, load_space
 
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)

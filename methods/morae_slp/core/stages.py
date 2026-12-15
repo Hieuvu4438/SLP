@@ -19,6 +19,7 @@ from torch.utils.data import DataLoader
 from slp.paths import PROJECT_ROOT
 from slp.tracking.run import RunContext
 
+from ..guided_vae.alignment import AlignmentHead, align_config, build_guide
 from .autoencoder import LatentSpace, PoseFKLoss, autoencoder_losses
 from .data import Batch, PoseDataset, sample_group_mask, subset_indices
 from .jepa import ARCH_KEYS, SignJEPA, teacher_momentum
@@ -141,7 +142,20 @@ def train_autoencoder(space: LatentSpace, spec: dict, train, val, hp: dict,
     fk = None
     if cfg.get("fk_weight", 0.0):
         fk = PoseFKLoss(resolve(stats) if stats else None).to(device)
-    optimizer = make_optimizer(space.trainable_parameters(), cfg)
+    align = None
+    align_cfg = align_config(hp)
+    if align_cfg is not None:
+        if space.kind != hp["latent"]["kind"]:
+            raise ValueError("method.align: the latent space kind differs from the config")
+        guide, info = build_guide(align_cfg, hp["jepa"], device)
+        with torch.random.fork_rng(devices=[]):  # leave the training random stream untouched
+            torch.manual_seed(ctx.seed + 7919)
+            align = AlignmentHead(align_cfg, space.latent_dim, guide, info).to(device)
+        ctx.logger.info("Guided codec: VA-VAE alignment to %s (w_hyper=%g, margins %g/%g, "
+                        "adaptive=%s)", info, align_cfg["weight"], align_cfg["cos_margin"],
+                        align_cfg["dist_margin"], align_cfg["adaptive"])
+    params = space.trainable_parameters() + (align.trainable_parameters() if align else [])
+    optimizer = make_optimizer(params, cfg)
     crop = (cfg["crop_min"], cfg["crop_max"])
     loader = make_loader(PoseDataset(train, train_limit, crop), cfg, hp["workers"], device,
                          ctx.seed, shuffle=True)
@@ -149,7 +163,7 @@ def train_autoencoder(space: LatentSpace, spec: dict, train, val, hp: dict,
                              shuffle=False)
 
     def criterion(batch: Batch) -> dict:
-        return autoencoder_losses(space, batch.values, batch.lengths, cfg, fk)
+        return autoencoder_losses(space, batch.values, batch.lengths, cfg, fk, align)
 
     def validate() -> dict:
         state = torch.random.get_rng_state()
@@ -160,7 +174,8 @@ def train_autoencoder(space: LatentSpace, spec: dict, train, val, hp: dict,
 
     ctx.logger.info("Compact latent (%s, d=%d): %d clips, %d updates", space.kind,
                     space.latent_dim, len(loader.dataset), cfg["updates"])
-    train_stage("ae", loader, cfg, optimizer, (space,), criterion, device, precision, ctx,
+    models = (space,) + ((align,) if align is not None else ())
+    train_stage("ae", loader, cfg, optimizer, models, criterion, device, precision, ctx,
                 validate=validate, select="mse", save=lambda: save_space(space, spec, out_path))
     best, _ = load_space(out_path, device)
     space.load_state_dict(best.state_dict())

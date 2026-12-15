@@ -12,9 +12,9 @@ from torch.nn.utils.rnn import pad_sequence
 from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
 
 from .assignment import WindowMatcher, assignment_scores, encode_prompts, inverse_temperature
-from .data import valid_frames
-from .dit import DurationHead, LatentDiT
-from .flow import integrate, training_pair
+from ..core.data import valid_frames
+from ..core.dit import DurationHead, LatentDiT
+from ..core.flow import integrate, training_pair
 from .redesign_codec import AssignmentCodec, optimize
 from .redesign_instrument import (
     BINS,
@@ -28,9 +28,9 @@ from .redesign_instrument import (
     signed_gradient,
     vector_rms,
 )
-from .stages import atomic_save
-from .text import TextEncoder
-from .training import lr_factor, precision_context
+from ..core.stages import atomic_save
+from ..core.text import TextEncoder
+from ..core.training import lr_factor, precision_context
 
 
 def language(clips, ids, device):

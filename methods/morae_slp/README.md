@@ -19,6 +19,33 @@ The follow-on research keeps SignRAE as a baseline. See the
 [timing study](docs/RESEARCH_REPEAT_TIMING_FLOW.md) and the
 [conditional handshape and palm orientation study](docs/RESEARCH_CONDITIONAL_HANDSHAPE_FLOW.md).
 
+## Package structure
+
+`methods/morae_slp/` is organized into isolated method subpackages (legacy flat imports
+`methods.morae_slp.<module>` stay transparently aliased via `__init__.py`):
+
+| Subpackage | Scope |
+| --- | --- |
+| `core/` | Shared SignRAE/MoRAE backbone (`data`, `layers`, `jepa`, `autoencoder`, `dit`, `flow`, `text`, `training`, `stages`) |
+| `v3/` | MoRAE / SignRAE V3 method (`method`, `pretrain`, `gloss`, `retrieval`, `decode`, `diagnostics`, `frontier`, `sweep`, `select_best`, `job`, `smoke`) |
+| `multimask/` | Direction 1 (R1) time-varying multi-masking (`J-C_h-W`, etc.) for Sign-JEPA with strict velocity closure (`policies`, `jepa`, `train`, `run_jcw.sh`) |
+| `guided_vae/` | VA-VAE guided codec alignment (`alignment`, `representation_probe`) |
+| `system_redesign/` | Phoenix assignment & redesigned codec/flow (`assignment`, `redesign_*`) |
+| `latent_flow/` | Latent-flow continuation & transport pilots (`latent_flow_pilot`, `latent_transport`, `articulation_transport`, `proximal_transport`) |
+| `handshape_timing/` | Conditional handshape, timing & segmental grounding (`receiver_slot_flow`, `segmental_grounding`, `rollout_hand`, `endpoint_readout`, `decoder_subspace`, `articulator_clock`, `gloss_posterior`, `hand_consensus`, `retimed_flow`, `timing_loss`) |
+
+### Multi-Mask Sign-JEPA (`multimask/`, Direction 1 — `J-C_h-W`)
+
+Replaces Stage 1 Sign-JEPA's whole-trajectory masking with time-varying `[B, T, 42]` masks
+(`J`: whole-joint stratified 8–12/40, `C_h`: hand-only 15 fingers with 2-sided hand anchors,
+`W`: nested arm chain) and strict velocity dependency closure (`v_t` hidden whenever `x_t` or
+`x_{t-1}` is hidden or invalid; face groups 40–41 untouched). Saved `jepa.pt` checkpoints are
+100% compatible with MoRAE V3 Stage 2 AE and Stage 3 Flow:
+
+```bash
+bash methods/morae_slp/multimask/run_jcw.sh outputs/morae_slp/multimask/v3_jcw_seed0 J-C_h-W 0 phoenix_smplx
+```
+
 ## Hypothesis
 
 A latent learned by *predicting* hidden joint trajectories keeps cross-joint coordination
@@ -80,6 +107,23 @@ PLAN.md §7. It runs one process at a time, seed 0, on dev.
   with small widths. `method.text.backend=bytes` avoids loading mBART.
 - **Tuning budget:** every arm (jepa / ae / raw latent) gets the same sampler grid
   {w ∈ 1.5…6.5, steps ∈ {5, 8}, τ ∈ {1.0, 0.8, 0.6}} and the same number of updates.
+
+## Guided VAE (VA-VAE alignment to Sign-JEPA)
+
+`method.align` (`alignment.py`) adds the VA-VAE vision-foundation loss to a codec that trains its
+own encoder (`latent.kind` vae or ae): a linear map of the per-frame posterior mean is aligned to
+the frame features of a frozen guide with the marginal cosine and marginal distance-matrix losses
+(margins 0.5 / 0.25) and the adaptive weight. The guide is the Sign-JEPA teacher
+(`align.target=jepa`, `align.teacher=<jepa.pt>`) or a frozen random encoder of the same
+architecture (`align.target=random`). The guide and the projection are not saved in `ae.pt`, so a
+guided codec is used downstream exactly like a plain VAE. The default (`align.weight` unset or 0)
+changes nothing.
+
+`representation_probe.py` probes frozen encoders and codec latents (gloss mAP with label fractions
+and equal-width PCA, frame R^2 from the local pose, codec joint error by hand-speed quartile).
+`python -m configs.experiments.morae_slp.guided_vae --name <id>` runs the whole study (probes,
+two guided codecs, Table-3 flows on the three datasets, summary against the archived Table-3 arms).
+Design and decision rules: [RESEARCH_GUIDED_VAE.md](docs/RESEARCH_GUIDED_VAE.md).
 
 ## Sign-JEPA ablation
 

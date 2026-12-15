@@ -30,7 +30,7 @@ from slp.evaluation import evaluate
 from slp.registry import get_method
 from slp.tracking.run import RunContext
 
-from .stages import resolve
+from ..core.stages import resolve
 
 
 def _floats(text: str) -> list[float]:

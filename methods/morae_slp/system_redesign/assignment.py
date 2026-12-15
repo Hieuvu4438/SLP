@@ -11,9 +11,9 @@ from torch import Tensor, nn
 from torch.nn import functional as F
 from torch.nn.utils.rnn import pad_sequence
 
-from .articulation_transport import broadcast_key
-from .data import load_pose, text_input, valid_frames
-from .layers import Transformer
+from ..latent_flow.articulation_transport import broadcast_key
+from ..core.data import load_pose, text_input, valid_frames
+from ..core.layers import Transformer
 
 
 def canonical(text):

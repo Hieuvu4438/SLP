@@ -9,7 +9,7 @@ import torch
 from scipy.fft import dct
 from torch import Tensor
 
-from .data import valid_frames
+from ..core.data import valid_frames
 
 PATHS = (
     "iid", "colored", "band_clock", "common_clock",

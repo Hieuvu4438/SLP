@@ -33,8 +33,8 @@ from slp.evaluation import evaluate
 from slp.evaluation.metrics import (directional_loadings, latent_spectrum,
                                     multilabel_average_precision)
 
-from .data import GROUPS, N_GROUPS, UNITS, load_pose
-from .stages import encode_split, load_space, resolve
+from ..core.data import GROUPS, N_GROUPS, UNITS, load_pose
+from ..core.stages import encode_split, load_space, resolve
 
 REGION_OF_GROUP = (["body"] * 10 + ["lhand"] * 15 + ["rhand"] * 15 + ["face"] * 2)
 

@@ -12,7 +12,7 @@ from torch import Tensor
 from slp.data import Split
 from slp.skeleton_fk import SkeletonFK
 
-from .data import load_pose
+from ..core.data import load_pose
 from .latent_transport import window_coefficients
 
 

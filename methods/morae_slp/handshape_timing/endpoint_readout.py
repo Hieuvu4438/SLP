@@ -5,7 +5,7 @@ from __future__ import annotations
 import torch
 from torch import nn
 
-from .autoencoder import MotionDecoder
+from ..core.autoencoder import MotionDecoder
 from .receiver_slot_flow import PROXIMAL
 
 

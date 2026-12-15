@@ -6,7 +6,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from methods.morae_slp.proximal_transport import wrist_parents
+from ..latent_flow.proximal_transport import wrist_parents
 from slp import geometry as G
 
 PROXIMAL = [*range(24), *range(120, 133)]

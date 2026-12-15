@@ -7,7 +7,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from methods.morae_slp.receiver_slot_flow import TemporalStack
+from .receiver_slot_flow import TemporalStack
 
 
 class LocalGlossEvidence(nn.Module):

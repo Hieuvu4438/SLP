@@ -73,11 +73,11 @@ def stages_v2(workers: int) -> list[tuple[str, callable]]:
     ae = PRE / "ae_union_jepa_d64" / "ae.pt"
     union = PRE / "flow_union_v2"
     w = f"method.workers={workers}"
-    out = [("flow_union", lambda: ([PY, "-u", "-m", "methods.morae_slp.pretrain", "--stage", "flow",
+    out = [("flow_union", lambda: ([PY, "-u", "-m", "methods.morae_slp.v3.pretrain", "--stage", "flow",
                                     "--datasets", UNION, "--out", str(union), "--init-ae", str(ae),
                                     w, *V2_COMMON, "method.flow.updates=100000",
                                     "method.flow.snapshot_steps=[40000,70000]"], union)),
-           ("zeroshot_phoenix", lambda: ([PY, "-u", "-m", "methods.morae_slp.sweep", "--run",
+           ("zeroshot_phoenix", lambda: ([PY, "-u", "-m", "methods.morae_slp.v3.sweep", "--run",
                                           str(union), "--data", "phoenix_smplx", "--cfg", "1,2.5",
                                           "--ensemble", "1,8", "--limit", "256"], None))]
     for data, (name, updates) in V2.items():
@@ -91,10 +91,10 @@ def stages_v2(workers: int) -> list[tuple[str, callable]]:
              "method.flow.eval_every=1000", "method.flow.ema_decay=0.999",
              "method.sampler.cfg_scale=2.0"], None)))
         out.append((f"sweep_{short}", lambda name=name: (
-            [PY, "-u", "-m", "methods.morae_slp.sweep", "--run", str(latest_run(name)),
+            [PY, "-u", "-m", "methods.morae_slp.v3.sweep", "--run", str(latest_run(name)),
              "--cfg", "1,1.5,2.5,3.5", "--ensemble", "1,8", "--limit", "256"], None)))
     out.insert(4, ("export_phoenix", lambda: (
-        [PY, "-u", "-m", "methods.morae_slp.sweep", "--run", str(latest_run("morae_v2_phoenix")),
+        [PY, "-u", "-m", "methods.morae_slp.v3.sweep", "--run", str(latest_run("morae_v2_phoenix")),
          "--cfg", "1.5,3.5", "--ensemble", "8", "--export"], None)))  # all dev clips, K = 8
     out.insert(5, ("frontier_phoenix", lambda: (
         # Matched-speed comparison with the replica's shrink-to-mean frontier (dev, CPU).
@@ -115,17 +115,17 @@ def stages_v2(workers: int) -> list[tuple[str, callable]]:
          f"method.init_ae={ae}", "method.flow.updates=30000", "method.sampler.cfg_scale=2.0"],
         None)))
     out.append(("sweep_ctrl", lambda: (
-        [PY, "-u", "-m", "methods.morae_slp.sweep", "--run",
+        [PY, "-u", "-m", "methods.morae_slp.v3.sweep", "--run",
          str(latest_run("morae_v2ctrl_phoenix_only")), "--cfg", "1,1.5,2.5", "--ensemble", "1,8",
          "--limit", "256"], None)))
     # The Phoenix-only recipe beat the union-pretrained flow (DTW), so the follow-up queue uses it.
     ctrl = "morae_v2ctrl_phoenix_only"
     out.append(("sweep_tau_phoenix", lambda: (
-        [PY, "-u", "-m", "methods.morae_slp.sweep", "--run", str(latest_run(ctrl)),
+        [PY, "-u", "-m", "methods.morae_slp.v3.sweep", "--run", str(latest_run(ctrl)),
          "--cfg", "1,1.5,2.5", "--temperature", "0.3,0.5,0.7", "--ensemble", "1", "--limit", "256"],
         None)))
     out.append(("export_ctrl", lambda: (
-        [PY, "-u", "-m", "methods.morae_slp.sweep", "--run", str(latest_run(ctrl)),
+        [PY, "-u", "-m", "methods.morae_slp.v3.sweep", "--run", str(latest_run(ctrl)),
          "--cfg", "1.5", "--temperature", "0.7", "--ensemble", "1", "--export"], None)))  # all dev
     out.append(("frontier_ctrl", lambda: (
         [PY, "-u", "-m", "methods.signmflow_plus.analysis.score", "--data", "phoenix_smplx",
@@ -143,17 +143,17 @@ def stages_v2(workers: int) -> list[tuple[str, callable]]:
              "--seeds", "0", "--split", "val", w, *V2_COMMON, *V2_FT, f"method.init_ae={ae}",
              f"method.flow.updates={updates}", "method.sampler.cfg_scale=2.0"], None)))
         out.append((f"sweep_ctrl_{short}", lambda name=name: (
-            [PY, "-u", "-m", "methods.morae_slp.sweep", "--run", str(latest_run(name)),
+            [PY, "-u", "-m", "methods.morae_slp.v3.sweep", "--run", str(latest_run(name)),
              "--cfg", "1.5,2.5", "--temperature", "0.5,0.7,1", "--ensemble", "1,8",
              "--limit", "256"], None)))
     # Why is CSL / How2Sign weaker than Phoenix? (cheap, dev only): reconstruction ceiling of the
     # shared latent per dataset, and the effect of the predicted durations (oracle lengths).
     for data, short in (("csl_smplx", "csl"), ("how2sign_smplx_soke", "how2sign")):
         out.append((f"diag_recon_{short}", lambda data=data, short=short: (
-            [PY, "-u", "-m", "methods.morae_slp.diagnostics", "--data", data, "--ae", str(ae),
+            [PY, "-u", "-m", "methods.morae_slp.v3.diagnostics", "--data", data, "--ae", str(ae),
              "--recon", "400", "--out", str(DIAG / f"recon_{short}_dev400.json")], None)))
         out.append((f"sweep_gtlen_{short}", lambda short=short: (
-            [PY, "-u", "-m", "methods.morae_slp.sweep", "--run",
+            [PY, "-u", "-m", "methods.morae_slp.v3.sweep", "--run",
              str(latest_run(f"morae_v2ctrl_{short}_only")), "--cfg", "1.5", "--temperature", "0.7",
              "--ensemble", "1", "--lengths", "gt", "--limit", "256"], None)))
     return out
@@ -195,12 +195,12 @@ def stages_v3(workers: int) -> list[tuple[str, callable]]:
                         None)
 
     def sweep(name, *args):
-        return lambda: ([PY, "-u", "-m", "methods.morae_slp.sweep", "--run",
+        return lambda: ([PY, "-u", "-m", "methods.morae_slp.v3.sweep", "--run",
                          str(latest_run(name)), *args], None)
 
     def frontier(data, out, *arms, extra=(), clips="confirm"):
         subset = ["--limit", "256"] if clips != "all" else []
-        return lambda: ([PY, "-u", "-m", "methods.morae_slp.frontier", "--data", data,
+        return lambda: ([PY, "-u", "-m", "methods.morae_slp.v3.frontier", "--data", data,
                          "--reference", str(PROJECT_ROOT / REPLICA[data]), "--clips", clips,
                          *subset, *extra,
                          *[x for name, path in arms for x in ("--arm", f"{name}={path()}")],
@@ -210,10 +210,10 @@ def stages_v3(workers: int) -> list[tuple[str, callable]]:
     conf = ["--limit", "256", "--confirm", "--export"]
     out = [
         # Real-data smoke test of every v3 option (tiny sizes, CPU) before anything is trained.
-        ("p0_smoke_phoenix", lambda: ([PY, "-u", "-m", "methods.morae_slp.smoke", "--data",
+        ("p0_smoke_phoenix", lambda: ([PY, "-u", "-m", "methods.morae_slp.v3.smoke", "--data",
                                        "phoenix_smplx", "--ae", str(ae), "--device", "cpu",
                                        "--out", str(JOB / "smoke_phoenix")], None)),
-        ("p0_smoke_how2sign", lambda: ([PY, "-u", "-m", "methods.morae_slp.smoke", "--data",
+        ("p0_smoke_how2sign", lambda: ([PY, "-u", "-m", "methods.morae_slp.v3.smoke", "--data",
                                         "how2sign_smplx_soke", "--ae", str(ae), "--device", "cpu",
                                         "--out", str(JOB / "smoke_how2sign")], None)),
         # P0.0 replica vs the dataset-only v2 runs on the SAME confirmation clips (+ frontier).
@@ -238,18 +238,18 @@ def stages_v3(workers: int) -> list[tuple[str, callable]]:
                             "--length-scale", "0.85,0.9,1.1", *tune)),
         # P0.3 gloss recognizers (train hold-out selection) and their usefulness gate on replica
         # predictions (own vs length-matched swapped sentence).
-        ("p0_gloss_phoenix", lambda: ([PY, "-u", "-m", "methods.morae_slp.gloss", "train",
+        ("p0_gloss_phoenix", lambda: ([PY, "-u", "-m", "methods.morae_slp.v3.gloss", "train",
                                        "--data", "phoenix_smplx", "--ae", str(ae),
                                        "--out", str(gloss_dir / "phoenix")], None)),
-        ("p0_gloss_gate_phoenix", lambda: ([PY, "-u", "-m", "methods.morae_slp.gloss", "check",
+        ("p0_gloss_gate_phoenix", lambda: ([PY, "-u", "-m", "methods.morae_slp.v3.gloss", "check",
                                             "--data", "phoenix_smplx", "--ae", str(ae),
                                             "--recognizer", str(gloss_dir / "phoenix/recognizer.pt"),
                                             "--predictions", str(PROJECT_ROOT / REPLICA["phoenix_smplx"]),
                                             "--out", str(DIAG / "p0_gloss_gate_phoenix.json")], None)),
-        ("p0_gloss_csl", lambda: ([PY, "-u", "-m", "methods.morae_slp.gloss", "train",
+        ("p0_gloss_csl", lambda: ([PY, "-u", "-m", "methods.morae_slp.v3.gloss", "train",
                                    "--data", "csl_smplx", "--ae", str(ae),
                                    "--out", str(gloss_dir / "csl")], None)),
-        ("p0_gloss_gate_csl", lambda: ([PY, "-u", "-m", "methods.morae_slp.gloss", "check",
+        ("p0_gloss_gate_csl", lambda: ([PY, "-u", "-m", "methods.morae_slp.v3.gloss", "check",
                                         "--data", "csl_smplx", "--ae", str(ae),
                                         "--recognizer", str(gloss_dir / "csl/recognizer.pt"),
                                         "--predictions", str(PROJECT_ROOT / REPLICA["csl_smplx"]),
@@ -310,7 +310,7 @@ def stages_v3(workers: int) -> list[tuple[str, callable]]:
     # split, then the matched-speed comparison with the replica frontier.
     csl = "morae_v2ctrl_csl_60k_cont"
     out += [("csl_euler_dev", lambda: (
-        [PY, "-u", "-m", "methods.morae_slp.sweep", "--run", str(latest_run(csl)), "--solver",
+        [PY, "-u", "-m", "methods.morae_slp.v3.sweep", "--run", str(latest_run(csl)), "--solver",
          "euler", "--steps", "5", "--cfg", "1", "--temperature", "0.7", "--export"], None)),
         ("csl_euler_frontier", frontier(
             "csl_smplx", "csl_euler_frontier_dev.json",
@@ -333,19 +333,19 @@ def stages_v3(workers: int) -> list[tuple[str, callable]]:
             ("csl_fk_sweep", sweep("morae_v3_csl_fk", "--cfg", "1,1.5", "--temperature", "0.7,1",
                                    *tune)),
             ("csl_fk_euler_dev", lambda: (
-                [PY, "-u", "-m", "methods.morae_slp.sweep", "--run",
+                [PY, "-u", "-m", "methods.morae_slp.v3.sweep", "--run",
                  str(latest_run("morae_v3_csl_fk")), "--solver", "euler", "--steps", "5",
                  "--cfg", "1", "--temperature", "0.7"], None))]
 
     # Phoenix: Euler 5 steps without guidance (NFE 5) on the whole dev split, two temperatures.
     out.append(("phoenix_euler_dev", lambda: (
-        [PY, "-u", "-m", "methods.morae_slp.sweep", "--run",
+        [PY, "-u", "-m", "methods.morae_slp.v3.sweep", "--run",
          str(latest_run("morae_v2ctrl_phoenix_only")), "--solver", "euler", "--steps", "5",
          "--cfg", "1", "--temperature", "0.7,1.0"], None)))
 
     # How2Sign: Euler 5 steps without guidance on the whole dev split (tau = 1: tau 0.7 freezes it).
     out.append(("h2s_euler_dev", lambda: (
-        [PY, "-u", "-m", "methods.morae_slp.sweep", "--run",
+        [PY, "-u", "-m", "methods.morae_slp.v3.sweep", "--run",
          str(latest_run("morae_v2ctrl_how2sign_only")), "--solver", "euler", "--steps", "5",
          "--cfg", "1", "--temperature", "1.0"], None)))
 
@@ -414,11 +414,11 @@ def stages_boost(workers: int) -> list[tuple[str, callable]]:
         return make
 
     def sweep(name, *args):
-        return lambda: ([PY, "-u", "-m", "methods.morae_slp.sweep", "--run",
+        return lambda: ([PY, "-u", "-m", "methods.morae_slp.v3.sweep", "--run",
                          str(latest_run(name)), "--limit", "256", *args], None)
 
     def recon(data, short):
-        return lambda: ([PY, "-u", "-m", "methods.morae_slp.diagnostics", "--data", data,
+        return lambda: ([PY, "-u", "-m", "methods.morae_slp.v3.diagnostics", "--data", data,
                          "--ae", str(ae), "--recon", "400",
                          "--out", str(DIAG / f"recon_{short}_dev400.json")], None)
 
@@ -459,12 +459,12 @@ def stages(workers: int) -> list[tuple[str, callable]]:
     jepa_dir, ae_dir = PRE / "jepa_union", PRE / "ae_union_jepa_d64"
     w = f"method.workers={workers}"
     return [
-        ("jepa", lambda: ([PY, "-u", "-m", "methods.morae_slp.pretrain", "--stage", "jepa",
+        ("jepa", lambda: ([PY, "-u", "-m", "methods.morae_slp.v3.pretrain", "--stage", "jepa",
                            "--datasets", UNION, "--out", str(jepa_dir), w], jepa_dir)),
-        ("ae", lambda: ([PY, "-u", "-m", "methods.morae_slp.pretrain", "--stage", "ae",
+        ("ae", lambda: ([PY, "-u", "-m", "methods.morae_slp.v3.pretrain", "--stage", "ae",
                          "--datasets", UNION, "--out", str(ae_dir),
                          "--init-jepa", str(jepa_dir / "jepa.pt"), w], ae_dir)),
-        ("diag", lambda: ([PY, "-u", "-m", "methods.morae_slp.diagnostics", "--data",
+        ("diag", lambda: ([PY, "-u", "-m", "methods.morae_slp.v3.diagnostics", "--data",
                            "phoenix_smplx", "--ae", str(ae_dir / "ae.pt"), "--spectrum",
                            "--recon", "519", "--probe",
                            "--out", str(DIAG / "g1_jepa_d64_phoenix.json")], None)),
@@ -472,7 +472,7 @@ def stages(workers: int) -> list[tuple[str, callable]]:
                            "phoenix_smplx", "--name", EXPERIMENT, "--seeds", "0", "--split",
                            "val", f"method.init_ae={ae_dir / 'ae.pt'}", w,
                            "method.flow.snapshot_steps=[20000,40000]"], None)),
-        ("sweep", lambda: ([PY, "-u", "-m", "methods.morae_slp.sweep", "--run",
+        ("sweep", lambda: ([PY, "-u", "-m", "methods.morae_slp.v3.sweep", "--run",
                             str(latest_run(EXPERIMENT)), "--solver", "rk4", "--steps", "5",
                             "--cfg", "1.5,2.5,3.5,4.5,6.5", "--temperature", "1.0",
                             "--limit", "256"], None)),

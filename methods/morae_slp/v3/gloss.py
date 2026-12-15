@@ -30,7 +30,7 @@ import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
 
-from .layers import Transformer, init_weights, sinusoidal_table
+from ..core.layers import Transformer, init_weights, sinusoidal_table
 
 BLANK, UNK = 0, 1
 
@@ -146,7 +146,7 @@ def corrupt(z: Tensor, valid: Tensor, generator: torch.Generator) -> Tensor:
 # ---------------------------------------------------------------------------- persistence
 def save_recognizer(path: Path, model: GlossRecognizer, vocab: GlossVocab, arch: dict,
                     mean: Tensor, std: Tensor, extra: dict) -> None:
-    from .stages import atomic_save
+    from ..core.stages import atomic_save
 
     atomic_save({"version": 1, "arch": arch, "vocab": list(vocab.tokens),
                  "state": model.state_dict(), "latent_mean": mean.cpu(), "latent_std": std.cpu(),
@@ -154,7 +154,7 @@ def save_recognizer(path: Path, model: GlossRecognizer, vocab: GlossVocab, arch:
 
 
 def load_recognizer(path, device) -> tuple[GlossRecognizer, GlossVocab, Tensor, Tensor]:
-    from .stages import resolve
+    from ..core.stages import resolve
 
     state = torch.load(resolve(path), map_location="cpu", weights_only=True)
     if state.get("version") != 1:
@@ -176,8 +176,8 @@ def _space_and_latents(args, split_name: str):
     from slp import config as config_lib
     from slp.data import load_dataset
 
-    from .data import subset_indices
-    from .stages import encode_split, latent_stats, load_space
+    from ..core.data import subset_indices
+    from ..core.stages import encode_split, latent_stats, load_space
 
     cfg = config_lib.compose("morae_slp", args.data, list(args.overrides))
     hp = cfg["method"]
@@ -279,7 +279,7 @@ def train_main(args) -> None:
 def check_main(args) -> None:
     """Gate P0.3: R must read the gloss sequence from generated motion of the *own* sentence
     clearly better than from a length-matched prediction of another sentence."""
-    from .data import POSE_DIM
+    from ..core.data import POSE_DIM
 
     cfg, space, split, _, items, device = _space_and_latents(args, "val")
     model, vocab, mean, std = load_recognizer(args.recognizer, device)

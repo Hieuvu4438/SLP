@@ -13,14 +13,14 @@ from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
 from torch.utils.data import DataLoader
 
 from .articulation_transport import calibrate, observe
-from .data import LatentDataset, collate_microbatches, valid_frames
-from .flow import SOLVERS, sample_time
+from ..core.data import LatentDataset, collate_microbatches, valid_frames
+from ..core.flow import SOLVERS, sample_time
 from .latent_transport import PHASE_PATHS, Transport, fit_band_power
-from .layers import masked_mean
-from .method import Generator
-from .method import Method as SignRAE
-from .stages import atomic_save
-from .training import evaluate_loader, make_optimizer, train_stage
+from ..core.layers import masked_mean
+from ..v3.method import Generator
+from ..v3.method import Method as SignRAE
+from ..core.stages import atomic_save
+from ..core.training import evaluate_loader, make_optimizer, train_stage
 
 PILOT_CHECKPOINT = 2
 

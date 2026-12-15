@@ -10,12 +10,12 @@ from torch.nn import functional as F
 from torch.nn.utils.rnn import pad_sequence
 
 from .assignment import ConvMatcher, WindowMatcher, assignment_scores, pair_logits, posterior_kl
-from .autoencoder import Compressor, MotionDecoder, part_mse
-from .data import PART_SLICES, valid_frames, with_velocity
-from .layers import Attention, Transformer, init_weights, masked_mean
+from ..core.autoencoder import Compressor, MotionDecoder, part_mse
+from ..core.data import PART_SLICES, valid_frames, with_velocity
+from ..core.layers import Attention, Transformer, init_weights, masked_mean
 from .redesign_instrument import audit, check_pairs, fit_matcher, matched_pairs, pair_batch, read_logits, rngs
-from .stages import atomic_save, latent_stats
-from .training import lr_factor, precision_context
+from ..core.stages import atomic_save, latent_stats
+from ..core.training import lr_factor, precision_context
 
 # Body and each hand have FK features computed with all other regions neutral.
 # Keeping the FK inputs region-local prevents information leaking across a mask.

@@ -194,8 +194,11 @@ class PoseFKLoss(nn.Module):
 
 
 def autoencoder_losses(space: LatentSpace, poses: Tensor, lengths: Tensor, cfg: dict,
-                       fk: PoseFKLoss | None = None) -> dict[str, Tensor]:
-    """L = sum_p w_p MSE_p + beta KL (+ velocity and FK terms when enabled), paper Eq. (2)."""
+                       fk: PoseFKLoss | None = None, align=None) -> dict[str, Tensor]:
+    """L = sum_p w_p MSE_p + beta KL (+ velocity and FK terms when enabled), paper Eq. (2).
+
+    ``align``: an ``alignment.AlignmentHead`` that adds the VA-VAE guidance loss on the
+    posterior mean (guided VAE); its adaptive weight balances it against the part MSE."""
     valid = valid_frames(lengths, poses.shape[1])
     mean, logvar = space.posterior(poses, lengths)
     if space.stochastic and space.training:
@@ -209,6 +212,10 @@ def autoencoder_losses(space: LatentSpace, poses: Tensor, lengths: Tensor, cfg: 
     mse = masked_mean((recon - target).square(), valid)
     loss = rec
     out = {"mse": mse.detach(), **{f"mse_{k}": v.detach() for k, v in parts.items()}}
+    if align is not None:
+        terms = align.loss(space, rec, mean, poses, lengths, valid)
+        loss = loss + terms.pop("align_loss")
+        out.update(terms)
     if space.stochastic:
         kl = 0.5 * (mean.square() + logvar.exp() - logvar - 1).sum(-1)
         kl = masked_mean(kl, valid)
