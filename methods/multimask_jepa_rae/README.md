@@ -10,6 +10,18 @@ Kết quả của lượt PHOENIX seed 17, chẩn đoán từng stage và số l
 
 Dữ liệu packed SOKE trong repo chứa **40 khớp manual**. Encoder đọc 10 khớp thân và 15 khớp mỗi tay, ở 240D rot6d/frame. Khi xuất 133D, ba kênh hàm và mười kênh biểu cảm bằng 0 trong không gian SOKE chưa chuẩn hóa.
 
+## Cấu trúc package
+
+Mã nguồn được phân tách theo từng giai đoạn / giao thức (các import phẳng cũ `methods.multimask_jepa_rae.<module>` và `affinity_v3.exhaustive*` được alias trong suốt qua `__init__.py`):
+
+| Subpackage | Phạm vi |
+| --- | --- |
+| `backbone/` | Backbone Method C dùng chung (`pose`, `data`, `encoder`, `jepa`, `codec`, `flow`, `masks`, `training`, `scoring`, `soke_eval`, `diagnostics`) |
+| `v1_legacy_20fps/` | Entrypoint v1 20 fps (`method`) và các script chẩn đoán/tinh chỉnh PHOENIX lịch sử (`diagnose_phoenix`, `score_diagnostics`, `finetune_c4`) |
+| `v2_controlled_native25/` | Giao thức 03/05 native 25 fps, đánh giá đa-paper SOKE/MaDiS/SignNMFlow/SEEL và `union` |
+| `v3_affinity_guided/` | Giao thức 07 affinity-guided multi-masking (Gram, TAG, ETAP, proxies, tracks, R1/R2 `ssl_slp/`) |
+| `v4_exhaustive_search/` | Giao thức 08 exhaustive 32-arm L1 + L2–L5 multi-fidelity search (`exhaustive*`, `exhaustive.yaml`, `run_exhaustive.sh`) |
+
 ## Chạy từ root của repo
 
 Cần PyTorch, SMPL-X và stats SOKE để huấn luyện, cùng `transformers` và `sentencepiece` cho C4 và duration. Dữ liệu đọc từ các split đã pack trong [data/README.md](../../data/README.md). mBART mặc định tải từ cache của revision đã khóa trong [config](config.yaml). Đặt `method.text.local_files_only=false` nếu muốn tải từ Hugging Face.
