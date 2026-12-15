@@ -1,0 +1,17 @@
+# MoRAE V3 + Direction 1 (R1) Multi-Masking (J-C_h-W) reference specification.
+# Runtime CLI: python -u -m methods.morae_slp.multimask.train --policy J-C_h-W --out OUT ...
+policy: J-C_h-W
+weights:
+  J: 33.333333333333336
+  C_h: 33.333333333333336
+  W: 33.333333333333336
+manual_only: true
+velocity_closure: true
+pretrain_datasets: [phoenix_smplx, csl_smplx, how2sign_smplx_soke]
+target_datasets: [phoenix_smplx]
+seed: 0
+stages:
+  jepa: {updates: 60000, batch_size: 128, microbatch: 32, lr: 2.0e-4, warmup_updates: 3000}
+  ae:   {updates: 30000, batch_size: 128, microbatch: 32, lr: 2.0e-4, warmup_updates: 1000, kl_weight: 1.0e-4}
+  flow:
+    phoenix_smplx: {updates: 30000, batch_size: 64, microbatch: 16, finetune_mbart: true, select: flow, solver: euler, steps: 5, cfg_scale: 1.0, temperature: 1.0}
