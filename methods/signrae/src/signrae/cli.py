@@ -51,6 +51,8 @@ def start_run(out: Path, seed: int, config: dict) -> RunContext:
 
 def pretrain(args, config: dict, stats: Path) -> None:
     hp = config["method"]
+    if args.mask_policy != "units":
+        hp["jepa"]["mask"] = {**hp["jepa"]["mask"], "policy": args.mask_policy}
     device = torch.device(resolve_device(args.device))
     names = list(config["datasets"])
     datasets = config["datasets"].values()
@@ -141,6 +143,9 @@ def main(argv: list[str] | None = None) -> None:
     stages = commands.add_parser("pretrain", help="fit Sign-JEPA or the compact autoencoder")
     stages.add_argument("stage", choices=("jepa", "ae"))
     stages.add_argument("--jepa", type=Path)
+    stages.add_argument("--mask-policy", choices=("units", "jcw"), default="units",
+                        help="Sign-JEPA masking: the released joint/chain/hand units, or an "
+                             "equal J / C_h / W mixture")
     stages.add_argument("--out", type=Path, required=True)
     stages.set_defaults(action=pretrain)
 
@@ -172,6 +177,8 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if args.command == "pretrain" and args.stage == "ae" and args.jepa is None:
         parser.error("pretrain ae requires --jepa")
+    if args.command == "pretrain" and args.stage == "ae" and args.mask_policy != "units":
+        parser.error("--mask-policy only applies to pretrain jepa")
     if args.command == "train" and (args.recipe == "csl_stage2") != bool(args.flow):
         parser.error("--flow is required for csl_stage2 and used only there")
     if args.command == "predict" and args.out.suffix != ".npz":

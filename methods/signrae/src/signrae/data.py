@@ -111,6 +111,55 @@ def sample_group_mask(batch: int, ratio: float, unit_probs: dict[str, float],
     return mask
 
 
+BODY_ARMS = ((4, 6, 8), (5, 7, 9))  # (shoulder, elbow, wrist) group ids of the left / right arm
+JCW_FAMILIES = ("J", "C_h", "W")
+
+
+def _span(length: int, generator: torch.Generator | None) -> int:
+    """Hidden time span: a .20-.50 fraction of the clip (at least one frame, never all)."""
+    fraction = .20 + .30 * float(torch.rand((), generator=generator))
+    return int(min(length - 1, max(1, round(length * fraction))))
+
+
+def sample_jcw_mask(lengths: Tensor, size: int, generator: torch.Generator | None = None
+                    ) -> Tensor:
+    """Boolean [batch, size, 42] hidden-group mask: J, C_h and W with probability 1/3 each.
+
+    The 07/08 masking-study definitions, rebuilt on this package's joint groups (jaw and
+    expression are never masked): J hides whole trajectories of 8-12 body/hand joints for the
+    whole clip (2-3 body joints, the rest split over the hands); C_h hides all 15 finger
+    rotations of one hand over a .20-.50 clip fraction with visible context before and after;
+    W hides the wrist, elbow+wrist or shoulder+elbow+wrist of one arm over a .20-.50 fraction.
+    """
+    def draw(high: int) -> int:
+        return int(torch.randint(high, (1,), generator=generator))
+
+    mask = torch.zeros(len(lengths), size, N_GROUPS, dtype=torch.bool)
+    for b, length in enumerate(int(n) for n in lengths):
+        family = JCW_FAMILIES[draw(3)]
+        if family == "J" or length < 3:
+            count = 8 + draw(5)
+            body = 2 + (count >= 11)
+            left = (count - body) // 2
+            counts = [body, left, count - body - left]
+            if draw(2):
+                counts[1], counts[2] = counts[2], counts[1]
+            for groups, k in zip((range(10), LHAND_GROUPS, RHAND_GROUPS), counts, strict=True):
+                picked = torch.randperm(len(groups), generator=generator)[:k].tolist()
+                mask[b, :length, [list(groups)[i] for i in picked]] = True
+            continue
+        side = draw(2)
+        span = _span(length, generator)
+        if family == "C_h":
+            joints = list((LHAND_GROUPS, RHAND_GROUPS)[side])
+            start = 1 + draw(length - span - 1) if length - span >= 2 else draw(length - span + 1)
+        else:
+            joints = list(BODY_ARMS[side][-(1 + draw(3)):])
+            start = draw(length - span + 1)
+        mask[b, start:start + span, joints] = True
+    return mask
+
+
 def valid_frames(lengths: Tensor, size: int) -> Tensor:
     return torch.arange(size, device=lengths.device)[None, :] < lengths[:, None]
 

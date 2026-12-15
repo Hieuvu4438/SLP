@@ -17,7 +17,7 @@ from torch.nn.utils.rnn import pad_sequence
 from torch.utils.data import DataLoader
 
 from .autoencoder import LatentSpace, autoencoder_losses
-from .data import Batch, PoseDataset, sample_group_mask, subset_indices
+from .data import Batch, PoseDataset, sample_group_mask, sample_jcw_mask, subset_indices
 from .jepa import ARCH_KEYS, SignJEPA, teacher_momentum
 from .training import RunContext, evaluate_loader, make_loader, make_optimizer, train_stage
 
@@ -69,12 +69,18 @@ def train_jepa(train, val, hp: dict, device: torch.device, precision: str, ctx: 
     val_loader = make_loader(PoseDataset(val, val_limit), cfg, hp["workers"], device, ctx.seed,
                              shuffle=False)
     mask_cfg = cfg["mask"]
+    policy = mask_cfg.get("policy", "units")
+    if policy not in ("units", "jcw"):
+        raise ValueError(f"Unknown mask policy {policy!r}")
     rng = torch.Generator().manual_seed(ctx.seed)
 
     def criterion(generator: torch.Generator) -> Callable[[Batch], dict]:
         def fn(batch: Batch) -> dict:
-            mask = sample_group_mask(len(batch.lengths), mask_cfg["ratio"],
-                                     mask_cfg["unit_probs"], generator)
+            if policy == "jcw":
+                mask = sample_jcw_mask(batch.lengths, batch.values.shape[1], generator)
+            else:
+                mask = sample_group_mask(len(batch.lengths), mask_cfg["ratio"],
+                                         mask_cfg["unit_probs"], generator)
             return model.loss(batch.values, batch.lengths, mask.to(device))
         return fn
 
@@ -83,8 +89,8 @@ def train_jepa(train, val, hp: dict, device: torch.device, precision: str, ctx: 
                                device, precision)
 
     total = cfg["updates"]
-    ctx.logger.info("Sign-JEPA: %d clips, %d updates, units %s", len(loader.dataset), total,
-                    mask_cfg["unit_probs"])
+    ctx.logger.info("Sign-JEPA: %d clips, %d updates, mask policy %s, units %s",
+                    len(loader.dataset), total, policy, mask_cfg["unit_probs"])
     train_stage("jepa", loader, cfg, optimizer, (model,), criterion(rng), device, precision, ctx,
                 validate=validate, select=None,
                 save=lambda: save_jepa(model, arch, out_path),

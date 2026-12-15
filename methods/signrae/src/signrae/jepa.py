@@ -78,13 +78,15 @@ class SignJEPA(nn.Module):
         self.register_buffer("members", group_channel_matrix(), persistent=False)
 
     def channel_mask(self, group_mask: Tensor) -> Tensor:
-        """[B, 42] group mask -> [B, C] channel mask."""
+        """[B, 42] (whole clip) or [B, T, 42] (per frame) group mask -> channel mask."""
         if group_mask.shape[-1] != N_GROUPS:
             raise ValueError(f"group mask must have {N_GROUPS} columns")
         return (group_mask.to(self.members.device).float() @ self.members.float()) > 0
 
     def masked_inputs(self, u: Tensor, group_mask: Tensor) -> Tensor:
-        cm = self.channel_mask(group_mask)[:, None, :]
+        cm = self.channel_mask(group_mask)
+        if cm.dim() == 2:
+            cm = cm[:, None, :]
         return torch.where(cm, self.mask_value.to(u.dtype), u)
 
     def loss(self, poses: Tensor, lengths: Tensor, group_mask: Tensor) -> dict[str, Tensor]:
@@ -102,7 +104,7 @@ class SignJEPA(nn.Module):
         values = target[valid]
         spread = values.std(0).mean() if len(values) > 1 else target.new_zeros(())
         return {"loss": loss, "target_std": spread.detach(),
-                "masked_groups": group_mask.float().sum(1).mean().detach()}
+                "masked_groups": group_mask.float().sum(-1).mean().detach()}
 
     @torch.no_grad()
     def update_teacher(self, momentum: float) -> None:
