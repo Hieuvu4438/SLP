@@ -1,0 +1,16 @@
+study: native_soke_union_j_only_seed17
+corpora: [phoenix, csl, how2sign]
+candidates: [J-only]
+seed: 17
+confirm_seeds: []
+per_corpus_flow_updates:
+  phoenix: 30000
+  csl: 100000
+  how2sign: 40000
+flow_patience: 0
+ssl_checkpoint_every: 2000
+method:
+  clips_per_update: 32
+  microbatch: 24
+  token_budget: 115200
+  geometry_chunk: 1024

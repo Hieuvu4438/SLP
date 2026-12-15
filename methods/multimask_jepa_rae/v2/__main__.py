@@ -38,10 +38,26 @@ def locked_test(args):
                            read_json(args.output/"manifest.json"), lock_path)
 
 
+def test_finalists(args, report):
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+    evaluations = {}
+    for seed, candidates in report.get("permitted_test_checkpoints", {}).items():
+        for candidate in candidates:
+            args.seed, args.candidate = int(seed), candidate
+            print(f"Locked SOKE test; seed={seed}; candidate={candidate}", flush=True)
+            result = locked_test(args)
+            evaluations[f"{seed}/{candidate}"] = result["corpus_metrics"]
+    return report | {"test_geometry": evaluations}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
     run = sub.add_parser("run")
+    union = sub.add_parser("union", help="Train shared J-only SSL/codec and separate corpus generators")
+    union.add_argument("--preflight", action="store_true", help="Verify and freeze train/dev inputs only")
     profile = sub.add_parser("profile")
     cost = sub.add_parser("estimate")
     test = sub.add_parser("test")
@@ -53,17 +69,17 @@ def main(argv=None):
                       help="SOKE BLEU preprocessing; default char for CSL, word otherwise")
     bleu.add_argument("--packed", type=Path, default=DEFAULT_PACKED)
     bleu.add_argument("--soke-root", type=Path, default=SOKE_ROOT)
-    for p in (run, profile, cost):
+    for p in (run, union, profile, cost):
         p.add_argument("--config", type=Path)
-    for p in (run, profile, test):
+    for p in (run, union, profile, test):
         p.add_argument("--output", type=Path, required=True, help="Study directory")
         p.add_argument("--device")
         p.add_argument("--soke-root", type=Path, default=SOKE_ROOT)
         p.add_argument("--raw-root", type=Path, default=PHOENIX_RAW)
         p.add_argument("--cpu-threads", type=int, default=4)
-    for p in (run, profile, test):
+    for p in (run, union, profile, test):
         p.add_argument("--packed", type=Path, default=DEFAULT_PACKED)
-    for p in (run, profile):
+    for p in (run, union, profile):
         p.add_argument("--csl-fps", type=float, help="Verified CSL source cadence; required for union")
     profile.add_argument("--steps", type=int, default=32)
     run.add_argument("--test-finalists", action="store_true",
@@ -88,22 +104,22 @@ def main(argv=None):
                 raise SystemExit(f"A worker already owns {args.output}") from error
             if args.action == "profile":
                 report = measure(Study(args), args.steps)
+            elif args.action == "union":
+                from .union import UnionStudy
+
+                study = UnionStudy(args)
+                report = study.preflight() if args.preflight else study.train()
+                if not args.preflight:
+                    del study
+                    report = test_finalists(args, report)
             elif args.action == "run":
                 study = Study(args)
+                if study.cfg.get("per_corpus_flow_updates"):
+                    parser.error("Use the union command for a recipe with separate flows")
                 report = study.execute(args.until)
                 if args.test_finalists and args.until == "D":
                     del study
-                    gc.collect()
-                    if torch.cuda.is_available():
-                        torch.cuda.empty_cache()
-                    evaluations = {}
-                    for seed, candidates in report.get("permitted_test_checkpoints", {}).items():
-                        for candidate in candidates:
-                            args.seed, args.candidate = int(seed), candidate
-                            print(f"Locked SOKE test; seed={seed}; candidate={candidate}", flush=True)
-                            result = locked_test(args)
-                            evaluations[f"{seed}/{candidate}"] = result["corpus_metrics"]
-                    report = report | {"test_geometry": evaluations}
+                    report = test_finalists(args, report)
             else:
                 report = locked_test(args)
     print(json.dumps(report, indent=2, allow_nan=False))

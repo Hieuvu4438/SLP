@@ -16,7 +16,7 @@ from ..soke_eval import sha256, write_json
 from ..training import atomic_torch_save
 from .audit import calibrate
 from .back_translation import InternalBT, compare, verify_specs
-from .data import CROP, Source, cohort, index_splits, release_identity, upstream_parity
+from .data import CROP, SPLIT_SIZES, Source, cohort, index_splits, release_identity, upstream_parity
 from .evaluate import GEO, HAND, DevelopmentEvaluator
 from .masks import policy
 from .optimize import FullDecoder, StudyTrainer, initialize
@@ -43,7 +43,8 @@ def config(path):
     defaults = yaml.safe_load((ROOT / "study.yaml").read_text())
     cfg = merge(defaults, yaml.safe_load(path.read_text()) if path else {})
     names = cfg["candidates"]
-    if (len(names) != len(set(names)) or "J-only" not in names or len(names) < 2
+    if (len(names) != len(set(names)) or "J-only" not in names
+            or (len(names) < 2 and not cfg.get("per_corpus_flow_updates"))
             or any(not n or any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
                                 "0123456789_-" for c in n) for n in names)):
         raise ValueError("Require unique safe candidate names including J-only")
@@ -135,7 +136,7 @@ class Study:
                                             args.csl_fps)
         train, val = self.data["train"], self.data["val"]
         n_train, n_val = (sum(c.item["src"] == "phoenix" for c in rows) for rows in (train, val))
-        if "phoenix" in cfg["corpora"] and (n_train, n_val) != (7092, 519):
+        if "phoenix" in cfg["corpora"] and (n_train, n_val) != SPLIT_SIZES["phoenix"][:2]:
             raise ValueError(f"Expected the full PHOENIX train/development cohort, got {(n_train, n_val)}")
         self.val_all = val
         self.bt_specs = cfg.get("internal_bt")
@@ -268,10 +269,13 @@ class Study:
             self.scorer = DevelopmentEvaluator(self.trainer, self.dev_clean, bt=bt)
         return self.scorer
 
-    def duration(self):
+    def duration(self, *, directory=None, identity=None):
         t = self.trainer
         cfg = self.cfg
-        directory = self.output / f"seed{t.seed}" / "length"
+        if directory is None:
+            directory = self.output / f"seed{t.seed}" / "length"
+        if identity is None:
+            identity = self.identity
         schedule = self.hp["stages"]["length"]
         model = initialize(t.seed + 200, lambda: t.make_duration(self.data["train"]))
         opts = interval_grid(cfg["length_updates"], cfg["length_eval_every"])
@@ -289,7 +293,7 @@ class Study:
             return row
 
         t.optimize("LENGTH", model, self.clean_source, cfg["length_updates"], schedule, directory,
-                   self.identity, seed_offset=200, snapshots=opts,
+                   identity, seed_offset=200, snapshots=opts,
                    checkpoint_every=cfg["length_eval_every"], callback=validate)
         best = min((read_json(directory / f"dev{s:06d}.json") for s in opts),
                    key=lambda row: (row["mae_seconds"], row["step"]))
