@@ -29,10 +29,10 @@ from torch.nn import functional as F
 from slp import geometry as so3
 from slp.skeleton_fk import SkeletonFK
 
-from .autoencoder import LatentSpace
-from .data import MANUAL_DIM, N_MANUAL_GROUPS, PoseDataset, load_stats, valid_frames, with_velocity
-from .jepa import FrameEncoder, JointTimeEncoder, Standardizer, frame_features, pad_to_patch
-from .training import make_loader
+from ..architecture.autoencoder import LatentSpace
+from ..data_and_masking.data import MANUAL_DIM, N_MANUAL_GROUPS, PoseDataset, load_stats, valid_frames, with_velocity
+from ..architecture.jepa import FrameEncoder, JointTimeEncoder, Standardizer, frame_features, pad_to_patch
+from ..data_and_masking.training import make_loader
 
 PROBE_WEIGHTS = {
     "fingertip_mm": 0.40,

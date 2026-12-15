@@ -20,7 +20,7 @@ import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
 
-from .data import (
+from ..data_and_masking.data import (
     MANUAL_PART_GROUPS,
     N_GROUPS,
     N_MANUAL_GROUPS,
@@ -29,7 +29,7 @@ from .data import (
     valid_frames,
     with_velocity,
 )
-from .layers import JointTimeStack, SafeGraphAttention, Transformer, init_weights, masked_mean, sinusoidal_table
+from ..data_and_masking.layers import JointTimeStack, SafeGraphAttention, Transformer, init_weights, masked_mean, sinusoidal_table
 
 ARCH_KEYS = (
     "width",

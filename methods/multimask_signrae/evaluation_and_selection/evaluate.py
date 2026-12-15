@@ -27,8 +27,8 @@ import torch
 from slp import geometry as so3
 from slp.skeleton_fk import FEAT_TO_SMPLX, SkeletonFK
 
-from .data import MANUAL_DIM, POSE_DIM, load_stats, neutral_face_normalized
-from .masking import rng_for
+from ..data_and_masking.data import MANUAL_DIM, POSE_DIM, load_stats, neutral_face_normalized
+from ..data_and_masking.masking import rng_for
 
 SOKE_SHAPE = [
     -0.07284723, 0.1795129, -0.27608207, 0.135155, 0.10748172,

@@ -30,8 +30,8 @@ import numpy as np
 import torch
 import yaml
 
-from .autoencoder import LatentSpace
-from .data import (
+from ..architecture.autoencoder import LatentSpace
+from ..data_and_masking.data import (
     ConcatSplit,
     canonical_hash,
     load_split,
@@ -40,15 +40,15 @@ from .data import (
     stats_hash,
     stratified_cohort,
 )
-from .evaluate import (
+from ..evaluation_and_selection.evaluate import (
     SMPLXJoints,
     evaluate_predictions,
     is_uniform_native_clip,
     shuffled_captions,
     verify_soke_parity,
 )
-from .jepa import FrameEncoder, JointTimeJEPA, SignJEPA, default_manual_graph_distances
-from .masking import (
+from ..architecture.jepa import FrameEncoder, JointTimeJEPA, SignJEPA, default_manual_graph_distances
+from ..data_and_masking.masking import (
     LEGACY_POLICIES,
     MaskPolicy,
     calibrate_motion_and_mask_bank,
@@ -57,14 +57,14 @@ from .masking import (
     resolve_policy,
     save_mask_bank,
 )
-from .method import Method
-from .probe import (
+from ..architecture.method import Method
+from ..evaluation_and_selection.probe import (
     PROBE_WEIGHTS,
     evaluate_ridge_probe,
     evaluate_ridge_probe_joint_time,
     latent_spectrum_report,
 )
-from .select import (
+from ..evaluation_and_selection.select import (
     GEO_WEIGHTS,
     GEO_WEIGHTS_EQUAL,
     GEO_WEIGHTS_HAND_HEAVY,
@@ -77,7 +77,7 @@ from .select import (
     rank_transfer,
     representation_guards,
 )
-from .stages import (
+from ..architecture.stages import (
     calibrate,
     encode_split,
     file_sha256,
@@ -89,7 +89,7 @@ from .stages import (
     train_full_h,
     train_jepa,
 )
-from .training import RunContext
+from ..data_and_masking.training import RunContext
 
 REGISTRY_COLUMNS = (
     "study", "method", "candidate", "policy_hash", "seed", "phase", "stage",

@@ -29,8 +29,8 @@ import numpy as np
 import torch
 import yaml
 
-from .autoencoder import LatentSpace
-from .data import (
+from ..architecture.autoencoder import LatentSpace
+from ..data_and_masking.data import (
     ConcatSplit,
     load_split,
     load_stats,
@@ -38,7 +38,7 @@ from .data import (
     stats_hash,
     stratified_cohort,
 )
-from .evaluate import (
+from ..evaluation_and_selection.evaluate import (
     SMPLXJoints,
     evaluate_predictions,
     is_uniform_native_clip,
@@ -46,11 +46,11 @@ from .evaluate import (
     shuffled_captions,
     verify_soke_parity,
 )
-from .jepa import JointTimeJEPA, SignJEPA
-from .masking import calibrate_motion_and_mask_bank, load_mask_bank, save_mask_bank
-from .method import Method
-from .probe import evaluate_ridge_probe, evaluate_ridge_probe_joint_time
-from .select import (
+from ..architecture.jepa import JointTimeJEPA, SignJEPA
+from ..data_and_masking.masking import calibrate_motion_and_mask_bank, load_mask_bank, save_mask_bank
+from ..architecture.method import Method
+from ..evaluation_and_selection.probe import evaluate_ridge_probe, evaluate_ridge_probe_joint_time
+from ..evaluation_and_selection.select import (
     GEO_WEIGHTS,
     e_geo,
     generation_guards,
@@ -58,7 +58,7 @@ from .select import (
     paired_cluster_bootstrap,
     promote_candidates,
 )
-from .stages import (
+from ..architecture.stages import (
     calibrate,
     file_sha256,
     load_jepa,
@@ -70,10 +70,10 @@ from .stages import (
     train_jepa,
 )
 from .study import MultiFidelityStudy, estimate_study_budget
-from .training import RunContext
+from ..data_and_masking.training import RunContext
 
-CONFIG = Path(__file__).with_name("config.yaml")
-STUDY_CONFIG = Path(__file__).with_name("study.yaml")
+CONFIG = Path(__file__).resolve().parents[1] / "config.yaml"
+STUDY_CONFIG = Path(__file__).resolve().parents[1] / "study.yaml"
 SOKE_ROOT = Path("third_party/SOKE")
 ASSETS = SOKE_ROOT / "deps"
 

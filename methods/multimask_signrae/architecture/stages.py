@@ -27,7 +27,7 @@ from torch.utils.data import DataLoader
 from slp import geometry as so3
 
 from .autoencoder import FullHDecoder, LatentSpace, autoencoder_losses, full_h_losses
-from .data import (
+from ..data_and_masking.data import (
     MANUAL_DIM,
     N_MANUAL_GROUPS,
     Batch,
@@ -45,8 +45,8 @@ from .jepa import (
     default_manual_graph_distances,
     teacher_momentum,
 )
-from .masking import MaskPolicy
-from .training import (
+from ..data_and_masking.masking import MaskPolicy
+from ..data_and_masking.training import (
     RunContext,
     capture_rng_state,
     evaluate_loader,

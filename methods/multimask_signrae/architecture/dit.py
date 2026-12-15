@@ -8,8 +8,8 @@ import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
 
-from .layers import Attention, CrossAttention, sinusoidal_table
-from .text import masked_pool
+from ..data_and_masking.layers import Attention, CrossAttention, sinusoidal_table
+from ..data_and_masking.text import masked_pool
 
 
 def modulate(x: Tensor, shift: Tensor, scale: Tensor) -> Tensor:

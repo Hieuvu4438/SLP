@@ -23,7 +23,7 @@ from torch.nn import functional as F
 
 from slp import geometry as so3
 
-from .data import (
+from ..data_and_masking.data import (
     FACE_DIM,
     MANUAL_DIM,
     MANUAL_PART_GROUPS,
@@ -43,7 +43,7 @@ from .jepa import (
     default_manual_graph_distances,
     frame_features,
 )
-from .layers import Attention, Transformer, init_weights, masked_mean
+from ..data_and_masking.layers import Attention, Transformer, init_weights, masked_mean
 
 
 class Compressor(nn.Module):

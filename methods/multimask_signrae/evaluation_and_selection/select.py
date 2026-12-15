@@ -19,7 +19,7 @@ from typing import Any
 import numpy as np
 from scipy.stats import kendalltau, spearmanr
 
-from .masking import rng_for
+from ..data_and_masking.masking import rng_for
 from .probe import PROBE_WEIGHTS
 
 GEO_WEIGHTS = {
