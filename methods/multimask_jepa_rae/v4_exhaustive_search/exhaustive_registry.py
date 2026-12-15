@@ -3,10 +3,10 @@
 import numpy as np
 
 from ..pose import PARTS
-from ..v2 import masks as v2masks
-from ..v2.audit import metadata_window, motion_tracks, observed_patches
-from . import extensions, families as fam, mask_audit
-from .study import AffinityTrainer
+from ..v2_controlled_native25 import masks as v2masks
+from ..v2_controlled_native25.audit import metadata_window, motion_tracks, observed_patches
+from ..v3_affinity_guided import extensions, families as fam, mask_audit
+from ..v3_affinity_guided.study import AffinityTrainer
 
 
 EXTENDED = (*fam.CORE, "Mj", "KA", "KB")

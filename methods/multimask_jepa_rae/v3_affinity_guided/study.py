@@ -35,20 +35,20 @@ from ..method import save_inference
 from ..pose import PARTS
 from ..soke_eval import sha256, write_json
 from ..training import atomic_torch_save
-from ..v2 import masks as v2masks
-from ..v2.audit import calibrate as v2_calibrate
-from ..v2.audit import metadata_window, motion_tracks, observed_patches
-from ..v2.back_translation import compare, verify_specs
-from ..v2.data import CROP, Source, cohort, index_splits, release_identity, upstream_parity
-from ..v2.evaluate import GEO, HAND
+from ..v2_controlled_native25 import masks as v2masks
+from ..v2_controlled_native25.audit import calibrate as v2_calibrate
+from ..v2_controlled_native25.audit import metadata_window, motion_tracks, observed_patches
+from ..v2_controlled_native25.back_translation import compare, verify_specs
+from ..v2_controlled_native25.data import CROP, Source, cohort, index_splits, release_identity, upstream_parity
+from ..v2_controlled_native25.evaluate import GEO, HAND
 from ..flow import flow_training_pair, velocity_loss
-from ..v2.optimize import StudyTrainer, frame_intervals, initialize
-from ..v2.paper_eval import write_paper_bundle
-from ..v2.parity import verify
-from ..v2.probe import PROBE_WEIGHTS, latent_report
-from ..v2.select import (generation_guards, macro_geo, paired_delta, rank_transfer,
+from ..v2_controlled_native25.optimize import StudyTrainer, frame_intervals, initialize
+from ..v2_controlled_native25.paper_eval import write_paper_bundle
+from ..v2_controlled_native25.parity import verify
+from ..v2_controlled_native25.probe import PROBE_WEIGHTS, latent_report
+from ..v2_controlled_native25.select import (generation_guards, macro_geo, paired_delta, rank_transfer,
                          representation_guards, weighted_log)
-from ..v2.study import Study, freeze, merge, read_json
+from ..v2_controlled_native25.study import Study, freeze, merge, read_json
 from . import (analysis, boundaries, extensions, mask_audit, measure, proxies, ranking, relations,
                tracks, transfer)
 from . import families as fam

@@ -31,9 +31,9 @@ import yaml
 from slp.skeleton_fk import SkeletonFK
 
 from ..soke_eval import SOKE_ROOT, sha256, write_json
-from ..v2.evaluate import GEO
-from ..v2.select import weighted_log
-from ..v2.study import merge
+from ..v2_controlled_native25.evaluate import GEO
+from ..v2_controlled_native25.select import weighted_log
+from ..v2_controlled_native25.study import merge
 from . import frame_measure, transfer
 from .frame_policy import frame_random_bank
 from .signrae_export import selection

@@ -17,7 +17,7 @@ from slp.data.sign_smplx import madis_crop
 from slp.evaluation.smplx_fk import soke_stats
 from slp.paths import PROJECT_ROOT
 
-from .method import load_inference, predict
+from ..v1_legacy_20fps.method import load_inference, predict
 from .pose import export_soke, resample_features
 
 SOKE_ROOT = PROJECT_ROOT / "third_party/SOKE"

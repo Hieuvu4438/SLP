@@ -33,7 +33,7 @@ from methods.multimask_jepa_rae.affinity_v3.ssl_slp.jepa import SignJEPA
 from methods.multimask_jepa_rae.soke_eval import SOKE_ROOT
 
 ROOT = Path(__file__).resolve().parents[2]
-PACKAGE = ROOT / "methods/multimask_jepa_rae/affinity_v3/ssl_slp"
+PACKAGE = ROOT / "methods/multimask_jepa_rae/v3_affinity_guided/ssl_slp"
 ASSETS = SOKE_ROOT / "deps"
 HAS_ASSETS = (ASSETS / "smpl_models" / "smplx").exists() and (ASSETS / "stats").exists()
 CORE = {"J": 20.0, "H": 20.0, "C_h": 20.0, "W": 20.0, "T": 20.0}

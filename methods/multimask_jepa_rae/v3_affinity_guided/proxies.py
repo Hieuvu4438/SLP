@@ -29,8 +29,8 @@ from torch.nn import functional as F
 
 from ..data import collate
 from ..pose import PARTS
-from ..v2.optimize import frame_intervals
-from ..v2.probe import fit_ridge
+from ..v2_controlled_native25.optimize import frame_intervals
+from ..v2_controlled_native25.probe import fit_ridge
 
 GEO_COMPONENTS = ("geo", "hand", "location", "velocity")
 REPORTED_COMPONENTS = ("rot6", "geo", "fk", "hand", "location", "velocity")

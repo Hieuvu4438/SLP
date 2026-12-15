@@ -26,10 +26,10 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from ..v2.audit import metadata_window, motion_tracks
-from ..v2.audit import observed_patches as _observed
-from ..v2.data import cohort
-from ..v2.masks import FAMILIES, length_bin, rng_for, sample, segment_template, summarize
+from ..v2_controlled_native25.audit import metadata_window, motion_tracks
+from ..v2_controlled_native25.audit import observed_patches as _observed
+from ..v2_controlled_native25.data import cohort
+from ..v2_controlled_native25.masks import FAMILIES, length_bin, rng_for, sample, segment_template, summarize
 
 REQUIRED_PROVENANCE = ("segmentor", "version", "alignment", "training_data")
 EVENT_FAMILIES = {"S", "B", "S0", "B0"}

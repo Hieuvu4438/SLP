@@ -22,8 +22,8 @@ from pathlib import Path
 import torch
 
 from ..soke_eval import PHOENIX_RAW, SOKE_ROOT
-from ..v2.__main__ import locked_test
-from ..v2.data import DEFAULT_PACKED
+from ..v2_controlled_native25.__main__ import locked_test
+from ..v2_controlled_native25.data import DEFAULT_PACKED
 from . import families as fam
 from . import ssl_transfer
 from .signrae_export import export
@@ -90,7 +90,7 @@ def main(argv=None):
         return
     if args.action == "policies":
         if args.exhaustive:
-            from .exhaustive import exhaustive_config, registry
+            from ..v4_exhaustive_search.exhaustive import exhaustive_config, registry
 
             cfg = exhaustive_config(args.config)
             print(json.dumps(registry(cfg["exhaustive"]["extended8"]), indent=2))
@@ -111,7 +111,7 @@ def main(argv=None):
         if args.action == "run":
             report = AffinityStudy(args).execute(args.until)
         elif args.action == "exhaustive":
-            from .exhaustive import ExhaustiveStudy
+            from ..v4_exhaustive_search.exhaustive import ExhaustiveStudy
 
             report = ExhaustiveStudy(args).execute(args.until, retry_failed=args.retry_failed)
         elif args.action == "ssl":

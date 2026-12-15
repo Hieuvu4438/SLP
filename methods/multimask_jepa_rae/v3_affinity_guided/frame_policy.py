@@ -19,7 +19,7 @@ import numpy as np
 import torch
 
 from ..pose import PARTS
-from ..v2 import masks as v2masks
+from ..v2_controlled_native25 import masks as v2masks
 from . import families as fam
 from . import mask_audit
 from .ssl_slp.data import N_GROUPS, N_MANUAL_GROUPS

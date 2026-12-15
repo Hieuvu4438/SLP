@@ -13,12 +13,12 @@ from scipy.optimize import linear_sum_assignment
 from slp.data.sign_smplx import load_sign_smplx_split
 from slp.paths import PROJECT_ROOT
 
-from .data import BatchSource, collate, index_clips, load_clip
-from .diagnostics import clip_subset, linear_probe
+from ..backbone.data import BatchSource, collate, index_clips, load_clip
+from ..backbone.diagnostics import clip_subset, linear_probe
 from .method import decode_latents, load_inference, sample_latents
-from .pose import export_soke
-from .soke_eval import sha256, write_json
-from .training import Trainer
+from ..backbone.pose import export_soke
+from ..backbone.soke_eval import sha256, write_json
+from ..backbone.training import Trainer
 
 
 def load_state(run, name, identity):

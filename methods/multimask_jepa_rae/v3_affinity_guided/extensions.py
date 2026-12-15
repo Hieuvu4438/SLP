@@ -23,7 +23,7 @@ of the encoder, predictor or generator.
 import numpy as np
 
 from ..pose import PARTS
-from ..v2.masks import JOINTS, block, legal, rng_for
+from ..v2_controlled_native25.masks import JOINTS, block, legal, rng_for
 
 CS_SECONDS = (.16, .24, .32, .40)
 KA_SECONDS = (.16, .24, .32)

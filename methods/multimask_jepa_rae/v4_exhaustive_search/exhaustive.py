@@ -11,22 +11,22 @@ import torch
 import yaml
 
 from ..soke_eval import sha256, write_json
-from ..v2.audit import observed_patches
-from ..v2.data import cohort
-from ..v2.evaluate import GEO, HAND
-from ..v2.optimize import initialize
-from ..v2.probe import PROBE_WEIGHTS
-from ..v2.select import macro_geo, representation_guards, weighted_log
-from ..v2.study import freeze, read_json
+from ..v2_controlled_native25.audit import observed_patches
+from ..v2_controlled_native25.data import cohort
+from ..v2_controlled_native25.evaluate import GEO, HAND
+from ..v2_controlled_native25.optimize import initialize
+from ..v2_controlled_native25.probe import PROBE_WEIGHTS
+from ..v2_controlled_native25.select import macro_geo, representation_guards, weighted_log
+from ..v2_controlled_native25.study import freeze, read_json
 from . import exhaustive_schedule as schedule
 from . import exhaustive_signals as signals
-from . import mask_audit, ranking, transfer
+from ..v3_affinity_guided import mask_audit, ranking, transfer
 from .exhaustive_registry import ExhaustiveTrainer, registry
-from .study import ROOT, AffinityStudy, config, write_csv, write_jsonl, write_parquet
+from ..v3_affinity_guided.study import AffinityStudy, config, write_csv, write_jsonl, write_parquet
 
 
 def exhaustive_config(path):
-    cfg = config(path, overrides=yaml.safe_load((ROOT / "exhaustive.yaml").read_text()))
+    cfg = config(path, overrides=yaml.safe_load((Path(__file__).with_name("exhaustive.yaml")).read_text()))
     if cfg["affinity"]["proxy_txt"] is False:
         cfg["affinity"]["proxy_txt"] = "off"
     options = cfg["exhaustive"]

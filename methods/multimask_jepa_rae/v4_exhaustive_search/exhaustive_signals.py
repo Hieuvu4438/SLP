@@ -7,10 +7,10 @@ import numpy as np
 import torch
 
 from ..soke_eval import sha256
-from . import analysis, families, measure, proxies, ranking
-from .affinity import array, cosine, first_order, group_gradient, incoming, relative_change
-from .affinity import summarize_incoming, weight_vector
-from .study import read_jsonl, write_jsonl, write_parquet
+from ..v3_affinity_guided import analysis, families, measure, proxies, ranking
+from ..v3_affinity_guided.affinity import array, cosine, first_order, group_gradient, incoming, relative_change
+from ..v3_affinity_guided.affinity import summarize_incoming, weight_vector
+from ..v3_affinity_guided.study import read_jsonl, write_jsonl, write_parquet
 
 
 def group_rows(obs, policies):

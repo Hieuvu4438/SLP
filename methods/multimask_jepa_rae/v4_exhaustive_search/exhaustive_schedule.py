@@ -2,8 +2,8 @@
 
 import itertools
 
-from ..v2.masks import rng_for
-from . import families as fam, ranking, transfer
+from ..v2_controlled_native25.masks import rng_for
+from ..v3_affinity_guided import families as fam, ranking, transfer
 
 LADDER = {"L1": "A", "L2": "B", "L3": "C", "L4": "X", "L5": "D"}
 

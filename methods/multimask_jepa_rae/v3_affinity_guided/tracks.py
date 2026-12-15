@@ -27,7 +27,7 @@ from slp import geometry as so3
 from ..codec import Compressor, Decoder
 from ..encoder import patch_views
 from ..pose import PARTS, Standardizer, part_mean
-from ..v2.masks import rng_for
+from ..v2_controlled_native25.masks import rng_for
 
 BODY_DIM, HAND_DIM = 10 * 6, 15 * 6
 

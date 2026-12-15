@@ -20,8 +20,8 @@ from dataclasses import dataclass
 import numpy as np
 
 from ..pose import PARTS
-from ..v2 import masks as v2masks
-from ..v2.masks import JOINTS, Mask, block, fractional_span, legal, random_mask, rng_for
+from ..v2_controlled_native25 import masks as v2masks
+from ..v2_controlled_native25.masks import JOINTS, Mask, block, fractional_span, legal, random_mask, rng_for
 
 CORE = ("J", "H", "C_h", "W", "T")
 BASELINE = "R"

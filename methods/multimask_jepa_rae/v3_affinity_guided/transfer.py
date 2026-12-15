@@ -11,8 +11,8 @@ import math
 import numpy as np
 from scipy.stats import kendalltau, pearsonr, spearmanr
 
-from ..v2.evaluate import GEO
-from ..v2.select import paired_delta
+from ..v2_controlled_native25.evaluate import GEO
+from ..v2_controlled_native25.select import paired_delta
 from .families import candidate_id, families_of
 
 MARGIN = -math.log(.98)  # 2% relative geometric composite, ~0.0202 in Q units
@@ -198,8 +198,8 @@ def linear_contrast(arms, coefficients, *, seed, draws, weights=GEO):
     """
     from collections import defaultdict
 
-    from ..v2.masks import rng_for
-    from ..v2.select import cluster
+    from ..v2_controlled_native25.masks import rng_for
+    from ..v2_controlled_native25.select import cluster
 
     if abs(sum(coefficients)) > 1e-12 or len(arms) != len(coefficients):
         raise ValueError("A linear contrast needs coefficients summing to zero, one per arm")

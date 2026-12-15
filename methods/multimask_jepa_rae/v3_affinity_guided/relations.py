@@ -21,7 +21,7 @@ separate family (file 06 §5.1: "do not train both").
 
 import numpy as np
 
-from ..v2.masks import block
+from ..v2_controlled_native25.masks import block
 
 SPAN_SECONDS = (.16, .24, .32)
 FAMILIES = ("HH", "HB", "FF")

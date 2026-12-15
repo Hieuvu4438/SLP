@@ -10,8 +10,8 @@ import torch
 from slp.evaluation.metrics import cluster_bootstrap_ci
 from slp.evaluation.smplx_fk import SMPLXJoints
 
-from .scoring import hand_kinematics, score_tracks, sequence_joints
-from .soke_eval import write_json
+from ..backbone.scoring import hand_kinematics, score_tracks, sequence_joints
+from ..backbone.soke_eval import write_json
 
 PAIRINGS = {
     "generation_minus_codec": ("flow_best_fixed", "codec_c3"),

@@ -27,9 +27,9 @@ from ..data import Batch, collate
 from ..encoder import patch_views
 from ..jepa import gather
 from ..pose import PART_IDS, part_per_sample, weight_mean
-from ..v2.audit import observed_patches
-from ..v2.data import cohort
-from ..v2.masks import rng_for
+from ..v2_controlled_native25.audit import observed_patches
+from ..v2_controlled_native25.data import cohort
+from ..v2_controlled_native25.masks import rng_for
 from .affinity import jsonable
 from .families import sample_family
 
@@ -515,7 +515,7 @@ class MAEMeter(Meter):
         x = self.trainer.normalized(batch).float()
         sub = take(batch, rows)
         visible = {f: masks[f][0][rows].to(self.device) for f in self.families}
-        from ..v2.optimize import frame_intervals
+        from ..v2_controlled_native25.optimize import frame_intervals
         dt = frame_intervals(cpu, self.device)[rows]
         return (x[rows], sub, visible, dt), rows
 

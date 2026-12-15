@@ -22,8 +22,8 @@ import torch
 
 from ..encoder import patch_views
 from ..soke_eval import sha256, write_json
-from ..v2.optimize import initialize
-from ..v2.study import read_json
+from ..v2_controlled_native25.optimize import initialize
+from ..v2_controlled_native25.study import read_json
 from . import analysis, measure, ranking, tracks, transfer
 from .affinity import jsonable
 from . import families as fam
@@ -308,8 +308,8 @@ class TrackRuns:
 
     def judge_plain(self, rows, results, reference="J-only"):
         """E_geo vs the same-track J and generation guards (no representation probe)."""
-        from ..v2.select import generation_guards, macro_geo, paired_delta
-        from ..v2.evaluate import GEO
+        from ..v2_controlled_native25.select import generation_guards, macro_geo, paired_delta
+        from ..v2_controlled_native25.evaluate import GEO
         ref = results[reference]["predicted"]
         scored = {}
         for name, row in rows.items():

@@ -66,7 +66,7 @@ wait_gpu() {
   done
 }
 
-cli=("$python_bin" -m methods.multimask_jepa_rae.affinity_v3 exhaustive
+cli=("$python_bin" -m methods.multimask_jepa_rae.v4_exhaustive_search exhaustive
   --output "$job/study" --config "$config" --cpu-threads "${SLP_EXHAUSTIVE_CPU_THREADS:-4}")
 if [[ ${SLP_EXHAUSTIVE_RETRY_FAILED:-0} == 1 ]]; then cli+=(--retry-failed); fi
 if [[ ! -e "$job/study/shared/policy_mask_audit.json" ]]; then

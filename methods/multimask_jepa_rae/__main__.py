@@ -15,11 +15,11 @@ from slp.paths import PROJECT_ROOT
 from slp.utils.git import git_info
 from slp.utils.seed import set_seed
 
-from .data import index_clips, load_clip
-from .pose import export_soke
-from .method import load_inference, load_training_splits, predict, save_inference
-from .soke_eval import PHOENIX_RAW, SOKE_ROOT, evaluate_phoenix, soke_bleu_from_hypotheses
-from .training import STAGES, Trainer
+from .backbone.data import index_clips, load_clip
+from .backbone.pose import export_soke
+from .v1_legacy_20fps.method import load_inference, load_training_splits, predict, save_inference
+from .backbone.soke_eval import PHOENIX_RAW, SOKE_ROOT, evaluate_phoenix, soke_bleu_from_hypotheses
+from .backbone.training import STAGES, Trainer
 
 
 def data_configs(names):

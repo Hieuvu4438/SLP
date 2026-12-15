@@ -13,11 +13,11 @@ from slp.data.sign_smplx import load_sign_smplx_split
 from slp.paths import PROJECT_ROOT
 from slp.utils.seed import set_seed
 
-from .data import BatchSource, index_clips
-from .flow import Duration, flow_training_pair, velocity_loss
+from ..backbone.data import BatchSource, index_clips
+from ..backbone.flow import Duration, flow_training_pair, velocity_loss
 from .method import save_inference
-from .soke_eval import sha256, write_json
-from .training import Trainer
+from ..backbone.soke_eval import sha256, write_json
+from ..backbone.training import Trainer
 
 
 def endpoint_crop(path, predicted, tau, lengths, patch, window_frames, generator):
