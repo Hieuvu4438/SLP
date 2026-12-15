@@ -1,0 +1,180 @@
+% Mỗi kiểu che được đặt tên đầy đủ; không dùng ký hiệu rút gọn trên slide.
+\tikzset{
+  gridbase/.style={draw=white,line width=.4pt,fill=Rule!65!white},
+  gridmask/.style={draw=white,line width=.4pt,fill=MyOrange}
+}
+% \maskgrid{x-offset}{danh sách hàng đầu/hàng cuối/cột đầu/cột cuối}
+\newcommand{\maskgrid}[2]{%
+  \begin{scope}[shift={(#1,0)}]
+    \foreach \r in {1,...,5}{\foreach \c in {1,...,10}{
+      \path[gridbase] ({(\c-1)*.19},{-(\r-1)*.27}) rectangle ({\c*.19},{-\r*.27});}}
+    \foreach \ra/\rb/\ca/\cb in {#2}{
+      \path[gridmask] ({(\ca-1)*.19},{-(\ra-1)*.27}) rectangle ({\cb*.19},{-\rb*.27});}
+  \end{scope}}
+
+\section{Multimasking for SSL Encoder}
+
+\begin{frame}{Multimasking Strategies}
+  \lead{Mỗi kiểu che đặt ra một bài toán dự đoán khác nhau, nên encoder phải học những kiến thức khác nhau.}
+  \vspace{.20cm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.30\textwidth}
+      \tier{Một kiểu che dễ bị đi tắt}
+      \par\medskip
+      Chỉ che khối thời gian ngắn thì encoder có thể nội suy từ khung trước và sau. Chỉ che cả quỹ đạo một khớp thì encoder không học cách nối các khung liền kề.
+    \end{column}
+    \begin{column}{.30\textwidth}
+      \tier{Ký hiệu có nhiều tầng thông tin}
+      \par\medskip
+      Ngôn ngữ học ký hiệu mô tả mỗi dấu qua hình tay, hướng lòng bàn tay, vị trí ký và chuyển động. Mỗi tầng ẩn trong một vùng cơ thể và một khoảng thời gian khác nhau.
+    \end{column}
+    \begin{column}{.31\textwidth}
+      \tier{Trộn các kiểu che để phủ nhiều tầng}
+      \par\medskip
+      Mỗi kiểu che nhắm vào một tầng thông tin. Khi trộn, encoder gặp đủ loại bài toán nên khó đi tắt bằng một mẹo duy nhất.
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Masking Strategies}
+  \centering
+  \begin{tikzpicture}
+    \foreach \y/\name in {1/Thân,2/Cánh tay,3/Cổ tay,4/Ngón 1--2,5/Ngón 3--5}{
+      \node[tensor,anchor=east,font=\tiny] at (-.05,{-(\y-.5)*.27}) {\name};}
+    \maskgrid{0}{1/1/1/10,5/5/1/10}
+    \maskgrid{2.55}{4/4/3/8}
+    \maskgrid{5.10}{4/5/3/7}
+    \maskgrid{7.65}{2/3/3/7}
+    \maskgrid{10.20}{1/5/4/6}
+    \foreach \x/\t in {0/{Che quỹ đạo\\khớp},2.55/{Che chuỗi\\ngón tay},5.10/{Che bàn tay\\theo đoạn},7.65/{Che cánh tay\\theo đoạn},10.20/{Che khối\\thời gian}}{
+      \node[font=\scriptsize\bfseries,color=DeepOrange,align=center,anchor=north,text width=1.95cm] at ({\x+.95},-1.42) {\t};}
+    \draw[stagearrow] (0,.2) -- (1.9,.2) node[midway,above,tensor]{thời gian};
+  \end{tikzpicture}
+  \par\vspace{.12cm}\raggedright
+  {\fontsize{7.6}{9}\selectfont
+  \renewcommand{\arraystretch}{1.05}
+  \begin{tabular}{@{}p{3.0cm}p{11.15cm}@{}}
+    \textbf{Quỹ đạo khớp} & 8--12 trong 40 khớp (2--3 khớp thân, còn lại ở tay), che suốt cả clip. \\
+    \textbf{Chuỗi ngón tay} & 1--2 chuỗi ngón mỗi bên. 70\% trường hợp che một đoạn 25--60\% clip, 30\% che cả clip. \\
+    \textbf{Bàn tay theo đoạn} & Cả 15 khớp ngón của một tay trong đoạn 20--50\% clip. Cổ tay vẫn thấy, giữ khung hình hai đầu. \\
+    \textbf{Cánh tay theo đoạn} & Cổ tay, hoặc khuỷu và cổ tay, hoặc vai, khuỷu và cổ tay (ba mức xác suất đều nhau) trong đoạn 20--50\% clip. Ngón tay vẫn thấy. \\
+    \textbf{Khối thời gian} & Cả 40 khớp trong một khối ngắn (0,2--0,4 s), vừa (0,5--0,8 s) hoặc dài (0,9--1,5 s), giữ ngữ cảnh hai đầu. \\
+  \end{tabular}}
+  \par\smallskip
+  \hint{Ô cam: phần bị che. Hình chỉ mang tính minh họa.}
+\end{frame}
+
+\begin{frame}{Roles and Expected Representations}
+  \relax
+  {\fontsize{7.6}{9.2}\selectfont
+  \renewcommand{\arraystretch}{1.12}
+  \begin{tabular}{@{}>{\raggedright\arraybackslash}p{2.8cm}>{\raggedright\arraybackslash}p{5.5cm}>{\raggedright\arraybackslash}p{5.7cm}@{}}
+    \toprule
+    \textbf{Kiểu che} & \textbf{Encoder phải làm gì} & \textbf{Mong muốn học được} \\
+    \midrule
+    \textbf{Quỹ đạo khớp} & Đoán khớp bị mất suốt clip chỉ từ các khớp còn lại. Không có khung kề để nội suy. & Sự phối hợp giữa các bộ phận: tay với thân, tay này với tay kia. \\
+    \textbf{Chuỗi ngón tay} & Đoán ngón bị che từ các ngón còn lại và các khung kề. & Cấu trúc hình tay: các ngón cùng tạo nên một hình, và hình đổi dần theo thời gian. \\
+    \textbf{Bàn tay theo đoạn} & Đoán cả hình tay khi biết vị trí cổ tay, tay kia và thân. & Hình tay phụ thuộc ngữ cảnh (tay còn lại, thân) và cách hình tay chuyển tiếp. \\
+    \textbf{Cánh tay theo đoạn} & Đoán hướng và vị trí của tay khi chỉ thấy hình tay. & Hướng lòng bàn tay và vị trí ký trong không gian ký hiệu. \\
+    \textbf{Khối thời gian} & Đoán chuyển động nối giữa hai tư thế ở hai đầu khối. & Động học và nhịp: đường đi giữa các dấu, tốc độ, độ liền mạch. \\
+    \bottomrule
+  \end{tabular}}
+\end{frame}
+
+\begin{frame}{Complementarity of Masking Strategies}
+  \lead{Mỗi kiểu che nhắm chủ yếu vào một tầng thông tin của ký hiệu.}
+  \centering
+  {\footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \renewcommand{\arraystretch}{1.12}
+  \begin{tabular}{@{}lccccc@{}}
+    \toprule
+    \textbf{Kiểu che} & \textbf{Hình tay} & \textbf{Hướng bàn tay} & \textbf{Vị trí ký} & \textbf{Chuyển động} & \textbf{Phối hợp} \\
+    \midrule
+    Quỹ đạo khớp &  &  &  &  & $\bullet$ \\
+    Chuỗi ngón tay & $\bullet$ &  &  & $\circ$ &  \\
+    Bàn tay theo đoạn & $\bullet$ &  &  &  & $\circ$ \\
+    Cánh tay theo đoạn &  & $\bullet$ & $\bullet$ &  &  \\
+    Khối thời gian &  &  &  & $\bullet$ &  \\
+    \bottomrule
+  \end{tabular}}
+  \par\smallskip
+  \hint{$\bullet$ mục tiêu chính, $\circ$ mục tiêu phụ. ``Phối hợp'' là quan hệ giữa các bộ phận (tay với thân, hai tay). Kỳ vọng từ thiết kế, chưa được xác nhận bằng probe.}
+  \vspace{.08cm}
+  \raggedright\small
+  \begin{itemize}\setlength{\itemsep}{.06cm}
+    \item Không kiểu nào một mình phủ đủ các cột. Quỹ đạo khớp bỏ sót chi tiết từng ngón, khối thời gian chỉ dạy nội suy.
+    \item Trộn nhiều kiểu: mỗi bước encoder gặp một bài toán khác, nên biểu diễn phải dùng được cho nhiều mục đích.
+    \item Câu hỏi mở: trộn những kiểu nào, và bao nhiêu kiểu thì tốt nhất?
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[t]{Candidate Combinations}
+  \hint{31 tổ hợp cấu trúc (5 đơn, 10 cặp, 10 bộ ba, 5 bộ bốn, 1 đủ năm kiểu) và 1 đối chứng ngẫu nhiên, tổng 32. Dấu $\checkmark$: kiểu che có mặt trong tổ hợp. Khớp = quỹ đạo khớp; Ngón = chuỗi ngón tay; Bàn tay = bàn tay theo đoạn; Cánh tay = cánh tay theo đoạn; Thời gian = khối thời gian.}
+  \vspace{.12cm}
+  \centering
+  \fontsize{6.4}{7.2}\selectfont
+  \setlength{\tabcolsep}{3.3pt}
+  \renewcommand{\arraystretch}{1.0}
+  \begin{minipage}[t]{.46\textwidth}\centering
+\begin{tabular}{@{}c*{5}{c}@{}}
+\toprule
+\textbf{\#} & \rotatebox{90}{\textbf{Khớp}} & \rotatebox{90}{\textbf{Ngón}} & \rotatebox{90}{\textbf{Bàn tay}} & \rotatebox{90}{\textbf{Cánh tay}} & \rotatebox{90}{\textbf{Thời gian}} \\
+\midrule
+1 & $\checkmark$ &  &  &  &  \\
+2 &  & $\checkmark$ &  &  &  \\
+3 &  &  & $\checkmark$ &  &  \\
+4 &  &  &  & $\checkmark$ &  \\
+5 &  &  &  &  & $\checkmark$ \\
+6 & $\checkmark$ & $\checkmark$ &  &  &  \\
+7 & $\checkmark$ &  & $\checkmark$ &  &  \\
+8 & $\checkmark$ &  &  & $\checkmark$ &  \\
+9 & $\checkmark$ &  &  &  & $\checkmark$ \\
+10 &  & $\checkmark$ & $\checkmark$ &  &  \\
+11 &  & $\checkmark$ &  & $\checkmark$ &  \\
+12 &  & $\checkmark$ &  &  & $\checkmark$ \\
+13 &  &  & $\checkmark$ & $\checkmark$ &  \\
+14 &  &  & $\checkmark$ &  & $\checkmark$ \\
+15 &  &  &  & $\checkmark$ & $\checkmark$ \\
+16 & $\checkmark$ & $\checkmark$ & $\checkmark$ &  &  \\
+\bottomrule
+\end{tabular}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{.46\textwidth}\centering
+\begin{tabular}{@{}c*{5}{c}@{}}
+\toprule
+\textbf{\#} & \rotatebox{90}{\textbf{Khớp}} & \rotatebox{90}{\textbf{Ngón}} & \rotatebox{90}{\textbf{Bàn tay}} & \rotatebox{90}{\textbf{Cánh tay}} & \rotatebox{90}{\textbf{Thời gian}} \\
+\midrule
+17 & $\checkmark$ & $\checkmark$ &  & $\checkmark$ &  \\
+18 & $\checkmark$ & $\checkmark$ &  &  & $\checkmark$ \\
+19 & $\checkmark$ &  & $\checkmark$ & $\checkmark$ &  \\
+20 & $\checkmark$ &  & $\checkmark$ &  & $\checkmark$ \\
+21 & $\checkmark$ &  &  & $\checkmark$ & $\checkmark$ \\
+22 &  & $\checkmark$ & $\checkmark$ & $\checkmark$ &  \\
+23 &  & $\checkmark$ & $\checkmark$ &  & $\checkmark$ \\
+24 &  & $\checkmark$ &  & $\checkmark$ & $\checkmark$ \\
+25 &  &  & $\checkmark$ & $\checkmark$ & $\checkmark$ \\
+26 & $\checkmark$ & $\checkmark$ & $\checkmark$ & $\checkmark$ &  \\
+27 & $\checkmark$ & $\checkmark$ & $\checkmark$ &  & $\checkmark$ \\
+28 & $\checkmark$ & $\checkmark$ &  & $\checkmark$ & $\checkmark$ \\
+29 & $\checkmark$ &  & $\checkmark$ & $\checkmark$ & $\checkmark$ \\
+30 &  & $\checkmark$ & $\checkmark$ & $\checkmark$ & $\checkmark$ \\
+31 & $\checkmark$ & $\checkmark$ & $\checkmark$ & $\checkmark$ & $\checkmark$ \\
+32 & \multicolumn{5}{c}{\textit{Che ngẫu nhiên theo mảnh}} \\
+\bottomrule
+\end{tabular}
+  \end{minipage}
+\end{frame}
+
+\begin{frame}{Objectives of the SSL Encoder}
+  \lead{Sau bước này ta cần một encoder hiểu chuyển động ký hiệu, không chỉ nhớ lại tư thế.}
+  \vspace{.15cm}
+  \begin{enumerate}\setlength{\itemsep}{.18cm}
+    \item \textbf{Quan hệ không gian} giữa tay, cánh tay, thân và tay đối diện.
+    \item \textbf{Cấu trúc thời gian}: chuyển động liền mạch, nhịp và đường đi giữa hai dấu.
+    \item \textbf{Hình học tay}: hình tay, hướng lòng bàn tay, vị trí ký.
+    \item \textbf{Tính tổng quát}: giữ được qua nhiều người ký và nhiều ngôn ngữ ký hiệu.
+  \end{enumerate}
+  \vspace{.2cm}
+  \hint{Mục tiêu cuối: biểu diễn giúp bộ sinh dựng chuyển động đúng ngữ nghĩa, không chỉ tái tạo lại pose.}
+\end{frame}

@@ -1,0 +1,235 @@
+% Số liệu: outputs/morae_slp/guided_vae/guided_vae_m0_seed0_20261212/probes/stage0 (tập dev, một lần chạy)
+% và log huấn luyện codec trong cùng thư mục. Chỉ số sinh ký hiệu của các nhánh mới chưa có.
+\section{Representation Analysis and Research Questions}
+
+\begin{frame}[t]{Evaluation Protocol}
+  \vspace*{-.12cm}
+  \fontsize{8}{9.1}\selectfont
+  \renewcommand{\arraystretch}{1.32}
+  \begin{tabular}{@{}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{6.1cm}>{\raggedright\arraybackslash}p{5.0cm}@{}}
+    \toprule
+    \textbf{Chỉ số} & \textbf{Cách đo} & \textbf{Cho biết điều gì} \\
+    \midrule
+    \textbf{Gloss mAP} (ngữ nghĩa) & Trung bình đặc trưng đóng băng của cả clip, bộ phân loại tuyến tính đoán 300 gloss phổ biến nhất (đa nhãn), AP trung bình trên dev. Thử ở số chiều gốc và sau PCA về 64 chiều. & Đặc trưng có chứa thông tin về nghĩa của ký hiệu không, so với pose thô và encoder ngẫu nhiên. \\
+    \textbf{Gloss mAP theo lượng nhãn} & Như trên, chỉ dùng 5\% và 20\% nhãn huấn luyện. & Biểu diễn tốt có giúp học khi ít nhãn không. \\
+    \textbf{R\textsuperscript{2} theo pose cục bộ} & Hồi quy tuyến tính đặc trưng của một frame từ pose và vận tốc trong $\pm 2$ frame; R\textsuperscript{2} trên dev. & Cao: đặc trưng gần như là hàm của pose cục bộ. Thấp: có thêm thông tin ngoài pose cục bộ. \\
+    \textbf{Sai số tái tạo (cm)} & Mã hóa rồi giải mã clip dev, qua mô hình SMPL-X ra vị trí khớp; sai số trung bình mỗi khớp (tay so với cổ tay, thân so với xương chậu), chia theo bốn mức tốc độ tay. & Codec giữ được chi tiết hình học đến đâu, và có mất nhiều ở đoạn tay nhanh không. \\
+    \bottomrule
+  \end{tabular}
+  \par\smallskip
+  {\fontsize{7}{8}\selectfont\color{Muted}So sánh: SignJEPA, encoder ngẫu nhiên cùng kiến trúc (3 lần khởi tạo), pose thô, encoder của VAE thuần và AE thuần huấn luyện trên cùng dữ liệu. Tập dev, một lần huấn luyện; khoảng tin cậy 95\% từ lấy mẫu lại clip dev.\par}
+\end{frame}
+
+\begin{frame}[t]{Semantic Content: Gloss Probe}
+  \vspace*{-.09cm}
+  \centering\fontsize{8.6}{9.8}\selectfont
+  \renewcommand{\arraystretch}{1.05}
+  \setlength{\tabcolsep}{4.2pt}
+  \begin{tabular}{@{}lcccc@{}}
+    \toprule
+    & \multicolumn{2}{c}{\textbf{PHOENIX-2014T}} & \multicolumn{2}{c}{\textbf{CSL-Daily}} \\
+    \cmidrule(lr){2-3}\cmidrule(lr){4-5}
+    \textbf{Nguồn đặc trưng} & Số chiều gốc & 64 chiều & Số chiều gốc & 64 chiều \\
+    \midrule
+    Pose thô (133 chiều) & 0.213 & 0.199 & 0.175 & 0.163 \\
+    Encoder ngẫu nhiên (trung bình 3 lần) & 0.272 & 0.219 & 0.229 & 0.158 \\
+    \rowcolor{MyOrangeLight}SignJEPA & 0.308 & 0.217 & 0.312 & 0.172 \\
+    Encoder của VAE thuần & \textbf{0.328} & \textbf{0.221} & \textbf{0.314} & 0.170 \\
+    Encoder của AE thuần & 0.270 & 0.211 & 0.255 & \textbf{0.173} \\
+    \midrule
+    \multicolumn{5}{@{}l}{\textit{SignJEPA trừ encoder ngẫu nhiên tốt nhất, khoảng tin cậy 95\%}} \\
+    & $+0.035$ & $-0.004$ & $+0.083$ & $+0.010$ \\
+    & {\scriptsize[$+0.018$; $+0.055$]} & {\scriptsize[$-0.022$; $+0.012$]} & {\scriptsize[$+0.075$; $+0.098$]} & {\scriptsize[$+0.001$; $+0.024$]} \\
+    \bottomrule
+  \end{tabular}
+  \par\vspace{.16cm}
+  {\fontsize{7}{8}\selectfont\color{Muted}
+    mAP của 300 gloss, toàn bộ nhãn train; in đậm: cao nhất mỗi cột. Số chiều gốc: 768 (pose thô: 133). 64 chiều: PCA học trên train, bằng số chiều latent của bộ sinh.\par}
+  \smallskip
+  \begin{block}{Nhận xét}
+    \footnotesize SignJEPA vượt rõ encoder ngẫu nhiên ở số chiều gốc, nhưng lợi thế gần như mất khi nén về 64 chiều. Encoder của VAE thuần, chỉ học bằng tái tạo, đạt mức ngang hoặc cao hơn SignJEPA.
+  \end{block}
+\end{frame}
+
+\begin{frame}[t]{Label Efficiency}
+  \vspace*{-.09cm}
+  \centering\fontsize{8.6}{9.8}\selectfont
+  \renewcommand{\arraystretch}{1.12}
+  \setlength{\tabcolsep}{4.2pt}
+  \begin{tabular}{@{}lcccccc@{}}
+    \toprule
+    & \multicolumn{3}{c}{\textbf{PHOENIX-2014T}} & \multicolumn{3}{c}{\textbf{CSL-Daily}} \\
+    \cmidrule(lr){2-4}\cmidrule(lr){5-7}
+    \textbf{Nguồn đặc trưng (768 chiều)} & 5\% & 20\% & 100\% & 5\% & 20\% & 100\% \\
+    \midrule
+    Pose thô (133 chiều) & 0.117 & 0.171 & 0.213 & 0.098 & 0.148 & 0.175 \\
+    Encoder ngẫu nhiên & 0.115 & 0.197 & 0.272 & 0.104 & 0.177 & 0.229 \\
+    \rowcolor{MyOrangeLight}SignJEPA & 0.121 & 0.218 & 0.308 & \textbf{0.150} & \textbf{0.259} & 0.312 \\
+    Encoder của VAE thuần & \textbf{0.126} & \textbf{0.226} & \textbf{0.328} & 0.148 & 0.254 & \textbf{0.314} \\
+    Encoder của AE thuần & 0.120 & 0.202 & 0.270 & 0.129 & 0.209 & 0.255 \\
+    \bottomrule
+  \end{tabular}
+  \par\vspace{.16cm}
+  {\fontsize{7}{8}\selectfont\color{Muted}
+    mAP gloss trên dev khi bộ phân loại chỉ thấy 5\%, 20\% hoặc 100\% nhãn train (trung bình 3 lần lấy mẫu nhãn khi dưới 100\%). In đậm là cao nhất mỗi cột.\par}
+  \smallskip
+  \begin{block}{Nhận xét}
+    \footnotesize Với 5\% nhãn trên PHOENIX, mọi nguồn gần như ngang nhau. Trên CSL-Daily, SignJEPA hơn encoder ngẫu nhiên rõ rệt ngay từ 5\% nhãn (0.150 so với 0.104), cho thấy biểu diễn có ích khi dữ liệu có nhãn ít. Encoder của VAE thuần vẫn ngang SignJEPA ở cả hai bộ.
+  \end{block}
+\end{frame}
+
+\begin{frame}[t]{Predictability from Local Pose}
+  \vspace*{-.09cm}
+  \centering\fontsize{8.8}{10}\selectfont
+  \renewcommand{\arraystretch}{1.14}
+  \setlength{\tabcolsep}{5pt}
+  \begin{tabular}{@{}lccc@{}}
+    \toprule
+    & \multicolumn{3}{c}{\textbf{R\textsuperscript{2} trên dev}} \\
+    \cmidrule(lr){2-4}
+    \textbf{Nguồn đặc trưng (768 chiều)} & PHOENIX-2014T & CSL-Daily & How2Sign \\
+    \midrule
+    Encoder ngẫu nhiên (khoảng 3 lần khởi tạo) & 0.65--0.67 & 0.57--0.58 & 0.54--0.56 \\
+    \rowcolor{MyOrangeLight}SignJEPA & 0.66 & 0.63 & 0.60 \\
+    Encoder của VAE thuần & 0.85 & 0.84 & 0.82 \\
+    Encoder của AE thuần & 0.94 & 0.94 & 0.93 \\
+    \bottomrule
+  \end{tabular}
+  \par\vspace{.16cm}
+  {\fontsize{7}{8}\selectfont\color{Muted}
+    R\textsuperscript{2} của hồi quy tuyến tính từ pose và vận tốc trong $\pm 2$ frame sang đặc trưng của frame giữa. Cao: đặc trưng gần như là hàm của pose cục bộ.\par}
+  \smallskip
+  \begin{block}{Nhận xét}
+    \footnotesize Encoder học bằng tái tạo (AE, VAE) giữ đặc trưng rất gần pose cục bộ, đúng với việc chúng phải dựng lại pose. SignJEPA ở mức thấp hơn, ngang encoder ngẫu nhiên ở PHOENIX và nhỉnh hơn ở CSL-Daily và How2Sign. Nghĩa là đặc trưng SignJEPA mang thông tin bối cảnh nhiều hơn pose cục bộ, nhưng cũng chứa ít chi tiết hình học hơn.
+  \end{block}
+\end{frame}
+
+\begin{frame}[t]{Geometric Detail: Reconstruction Error}
+  \vspace*{-.09cm}
+  \centering\fontsize{8.8}{10}\selectfont
+  \renewcommand{\arraystretch}{1.14}
+  \setlength{\tabcolsep}{4.6pt}
+  \begin{tabular}{@{}llccc@{}}
+    \toprule
+    & & \multicolumn{3}{c}{\textbf{Sai số tái tạo (cm)} $\downarrow$} \\
+    \cmidrule(lr){3-5}
+    \textbf{Bộ dữ liệu} & \textbf{Bộ phận} & SignRAE & AE thuần & VAE thuần \\
+    \midrule
+    \multirow{2}{*}{PHOENIX-2014T} & Tay & 1.72 & \textbf{0.52} & 0.58 \\
+    & Thân & 1.39 & \textbf{0.32} & 0.35 \\
+    \midrule
+    \multirow{2}{*}{CSL-Daily} & Tay & 1.61 & \textbf{0.40} & 0.48 \\
+    & Thân & 1.36 & \textbf{0.27} & 0.31 \\
+    \midrule
+    \multirow{2}{*}{How2Sign} & Tay & 1.43 & \textbf{0.55} & 0.59 \\
+    & Thân & 1.30 & \textbf{0.34} & 0.36 \\
+    \bottomrule
+  \end{tabular}
+  \par\vspace{.16cm}
+  {\fontsize{7}{8}\selectfont\color{Muted}
+    Sai số trung bình mỗi khớp sau khi mã hóa và giải mã clip dev (519 clip PHOENIX, 400 clip mỗi bộ còn lại), qua mô hình SMPL-X; tay so với cổ tay, thân so với xương chậu. Càng thấp càng tốt, in đậm là thấp nhất.\par}
+  \smallskip
+  \begin{block}{Nhận xét}
+    \footnotesize Codec của SignRAE sai số tay lớn gấp 3.3 lần AE thuần trên PHOENIX, gấp 4.0 lần trên CSL-Daily và gấp 2.6 lần trên How2Sign. Kết quả nhất quán ở cả ba bộ dữ liệu.
+  \end{block}
+\end{frame}
+
+\begin{frame}{Reconstruction Error by Hand Speed}
+  \lead{Khoảng cách giữa SignRAE và AE có ở mọi mức tốc độ, không chỉ ở đoạn nhanh.}
+  \centering
+  \begin{tikzpicture}[x=1cm,y=1.5cm]
+    \def\bw{.5}
+    \foreach \g/\a/\b/\c/\alab/\blab/\clab/\label in {
+      0/1.533/0.469/0.516/{1.53}/{0.47}/{0.52}/{Chậm nhất},
+      1/1.628/0.497/0.555/{1.63}/{0.50}/{0.56}/{Chậm vừa},
+      2/1.736/0.528/0.592/{1.74}/{0.53}/{0.59}/{Nhanh vừa},
+      3/1.983/0.567/0.645/{1.98}/{0.57}/{0.65}/{Nhanh nhất}} {
+      \fill[MyOrange] (\g*3.4-.8,0) rectangle (\g*3.4-.8+\bw,\a);
+      \fill[DeepOrange] (\g*3.4-.27,0) rectangle (\g*3.4-.27+\bw,\b);
+      \fill[Muted!55!white] (\g*3.4+.26,0) rectangle (\g*3.4+.26+\bw,\c);
+      \node[font=\scriptsize,above] at (\g*3.4-.55,\a) {\alab};
+      \node[font=\scriptsize,above] at (\g*3.4,\b) {\blab};
+      \node[font=\scriptsize,above] at (\g*3.4+.51,\c) {\clab};
+      \node[font=\scriptsize,below] at (\g*3.4,0) {\label};
+    }
+    \draw[Rule] (-1.1,0) -- (10.7,0);
+    \node[font=\scriptsize,rotate=90] at (-1.4,1.0) {Sai số tay (cm)};
+    \fill[MyOrange] (1.2,2.55) rectangle +(.25,.14); \node[font=\scriptsize,right] at (1.48,2.62) {SignRAE};
+    \fill[DeepOrange] (3.4,2.55) rectangle +(.25,.14); \node[font=\scriptsize,right] at (3.68,2.62) {AE thuần};
+    \fill[Muted!55!white] (5.5,2.55) rectangle +(.25,.14); \node[font=\scriptsize,right] at (5.78,2.62) {VAE thuần};
+  \end{tikzpicture}
+  \par\smallskip
+  {\fontsize{7}{8}\selectfont\color{Muted}
+    PHOENIX-2014T, dev. Bốn nhóm là bốn phần tư của các frame theo tốc độ trung bình của tay thật. Tỉ lệ nhóm nhanh nhất so với chậm nhất: SignRAE 1.29, AE 1.21, VAE 1.25.\par}
+\end{frame}
+
+\begin{frame}{Observations}
+  \begin{itemize}\setlength{\itemsep}{.20cm}
+    \item \textbf{SignJEPA có học được cấu trúc, nhưng ít.} Nó hơn encoder ngẫu nhiên ở số chiều gốc trên cả hai bộ có gloss (rõ nhất ở CSL-Daily, kể cả khi chỉ có 5\% nhãn).
+    \item \textbf{Lợi thế đó mất khi nén xuống 64 chiều} trên PHOENIX và còn rất nhỏ trên CSL-Daily. Bộ sinh chỉ dùng latent 64 chiều.
+    \item \textbf{Ngữ nghĩa này không chỉ SignJEPA mới có.} Encoder của VAE thuần, chỉ học bằng tái tạo, đạt mAP ngang hoặc cao hơn.
+    \item \textbf{SignJEPA mất chi tiết tay rõ rệt:} sai số tay gấp 2.6 đến 4.0 lần AE thuần ở cả ba bộ dữ liệu và ở mọi mức tốc độ. Đây là kết quả chắc nhất.
+  \end{itemize}
+  \begin{block}{Hệ quả cho đề xuất}
+    \footnotesize Chi tiết hình học nên để thành phần học bằng tái tạo (VAE) lo. Còn giá trị của SignJEPA như một ``giáo viên'' dẫn hướng cho VAE phải được kiểm chứng bằng chất lượng sinh, so với giáo viên ngẫu nhiên.
+  \end{block}
+  \hint{Giới hạn: gloss ở mức câu, trung bình cả clip, chưa đo hình tay, hướng lòng bàn tay hay thứ tự dấu. Tập dev, một lần huấn luyện.}
+\end{frame}
+
+\begin{frame}[t]{Guidance Diagnostic}
+  \vspace*{-.09cm}
+  \lead{Biên căn chỉnh của VA-VAE làm dẫn hướng vô hiệu trên pose.}
+  \centering\fontsize{8.6}{9.8}\selectfont
+  \renewcommand{\arraystretch}{1.12}
+  \setlength{\tabcolsep}{5pt}
+  \begin{tabular}{@{}l*{3}{>{\centering\arraybackslash}p{1.6cm}}@{}}
+    \toprule
+    & \multicolumn{3}{c}{\textbf{Sai số tái tạo trên dev sau $n$ bước}} \\
+    \cmidrule(lr){2-4}
+    \textbf{Codec} & 1.000 & 2.000 & 3.000 \\
+    \midrule
+    VAE thuần (không dẫn hướng) & 0.0416 & 0.0272 & 0.0227 \\
+    Dẫn hướng, biên của VA-VAE (0.5; 0.25) & 0.0435 & 0.0283 & 0.0234 \\
+    \rowcolor{MyOrangeLight}Dẫn hướng, biên bằng 0 (dùng chính thức) & 0.0490 & 0.0306 & 0.0251 \\
+    \bottomrule
+  \end{tabular}
+  \par\medskip\raggedright
+  \begin{itemize}\setlength{\itemsep}{.10cm}\footnotesize
+    \item Với biên của VA-VAE, hai mất mát căn chỉnh về xấp xỉ 0 ($4\times10^{-7}$ và $2\times10^{-5}$) sau khoảng 6.000 bước: latent 64 chiều chứa pose đã thỏa mọi biên, nên không còn gradient dẫn hướng.
+  \item Đối chứng bị vô hiệu hơn nữa: với encoder ngẫu nhiên, một phép chiếu \emph{hằng số} đã gần thỏa cả hai biên (0.001 và 0.07), còn với SignJEPA là 0.15 và 0.52.
+    \item Lần chạy đó được dừng sau 1.2 giờ. Lần chạy chính thức dùng biên 0: độ lệch cosine vẫn còn khoảng 0.20 ở bước 9.000, tức dẫn hướng còn hoạt động, đổi lại tái tạo kém hơn khoảng 10\% ở bước 3.000.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Experiment Status}
+  \lead{Đang chạy hai codec dẫn hướng; chưa có kết quả sinh.}
+  \fontsize{8.6}{9.8}\selectfont
+  \renewcommand{\arraystretch}{1.16}
+  \begin{tabular}{@{}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}p{5.2cm}>{\raggedright\arraybackslash}p{3.7cm}@{}}
+    \toprule
+    \textbf{Nhánh} & \textbf{Mô tả} & \textbf{Trả lời câu hỏi} \\
+    \midrule
+    VAE dẫn hướng bởi SignJEPA & Latent căn chỉnh với đặc trưng teacher SignJEPA & Dẫn hướng có ích không \\
+    VAE dẫn hướng bởi encoder ngẫu nhiên & Cùng cách căn chỉnh, teacher ngẫu nhiên & Lợi ích do ngữ nghĩa SignJEPA hay chỉ do ràng buộc \\
+    \bottomrule
+  \end{tabular}
+  \par\medskip\raggedright
+  \begin{itemize}\setlength{\itemsep}{.10cm}\footnotesize
+    \item So sánh với SignRAE, AE thuần và VAE thuần đã chạy trước, cùng công thức huấn luyện, độ dài khớp nhau, tập dev, seed 0.
+    \item Chỉ số: DTW-JPE và DTW-PA-JPE (tay, thân) trên pose sinh, cùng sai số tái tạo từng bộ phận và probe gloss của latent 64 chiều.
+    \item Thứ tự: hai codec, probe của hai codec, rồi Flow Matching trên PHOENIX, How2Sign và CSL-Daily.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Research Questions}
+  \setbeamerfont{block title}{size=\small}
+  \begin{block}{RQ1. SignJEPA có học được biểu diễn hữu ích cho ký hiệu không?}
+    \footnotesize \textbf{Trả lời một phần.} Có hơn encoder ngẫu nhiên ở số chiều gốc, nhưng không hơn encoder của VAE thuần, và lợi thế gần như mất ở 64 chiều. Chưa đo hình tay, hướng lòng bàn tay, thứ tự dấu.
+  \end{block}
+  \begin{block}{RQ2. Nên áp dụng nhiều kiểu che trực tiếp cho AE để thay SignJEPA không?}
+    \footnotesize \textbf{Chưa thử.} AE nhận pose đã che theo các kiểu che đã khảo sát nhưng vẫn tái tạo pose đầy đủ. Ước tính khoảng 6--7 giờ GPU mỗi biến thể, mỗi seed.
+  \end{block}
+  \begin{block}{RQ3. Dẫn hướng VAE bằng SignJEPA có lợi hơn hai hướng trên không?}
+    \footnotesize \textbf{Đang chạy.} Cần hơn VAE thuần và hơn VAE dẫn hướng bởi encoder ngẫu nhiên. Sai số tay của SignJEPA (gấp 2.6--4.0 lần AE) là lý do để giao phần chi tiết cho VAE.
+  \end{block}
+\end{frame}

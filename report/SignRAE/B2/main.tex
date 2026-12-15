@@ -1,0 +1,140 @@
+% Slide buổi 2. Compile twice with LuaLaTeX, XeLaTeX or pdfLaTeX (with vntex) from this directory.
+\documentclass[aspectratio=169,10pt]{beamer}
+\usetheme{Madrid}
+\usefonttheme{professionalfonts}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T5]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage{vntex}
+  \input{glyphtounicode}
+  \pdfgentounicode=1
+\else
+  \usepackage{fontspec}
+  \IfFontExistsTF{Lato}{\setsansfont{Lato}}{\setsansfont{Latin Modern Sans}}
+\fi
+\usepackage{amsmath,amssymb,array,booktabs,graphicx,colortbl,multirow,tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+
+\definecolor{MyOrange}{RGB}{230,85,10}
+\definecolor{MyOrangeLight}{RGB}{254,243,237}
+\definecolor{DeepOrange}{RGB}{164,58,8}
+\definecolor{Ink}{RGB}{42,40,38}
+\definecolor{Muted}{RGB}{88,81,76}
+\definecolor{Rule}{RGB}{224,215,210}
+\usecolortheme[named=MyOrange]{structure}
+\setbeamercolor{normal text}{fg=Ink,bg=white}
+\setbeamercolor{palette primary}{bg=MyOrange,fg=white}
+\setbeamercolor{palette secondary}{bg=MyOrange!80!black,fg=white}
+\setbeamercolor{palette tertiary}{bg=MyOrange!60!black,fg=white}
+\setbeamercolor{frametitle}{bg=MyOrangeLight,fg=DeepOrange}
+\setbeamercolor{block title}{bg=MyOrangeLight,fg=DeepOrange}
+\setbeamercolor{block body}{bg=MyOrangeLight!45!white,fg=Ink}
+\setbeamercolor{item projected}{bg=DeepOrange,fg=white}
+\setbeamerfont{frametitle}{size=\Large,series=\bfseries}
+\setbeamersize{text margin left=0.65cm,text margin right=0.65cm}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{items}[circle]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamertemplate{headline}{}
+\setbeamertemplate{frametitle}{%
+  \nointerlineskip
+  \begin{beamercolorbox}[wd=\paperwidth,leftskip=.65cm,rightskip=.65cm]{frametitle}%
+    \vbox to 1.05cm{\vfil\hbox to \dimexpr\paperwidth-1.30cm\relax{%
+      \parbox[c]{10.9cm}{\usebeamerfont{frametitle}\insertframetitle}\hfill
+      \raisebox{-.5\height}{\includegraphics[width=3.15cm]{yirlodt-logo.png}}}\vfil}%
+  \end{beamercolorbox}%
+  \nointerlineskip{\color{MyOrange}\hrule height .9pt}%
+}
+\setbeamertemplate{footline}{%
+  \leavevmode\hbox{%
+    \begin{beamercolorbox}[wd=.26\paperwidth,ht=2.6ex,dp=1.15ex,leftskip=.65cm]{palette tertiary}%
+      \fontsize{7}{8}\selectfont Vũ Đình Hiếu \enspace $\cdot$ \enspace YIRLoDT
+    \end{beamercolorbox}%
+    \begin{beamercolorbox}[wd=.59\paperwidth,ht=2.6ex,dp=1.15ex,center]{palette secondary}%
+      \fontsize{7}{8}\selectfont\insertsectionhead
+    \end{beamercolorbox}%
+    \begin{beamercolorbox}[wd=.15\paperwidth,ht=2.6ex,dp=1.15ex,right,rightskip=.65cm]{palette tertiary}%
+      \fontsize{7}{8}\selectfont\insertframenumber\,/\,\inserttotalframenumber
+    \end{beamercolorbox}}%
+}
+
+\title{Sign Language Production}
+\subtitle{SignRAE -- Tiến độ nghiên cứu (buổi 2)}
+\author{Vũ Đình Hiếu}
+\institute{Young Innovation Research Laboratory on Digital Technology (YIRLoDT) -- PTIT}
+\date{Tháng 12/2026}
+\tikzset{
+  branch/.style={stagearrow,densely dashed},
+  maskedcell/.style={draw=white,line width=.55pt,fill=MyOrange},
+  visiblecell/.style={draw=white,line width=.55pt,fill=Rule!65!white}
+}
+\newcommand{\motionflowarrow}[2]{\draw[stagearrow] (#1.east) -- (#2.west);}
+\newcommand{\coverbranding}{%
+  \begin{tikzpicture}[remember picture,overlay]
+    \node[anchor=north east,inner sep=0pt] at ([xshift=-.65cm,yshift=-.54cm]current page.north east)
+      {\includegraphics[width=4.55cm]{yirlodt-logo.png}};
+    \draw[MyOrange,line width=.7pt] ([xshift=.72cm,yshift=1.04cm]current page.south west)
+      -- ([xshift=-.72cm,yshift=1.04cm]current page.south east);
+    \node[anchor=south west,inner sep=0pt,DeepOrange,font=\fontsize{8}{10}\selectfont\bfseries]
+      at ([xshift=.72cm,yshift=.51cm]current page.south west)
+      {YOUNG INNOVATION RESEARCH LABORATORY ON DIGITAL TECHNOLOGY (YIRLoDT) -- PTIT};
+  \end{tikzpicture}%
+}
+
+\newcommand{\lead}[1]{{\large\bfseries\color{DeepOrange}#1\par}\smallskip}
+\newcommand{\hint}[1]{{\footnotesize\color{Muted}#1\par}}
+\newcommand{\tier}[1]{{\small\bfseries\color{DeepOrange}#1}}
+\newcommand{\validavg}[1]{\left\langle #1\right\rangle_{\mathrm{valid}}}
+\tikzset{
+  stagebox/.style={draw=Rule,rounded corners=2pt,fill=white,minimum height=1.13cm,align=center,inner sep=4pt,font=\small},
+  orangebox/.style={stagebox,draw=MyOrange!80,fill=MyOrangeLight},
+  stagearrow/.style={-{Latex[length=2mm]},semithick,draw=DeepOrange},
+  tensor/.style={text=Muted,font=\scriptsize,align=center}
+}
+
+\begin{document}
+
+{\setbeamertemplate{background}{\coverbranding}
+\begin{frame}[plain]
+  \vspace*{.72cm}
+  \hspace*{.07cm}\begin{minipage}{14cm}
+    {\fontsize{29}{34}\selectfont\bfseries\inserttitle\par}
+    \vspace{.26cm}
+    {\Large\bfseries\color{DeepOrange}\insertsubtitle\par}
+    \vspace{.78cm}
+    {\normalsize Người trình bày\quad\textbf{\insertauthor}\par}
+    \vspace{.18cm}
+    {\normalsize Thời gian\quad\insertdate\par}
+  \end{minipage}
+\end{frame}
+}
+
+\section{Outline}
+\begin{frame}{Outline}
+  \large
+  \begin{enumerate}\setlength{\itemsep}{.27cm}
+    \item Multimasking for Self-Supervised Learning Encoder
+    \item SignJEPA-Guided VAE
+    \item Ablation Study
+    \item Representation Analysis and Research Questions
+  \end{enumerate}
+\end{frame}
+
+\input{masking.tex}
+\input{proposal.tex}
+\input{ablation.tex}
+\input{analysis.tex}
+
+{\setbeamertemplate{background}{\coverbranding}
+\begin{frame}[plain]
+  \centering
+  {\Huge\bfseries\color{DeepOrange} Cảm ơn\par}
+  \vspace{.40cm}
+  {\large Vũ Đình Hiếu\par}
+  \medskip
+  \href{mailto:yirlodt@ptit.edu.vn}{yirlodt@ptit.edu.vn}
+\end{frame}
+}
+
+\end{document}

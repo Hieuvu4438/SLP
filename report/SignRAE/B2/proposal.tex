@@ -1,0 +1,104 @@
+% Đề xuất: latent do VAE học, được SignJEPA dẫn hướng. Ý tưởng căn latent với encoder nền lấy từ
+% VA-VAE (Yao et al., CVPR 2025), RAE (Zheng et al., 2025) và REPA-E (Leng et al., ICCV 2025).
+\section{SignJEPA-Guided VAE}
+
+\begin{frame}{Problem Statement}
+  \lead{SignJEPA học quan hệ và cấu trúc, nhưng không có tín hiệu bắt nó giữ chi tiết hình học.}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.47\textwidth}
+      \tier{SignJEPA học tốt}
+      \begin{itemize}\setlength{\itemsep}{.08cm}\small
+        \item Quan hệ giữa các bộ phận (tay, cánh tay, thân).
+        \item Cấu trúc theo thời gian và ngữ cảnh.
+        \item Dự đoán \emph{đặc trưng} của phần bị che.
+      \end{itemize}
+    \end{column}
+    \begin{column}{.47\textwidth}
+      \tier{SignJEPA chưa được ép giữ}
+      \begin{itemize}\setlength{\itemsep}{.08cm}\small
+        \item Chi tiết hình học của tay: từng khớp ngón, hướng lòng bàn tay.
+        \item Chuyển động nhanh và tinh ở những đoạn ngắn.
+        \item Một pose chính xác để dựng lại chuỗi SMPL-X.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \vspace{.25cm}
+  \begin{block}{Mục tiêu của latent cho bộ sinh}
+    \small
+    Latent cần (1) giữ đủ chi tiết để decoder dựng lại pose, (2) có cấu trúc ngữ nghĩa để bộ sinh Flow Matching dễ học, và (3) đủ gọn (chiều thấp) để sinh ổn định.
+  \end{block}
+  \hint{(1) và (2) kéo ngược nhau khi latent nhiều chiều. Ảnh cũng gặp tình huống này (\href{https://arxiv.org/html/2501.01423v3}{VA-VAE, CVPR 2025}).}
+\end{frame}
+
+\begin{frame}{Related Work: Aligned Latent Spaces}
+  \relax
+  {\fontsize{7.6}{9.2}\selectfont
+  \renewcommand{\arraystretch}{1.12}
+  \begin{tabular}{@{}>{\raggedright\arraybackslash}p{2.0cm}>{\raggedright\arraybackslash}p{4.55cm}>{\raggedright\arraybackslash}p{4.05cm}>{\raggedright\arraybackslash}p{2.85cm}@{}}
+    \toprule
+    \textbf{Bài báo} & \textbf{Ý tưởng chính} & \textbf{Kết quả báo cáo (ImageNet)} & \textbf{Điều ta mượn} \\
+    \midrule
+    \href{https://arxiv.org/html/2501.01423v3}{VA-VAE} (CVPR 2025) & Huấn luyện VAE kèm một mất mát căn latent với đặc trưng của encoder nền đóng băng (DINOv2). Không cần huấn luyện chung với bộ sinh. & Latent 64 chiều: gFID 36.8 $\to$ 24.0, hội tụ nhanh gấp khoảng 2.5--2.8 lần. Tái tạo giảm rất ít. & \textbf{Mất mát căn chỉnh} và quy trình hai giai đoạn ổn định. \\
+    \href{https://arxiv.org/html/2510.11690v1}{RAE} (2025) & Dùng thẳng encoder nền đóng băng làm latent, chỉ huấn luyện decoder. & gFID 1.51 (không guidance). Cần bộ sinh đủ rộng và decoder chịu nhiễu. & \textbf{Decoder chịu nhiễu}, chuẩn hóa latent. \\
+    \href{https://arxiv.org/html/2504.10483v3}{REPA-E} (ICCV 2025) & Huấn luyện chung VAE và bộ sinh. Mất mát khử nhiễu \emph{không} chảy vào VAE (tránh sụp). Mất mát căn chỉnh thì chảy vào VAE. Thêm batch-norm lên latent. & VAE đã tinh chỉnh dùng lại được: gFID 4.88 $\to$ 3.46 với cùng bộ sinh. & Bước \textbf{tùy chọn} sau cùng, nếu bước đầu có lợi. \\
+    \bottomrule
+  \end{tabular}}
+  \par\medskip
+  \begin{block}{Điểm chung}
+    Cả ba dùng một encoder nền mạnh làm \emph{giáo viên cố định} cho cấu trúc của latent. Giáo viên không nằm trong mô hình sinh cuối cùng.
+  \end{block}
+  \hint{Các con số lấy từ chính bài báo, ở ảnh ImageNet 256. Với ký hiệu, ta chưa có phép đo tương ứng.}
+\end{frame}
+
+\begin{frame}{Proposed Architecture}
+  \lead{VAE tái tạo pose, SignJEPA dẫn hướng cấu trúc của latent.}
+  \centering
+  \begin{tikzpicture}[stagebox/.append style={minimum height=.88cm,font=\footnotesize}]
+    \node[stagebox,text width=1.75cm] (clip) at (0,-.1) {Clip pose\\133 kênh mỗi frame};
+    \node[stagebox,text width=2.55cm] (teacher) at (3.65,1.3) {\textbf{SignJEPA}\\đóng băng};
+    \node[stagebox,text width=3.0cm] (feat) at (7.4,1.3) {Đặc trưng ngữ nghĩa\\768 chiều mỗi frame};
+    \node[orangebox,text width=2.55cm] (enc) at (3.65,-1.4) {\textbf{Encoder VAE}\\đang huấn luyện};
+    \node[orangebox,text width=2.55cm] (z) at (7.4,-1.4) {\textbf{Latent $z$}\\64 chiều mỗi frame};
+    \node[orangebox,text width=2.0cm] (dec) at (10.4,-1.4) {\textbf{Decoder}};
+    \node[stagebox,text width=1.8cm] (rec) at (12.75,-1.4) {Pose dựng lại};
+    \node[orangebox,text width=3.3cm] (align) at (7.4,-.05) {\textbf{Mất mát căn chỉnh}\\giữ cấu trúc của SignJEPA};
+    \draw[stagearrow] (clip.north east) |- (teacher.west);
+    \draw[stagearrow] (clip.south east) |- (enc.west);
+    \motionflowarrow{teacher}{feat}
+    \motionflowarrow{enc}{z}
+    \motionflowarrow{z}{dec}
+    \motionflowarrow{dec}{rec}
+    \draw[stagearrow] (feat.south) -- (align.north);
+    \draw[stagearrow] (z.north) -- node[right,tensor]{chiếu $64\to768$} (align.south);
+    \draw[branch] (align.west) -| node[pos=.25,above,tensor]{gradient căn chỉnh} (enc.north);
+    \draw[branch] (rec.south) -- ++(0,-.62) -| (enc.south) node[pos=.25,below,tensor]{mất mát tái tạo (so với clip gốc)};
+  \end{tikzpicture}
+  \par\vspace{.05cm}\raggedright\scriptsize
+  \textbf{Huấn luyện:} SignJEPA nhìn clip đầy đủ và không được cập nhật. Encoder VAE nhận hai tín hiệu: tái tạo pose và căn latent với đặc trưng SignJEPA. \textbf{Sau đó:} đóng băng VAE, chuẩn hóa latent theo từng kênh, huấn luyện DiT Flow Matching trên latent như buổi 1. SignJEPA không tham gia khi sinh.
+\end{frame}
+
+\begin{frame}{Objectives of the Guided VAE}
+  \lead{Mượn ý tưởng của VA-VAE để latent của ta vừa giữ chi tiết, vừa mang cấu trúc của SignJEPA.}
+  \vspace{.05cm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.53\textwidth}
+      \tier{Encoder VAE mong muốn học được}
+      \begin{enumerate}\setlength{\itemsep}{.10cm}\footnotesize
+        \item \textbf{Chi tiết hình học:} khớp ngón, hướng lòng bàn tay và chuyển động nhanh, đủ để decoder dựng lại pose chính xác.
+        \item \textbf{Cấu trúc từ SignJEPA:} các frame có nghĩa gần nhau thì latent gần nhau; quan hệ giữa các bộ phận và theo thời gian được giữ lại.
+        \item \textbf{Latent gọn và ổn định:} chiều thấp (64), thang đo đều giữa các kênh, không có kênh nhiễu.
+        \item \textbf{Chịu được sai số của bộ sinh:} sai lệch nhỏ ở latent vẫn cho pose hợp lý.
+      \end{enumerate}
+    \end{column}
+    \begin{column}{.43\textwidth}
+      \tier{Vì sao phù hợp cho Flow Matching}
+      \begin{itemize}\setlength{\itemsep}{.10cm}\footnotesize
+        \item Flow Matching học một trường vận tốc trên latent. Latent có cấu trúc và liên tục thì trường vận tốc đơn giản hơn để học.
+        \item Chiều thấp nghĩa là bộ sinh chỉ cần dựng ít thông số cho mỗi frame.
+        \item Chi tiết đã nằm trong latent, nên bộ sinh chỉ lo nội dung và nhịp chuyển động, phần dựng pose giao cho decoder.
+        \item Theo VA-VAE, latent được căn với encoder nền giúp bộ sinh hội tụ nhanh hơn mà tái tạo giảm rất ít.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+

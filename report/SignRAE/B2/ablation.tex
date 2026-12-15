@@ -1,0 +1,52 @@
+% Số liệu: outputs/morae_slp/ssl_ablation/table3_v3_seed0_reuse_20261204/summary.csv (dev, seed 0, một lần chạy).
+\section{Ablation Study}
+
+\begin{frame}{Ablation Setup}
+  \lead{Chỉ thay nguồn gốc của encoder trước bước nén 64 chiều.}
+  {\small
+  \renewcommand{\arraystretch}{1.22}
+  \begin{tabular}{@{}>{\raggedright\arraybackslash}p{3.1cm}>{\raggedright\arraybackslash}p{4.9cm}>{\raggedright\arraybackslash}p{2.0cm}>{\raggedright\arraybackslash}p{2.6cm}@{}}
+    \toprule
+    \textbf{Biến thể} & \textbf{Encoder} & \textbf{Đầu vào encoder} & \textbf{Latent} \\
+    \midrule
+    \rowcolor{MyOrangeLight}\textbf{SignRAE} & SignJEPA \emph{đóng băng}, học bằng dự đoán phần bị che & Pose đầy đủ & Gaussian, KL $10^{-4}$ \\
+    \textbf{Autoencoder thuần (AE)} & Cùng kiến trúc, khởi tạo ngẫu nhiên, \emph{huấn luyện chung} bằng tái tạo & Pose đầy đủ & Tất định, không KL \\
+    \bottomrule
+  \end{tabular}}
+  \par\medskip\raggedright
+  \begin{itemize}\setlength{\itemsep}{.10cm}\small
+    \item \textbf{Giống nhau:} dữ liệu huấn luyện (hợp ba bộ, 56.429 clip), cấu trúc compressor và decoder, 64 chiều, 30.000 bước, cùng bộ sinh Flow Matching và cùng quy trình đánh giá.
+    \item \textbf{Khác nhau:} SignRAE dùng encoder đã học bằng che; AE tự học encoder chỉ bằng tái tạo, \emph{không che}.
+    \item \textbf{Đánh giá:} tập dev, DTW-JPE và DTW-PA-JPE (SOKE), cùng độ dài dự đoán, một seed.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[t]{Ablation Results}
+  \vspace*{-.09cm}
+  \centering\fontsize{8.5}{9.5}\selectfont
+  \renewcommand{\arraystretch}{1.05}
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{}llrrrr@{}}
+    \toprule
+    & & \multicolumn{2}{c}{\textbf{DTW-JPE} $\downarrow$} & \multicolumn{2}{c}{\textbf{DTW-PA-JPE} $\downarrow$} \\
+    \cmidrule(lr){3-4}\cmidrule(lr){5-6}
+    \textbf{Bộ dữ liệu} & \textbf{Biến thể} & \textbf{Body} & \textbf{Hand} & \textbf{Body} & \textbf{Hand} \\
+    \midrule
+    \multirow{2}{*}{PHOENIX-2014T} & SignRAE & 5.135 & 6.867 & 4.524 & \textbf{1.343} \\
+    & AE thuần & \textbf{5.096} & \textbf{6.837} & \textbf{4.492} & 1.346 \\
+    \midrule
+    \multirow{2}{*}{CSL-Daily} & SignRAE & 5.809 & \textbf{7.626} & 5.159 & \textbf{1.397} \\
+    & AE thuần & \textbf{5.765} & 7.642 & \textbf{5.149} & 1.403 \\
+    \midrule
+    \multirow{2}{*}{How2Sign} & SignRAE & 7.094 & 10.212 & 6.344 & 2.329 \\
+    & AE thuần & \textbf{6.942} & \textbf{10.098} & \textbf{6.196} & \textbf{2.264} \\
+    \bottomrule
+  \end{tabular}
+  \par\vspace{.18cm}
+  {\fontsize{7}{8}\selectfont\color{Muted}
+    $\downarrow$\ Càng thấp càng tốt, in đậm là tốt nhất mỗi cột và mỗi bộ dữ liệu. Tập dev, một seed. Nhiễu giữa seed ở JPE tay trên PHOENIX khoảng 0.08 (1.2\%). Chưa đo ở hai bộ còn lại.\par}
+  \smallskip
+  \begin{block}{SignRAE so với AE thuần}
+    \footnotesize Chênh lệch từ $-2.8\%$ đến $+0.4\%$ trên bốn chỉ số, AE nhỉnh hơn nhẹ ở nhiều ô (rõ nhất ở How2Sign). Nhiễu giữa seed mới được đo trên PHOENIX, nên chưa kết luận hơn kém.
+  \end{block}
+\end{frame}
