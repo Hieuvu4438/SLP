@@ -10,6 +10,17 @@ for 3D Sign Language Production (SLP), following:
 
 ## Architecture & Experimental Tracks
 
+### Package Structure
+
+Modules are organized into isolated subpackages (legacy flat imports `methods.multimask_signrae.<module>` stay transparently aliased via `__init__.py`):
+
+| Subpackage | Scope |
+| --- | --- |
+| `data_and_masking/` | Data contract, layers, text encoders, Mask Library v2, resumable training loop (`data`, `layers`, `text`, `masking`, `training`) |
+| `architecture/` | R0/R0N/R1 Frame & R2 Joint-Time JEPA, Compact AE, Velocity DiT, stages and `BaseMethod` (`jepa`, `autoencoder`, `dit`, `stages`, `method`) |
+| `evaluation_and_selection/` | Official-compatible SOKE evaluator, frozen teacher probes & candidate selection (`evaluate`, `probe`, `select`) |
+| `study_cli/` | Multi-fidelity study orchestrator & unified CLI (`study`, `cli`) |
+
 | Track | Encoder | Mask Policy | Face Policy | Purpose |
 | --- | --- | --- | --- | --- |
 | **R0** | FrameEncoder (266D→768, 8L/12H) | `R0_TRAJ` / `legacy` (42 groups) | `full` (133D) | Exact SignRAE legacy parity |
