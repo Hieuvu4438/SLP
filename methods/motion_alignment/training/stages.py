@@ -72,7 +72,8 @@ def _infinite_batches(
         bucket_ends=bucket_ends,
         seed=seed,
     )
-    collate_fn = lambda items: collate_motion_clips(items, multiple=multiple)
+    def collate_fn(items):
+        return collate_motion_clips(items, multiple=multiple)
     while True:
         loader = DataLoader(
             dataset,

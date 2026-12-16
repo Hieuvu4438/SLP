@@ -8,7 +8,6 @@ import subprocess
 import sys
 
 import numpy as np
-import torch
 
 from methods.motion_alignment.data import POSE_DIM
 from methods.motion_alignment.method import Method

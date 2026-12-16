@@ -125,7 +125,8 @@ def test_ode_solvers_exactness_and_nfe_counts():
     eps = eps * mask.unsqueeze(-1)
 
     # Constant true velocity field v(x, t) = y_true - eps -> exact recovery
-    const_v = lambda _x, _t: y_true - eps
+    def const_v(_x, _t):
+        return y_true - eps
     for solver, steps, expected_nfe in [
         ("euler", 1, 1),
         ("euler", 5, 5),
@@ -137,7 +138,8 @@ def test_ode_solvers_exactness_and_nfe_counts():
         assert torch.allclose(x1, y_true, atol=1e-5)
 
     # Constant true endpoint field y_hat(x, t) = y_true -> exact recovery, no NaN at final step
-    const_y = lambda _x, _t: y_true
+    def const_y(_x, _t):
+        return y_true
     for steps in (1, 5):
         x1_e, nfe_e = integrate_ode(const_y, eps, steps=steps, solver="euler", prediction="endpoint", mask=mask)
         assert nfe_e == steps

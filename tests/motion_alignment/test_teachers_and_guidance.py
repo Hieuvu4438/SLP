@@ -188,6 +188,32 @@ def test_part_guidance_loss_reweighting_and_adaptive_weight():
     assert len(adapt.last_group_cosines) == 4
     assert adapt.should_measure(2001) is False
     assert adapt.should_measure(2020) is True
+    assert adapt._initialized is True
+
+    # Regression check: PartedMotionCodec.encode() -> z_parts MUST connect through enc.mu
+    # so AdaptiveGuideWeight measures real gradients for BOTH L_rec and L_guide!
+    from methods.motion_alignment.models import PartedMotionCodec
+
+    codec = PartedMotionCodec(
+        stride=2, z_dims=(8, 8, 8, 8), enc_width=32, enc_heads=4,
+        dec_width=32, dec_heads=4, dec_blocks=2, dec_head_width=32, dropout=0.0,
+    )
+    guide_c = PartGuidanceLoss(
+        z_dims=codec.z_dims_dict,
+        teacher_dims={"body": 16, "lhand": 16, "rhand": 16, "coord": 24},
+        pairs_per_clip=16,
+    )
+    x_pose = torch.randn(2, 16, 133)
+    f_mask = make_length_mask(torch.tensor([12, 16]), max_len=16)
+    c_out = codec(x_pose, f_mask)
+    l_rec_c = (c_out.recon - x_pose).square().mean()
+    tf_c = {k: torch.randn(2, 8, d) for k, d in [("body", 16), ("lhand", 16), ("rhand", 16), ("coord", 24)]}
+    g_out_c = guide_c(c_out.enc.z_parts, tf_c, c_out.enc.token_mask)
+    adapt_c = AdaptiveGuideWeight(enabled=True, interval=20, clip_min=0.1, clip_max=10.0, ema=0.9)
+    w_c = adapt_c.measure_and_update(l_rec_c, g_out_c["loss"], c_out.enc.mu, z_slices=codec.z_slices)
+    assert adapt_c._initialized is True, "AdaptiveGuideWeight must receive live gradients on enc.mu!"
+    assert 0.1 <= w_c <= 10.0
+    assert any(abs(v) > 0.0 for v in adapt_c.last_group_cosines.values())
 
     # Lambda ramp schedule
     assert guide_lambda_schedule(0) == 0.0

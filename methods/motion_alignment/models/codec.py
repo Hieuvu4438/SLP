@@ -421,7 +421,6 @@ class PartedMotionCodec(nn.Module):
 
         mus = [mu_b, mu_l, mu_r]
         lvs = [lv_b, lv_l, lv_r]
-        z_parts: dict[str, Tensor] = {"body": mu_b, "lhand": mu_l, "rhand": mu_r}
         fusion_tokens: Tensor | None = None
 
         if self.use_coord:
@@ -442,9 +441,11 @@ class PartedMotionCodec(nn.Module):
             mu_c, lv_c = self.head_coord(hc, token_mask)  # type: ignore[misc]
             mus.append(mu_c)
             lvs.append(lv_c)
-            z_parts["coord"] = mu_c
 
         mu = zero_pad(torch.cat(mus, dim=-1), token_mask)
+        # Slice z_parts FROM mu so both L_rec and L_guide share the exact autograd node `mu`
+        # (required for AdaptiveGuideWeight gradient-norm ratio wrt `mu`).
+        z_parts = self.split_latent_parts(mu)
         if self.kind == "vae":
             logvar = zero_pad(torch.cat([t for t in lvs if t is not None], dim=-1), token_mask)
             do_sample = self.training if sample_posterior is None else bool(sample_posterior)

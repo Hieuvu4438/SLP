@@ -5,7 +5,6 @@ Implements docs/proposal11_motion_alignment/02_teachers.md, 04_codec.md §4, and
 
 from __future__ import annotations
 
-import copy
 import hashlib
 import json
 import math
