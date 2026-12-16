@@ -115,6 +115,7 @@ class MotionClipDataset(Dataset):
         limit_per_split: int | None = None,
         teacher_cache: Any = None,
         precompute_lengths: bool = True,
+        preload_poses: bool = False,
     ):
         if not splits:
             raise ValueError("splits must be non-empty")
@@ -122,6 +123,7 @@ class MotionClipDataset(Dataset):
         self.teacher_cache = teacher_cache
         self.records: list[ClipRecord] = []
         self.indices_by_source: dict[str, list[int]] = defaultdict(list)
+        self._pose_ram: list[Tensor] | None = [] if preload_poses else None
         seen_keys: set[tuple[str, str, str]] = set()
 
         for split_idx, sp in enumerate(self.splits):
@@ -139,7 +141,12 @@ class MotionClipDataset(Dataset):
                     raise ValueError(f"Duplicate clip key detected: {key}")
                 seen_keys.add(key)
                 lid = lang_to_id(inp.get("lang"), src)
-                if precompute_lengths and sp.targets is not None:
+                if preload_poses and sp.targets is not None:
+                    arr = np.asarray(sp.targets[item_idx], dtype=np.float32)
+                    length = int(arr.shape[0])
+                    assert self._pose_ram is not None
+                    self._pose_ram.append(torch.from_numpy(np.ascontiguousarray(arr)))
+                elif precompute_lengths and sp.targets is not None:
                     length = int(len(sp.targets[item_idx]))
                 else:
                     length = 0
@@ -165,15 +172,19 @@ class MotionClipDataset(Dataset):
 
     def __getitem__(self, idx: int) -> dict[str, Any]:
         rec = self.records[idx]
-        sp = self.splits[rec.split_idx]
-        pose_arr = np.asarray(sp.targets[rec.item_idx], dtype=np.float32)
-        if pose_arr.ndim != 2 or pose_arr.shape[1] != POSE_DIM:
-            raise ValueError(
-                f"Clip {rec.clip_id} expected [T, {POSE_DIM}], got {tuple(pose_arr.shape)}"
-            )
+        if self._pose_ram is not None:
+            pose_t = self._pose_ram[idx]
+        else:
+            sp = self.splits[rec.split_idx]
+            pose_arr = np.asarray(sp.targets[rec.item_idx], dtype=np.float32)
+            if pose_arr.ndim != 2 or pose_arr.shape[1] != POSE_DIM:
+                raise ValueError(
+                    f"Clip {rec.clip_id} expected [T, {POSE_DIM}], got {tuple(pose_arr.shape)}"
+                )
+            pose_t = torch.from_numpy(np.ascontiguousarray(pose_arr))
         item: dict[str, Any] = {
-            "pose": torch.from_numpy(np.ascontiguousarray(pose_arr)),
-            "length": int(pose_arr.shape[0]),
+            "pose": pose_t,
+            "length": int(pose_t.shape[0]),
             "lang_id": rec.lang_id,
             "text": rec.text,
             "key": rec.key,

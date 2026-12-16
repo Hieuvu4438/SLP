@@ -229,6 +229,10 @@ class Method(BaseMethod):
 
     def fit(self, train: Split, val: Split) -> None:
         hp = self.hparams
+        init_model = hp.get("init_model")
+        if init_model is not None:
+            self.load(init_model)
+            return
         seed = int(self.ctx.seed)
         debug_limit = hp.get("debug_limit")
         val_limit = hp.get("val_limit")
@@ -250,13 +254,19 @@ class Method(BaseMethod):
             fk = DifferentiableSMPLXFK(stats=self.stats_dir).to(self.device)
 
         teacher_bundle, teacher_cache, teacher_stats = self._build_teachers_if_needed(fk)
+        total_train_clips = sum(len(sp.inputs) for sp in train_splits)
+        preload = (total_train_clips <= 20000) and (debug_limit is None or int(debug_limit) <= 20000)
         train_ds = MotionClipDataset(
-            train_splits, limit_per_split=debug_limit, teacher_cache=teacher_cache
+            train_splits,
+            limit_per_split=debug_limit,
+            teacher_cache=teacher_cache,
+            preload_poses=preload,
         )
         val_ds = MotionClipDataset(
             val_splits,
             limit_per_split=val_limit if val_limit is not None else debug_limit,
             teacher_cache=teacher_cache,
+            preload_poses=True,
         )
 
         # Compute online teacher stats on train if online teacher bundle is active without precomputed stats

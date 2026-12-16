@@ -41,10 +41,14 @@ def test_differentiable_fk_matches_evaluator_on_all_three_corpora():
 
         ej, el, er = eval_fk(clip, chunk=16, normalised=True)
         dj, dl, dr = diff_fk(torch.from_numpy(clip), chunk=16, normalised=True)
+        sj, sl, sr = diff_fk.forward_sparse(torch.from_numpy(clip), chunk=16, normalised=True)
 
         assert (ej - dj).abs().max().item() < 1e-5, f"{cfg_name} joints parity failed"
         assert (el - dl).abs().max().item() < 1e-5, f"{cfg_name} lhand parity failed"
         assert (er - dr).abs().max().item() < 1e-5, f"{cfg_name} rhand parity failed"
+        assert (ej[:, :76] - sj).abs().max().item() < 1e-5, f"{cfg_name} sparse joints parity failed"
+        assert (el - sl).abs().max().item() < 1e-5, f"{cfg_name} sparse lhand parity failed"
+        assert (er - sr).abs().max().item() < 1e-5, f"{cfg_name} sparse rhand parity failed"
 
 
 @pytest.mark.skipif(not _has_smplx(), reason="SMPL-X model files not available")

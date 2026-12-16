@@ -188,6 +188,7 @@ class CodecReconstructionLoss(nn.Module):
         self.palm_normal_weight = float(palm_normal_weight)
         self.fk_frames_per_clip = int(fk_frames_per_clip)
         self.fk_chunk = int(fk_chunk)
+        self._np_rng = torch.Generator(device="cpu")
 
         hand_w = torch.ones(21, dtype=torch.float32)
         for idx in FINGERTIP_IDX:
@@ -203,25 +204,52 @@ class CodecReconstructionLoss(nn.Module):
         *,
         all_frames: bool = False,
         generator: torch.Generator | None = None,
-    ) -> tuple[list[Tensor], list[int]]:
-        """Select up to fk_frames_per_clip valid frame indices uniformly without replacement per clip."""
-        per_clip_indices: list[Tensor] = []
+    ) -> tuple[Tensor, Tensor, list[int]]:
+        """Select up to fk_frames_per_clip valid frames uniformly without replacement per clip.
+
+        Performs index construction on CPU with a single transfer to avoid per-clip CUDA syncs.
+        Returns ``(batch_indices [M], frame_indices [M], clip_counts)``.
+        """
+        mask_cpu = mask.detach().cpu()
+        bsz, t_len = mask_cpu.shape
+        gen_cpu = None
+        if generator is not None:
+            gen_cpu = generator if generator.device.type == "cpu" else None
+        b_list: list[Tensor] = []
+        t_list: list[Tensor] = []
         counts: list[int] = []
-        for b in range(mask.shape[0]):
-            valid = torch.nonzero(mask[b], as_tuple=False).squeeze(-1)
-            n_valid = int(valid.numel())
+        for b in range(bsz):
+            row = mask_cpu[b]
+            n_valid = int(row.sum().item())
             if n_valid == 0:
-                per_clip_indices.append(valid)
                 counts.append(0)
                 continue
-            if all_frames or self.fk_frames_per_clip <= 0 or n_valid <= self.fk_frames_per_clip:
-                sel = valid
+            # Fast path for contiguous prefix masks (always true in collate_motion_clips)
+            if bool(row[:n_valid].all().item()):
+                if all_frames or self.fk_frames_per_clip <= 0 or n_valid <= self.fk_frames_per_clip:
+                    sel = torch.arange(n_valid, dtype=torch.long)
+                else:
+                    sel = torch.randperm(n_valid, generator=gen_cpu)[: self.fk_frames_per_clip]
             else:
-                perm = torch.randperm(n_valid, device=valid.device, generator=generator)
-                sel = valid[perm[: self.fk_frames_per_clip]]
-            per_clip_indices.append(sel)
-            counts.append(int(sel.numel()))
-        return per_clip_indices, counts
+                valid = torch.nonzero(row, as_tuple=False).squeeze(-1)
+                if all_frames or self.fk_frames_per_clip <= 0 or n_valid <= self.fk_frames_per_clip:
+                    sel = valid
+                else:
+                    perm = torch.randperm(n_valid, generator=gen_cpu)[: self.fk_frames_per_clip]
+                    sel = valid[perm]
+            cnt = int(sel.numel())
+            b_list.append(torch.full((cnt,), b, dtype=torch.long))
+            t_list.append(sel)
+            counts.append(cnt)
+
+        if not b_list:
+            empty = torch.empty(0, dtype=torch.long, device=mask.device)
+            return empty, empty, counts
+        return (
+            torch.cat(b_list).to(device=mask.device, non_blocking=True),
+            torch.cat(t_list).to(device=mask.device, non_blocking=True),
+            counts,
+        )
 
     def compute_fk_losses_from_joints(
         self,
@@ -367,17 +395,16 @@ class CodecReconstructionLoss(nn.Module):
                 )
             )
             if use_fk:
-                per_clip_idx, counts = self._select_fk_frames(
+                b_idx, t_idx, counts = self._select_fk_frames(
                     m, all_frames=all_fk_frames, generator=generator
                 )
-                pred_sel = [pred_f[b, idx] for b, idx in enumerate(per_clip_idx) if idx.numel() > 0]
-                targ_sel = [targ_f[b, idx] for b, idx in enumerate(per_clip_idx) if idx.numel() > 0]
-                if pred_sel:
-                    p_cat = torch.cat(pred_sel, dim=0)
-                    t_cat = torch.cat(targ_sel, dim=0)
-                    p_j, p_lh, p_rh = self.fk(p_cat, normalised=True, chunk=self.fk_chunk)
+                if b_idx.numel() > 0:
+                    p_cat = pred_f[b_idx, t_idx]
+                    t_cat = targ_f[b_idx, t_idx]
+                    fk_fn = getattr(self.fk, "forward_sparse", self.fk)
+                    p_j, p_lh, p_rh = fk_fn(p_cat, normalised=True, chunk=self.fk_chunk)
                     with torch.no_grad():
-                        g_j, g_lh, g_rh = self.fk(t_cat, normalised=True, chunk=self.fk_chunk)
+                        g_j, g_lh, g_rh = fk_fn(t_cat, normalised=True, chunk=self.fk_chunk)
                     fk_losses = self.compute_fk_losses_from_joints(
                         p_j, p_lh, p_rh, g_j, g_lh, g_rh, counts
                     )

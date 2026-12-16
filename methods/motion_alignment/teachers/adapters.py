@@ -5,6 +5,7 @@ Implements docs/proposal11_motion_alignment/02_teachers.md, 04_codec.md §4, and
 
 from __future__ import annotations
 
+from collections import OrderedDict
 import hashlib
 import json
 import math
@@ -645,16 +646,16 @@ def circular_shift_half(seq: Tensor) -> Tensor:
 
 
 class ShardedTeacherCache:
-    """Sharded FP16 teacher feature cache (512 clips/shard) with atomic writes & FP64 stats."""
+    """Sharded FP16 teacher feature cache (512 clips/shard) with atomic writes, FP64 stats, and LRU RAM cache."""
 
-    def __init__(self, cache_dir: str | Path, shard_size: int = 512):
+    def __init__(self, cache_dir: str | Path, shard_size: int = 512, max_cached_shards: int = 32):
         self.cache_dir = Path(cache_dir)
         self.shard_size = int(shard_size)
+        self.max_cached_shards = max(1, int(max_cached_shards))
         self.index: dict[tuple[str, str, str], tuple[int, int, bool]] = {}
         self.stats: TeacherFeatureStats | None = None
         self.metadata: dict[str, Any] = {}
-        self._loaded_shard_id: int | None = None
-        self._loaded_shard: list[dict[str, Tensor]] | None = None
+        self._shard_lru: OrderedDict[int, list[dict[str, Tensor]]] = OrderedDict()
 
     def write_all(
         self,
@@ -744,14 +745,19 @@ class ShardedTeacherCache:
         if loc is None:
             return None
         shard_id, offset, valid = loc
-        if self._loaded_shard_id != shard_id or self._loaded_shard is None:
-            self._loaded_shard = torch.load(
+        shard = self._shard_lru.get(shard_id)
+        if shard is None:
+            shard = torch.load(
                 self.cache_dir / f"shard_{shard_id:04d}.pt",
                 map_location="cpu",
                 weights_only=True,
             )
-            self._loaded_shard_id = shard_id
-        feats = {g: t.float() for g, t in self._loaded_shard[offset].items()}
+            self._shard_lru[shard_id] = shard
+            if len(self._shard_lru) > self.max_cached_shards:
+                self._shard_lru.popitem(last=False)
+        else:
+            self._shard_lru.move_to_end(shard_id)
+        feats = {g: t.float() for g, t in shard[offset].items()}
         return {"features": feats, "valid": valid}
 
     def __len__(self) -> int:
@@ -840,7 +846,8 @@ class TeacherBundle(nn.Module):
         if need_unisign or need_mb:
             if self.fk is None:
                 raise RuntimeError("SMPL-X FK required for Uni-Sign/MotionBERT teacher")
-            j, lh, rh = self.fk(pose_norm, normalised=True, chunk=32)
+            fk_fn = getattr(self.fk, "forward_sparse", self.fk)
+            j, lh, rh = fk_fn(pose_norm, normalised=True, chunk=512)
             if need_unisign:
                 if self.unisign is None:
                     raise RuntimeError("Uni-Sign teacher required by config but not initialized")

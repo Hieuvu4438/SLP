@@ -12,7 +12,9 @@ eval:
     - soke_dtw_pa_jpe_body
     - soke_dtw_pa_jpe_body_ua
     - soke_speed_ratio_hand
+    - soke_speed_ratio_body
     - soke_accel_ratio_hand
+    - soke_accel_ratio_body
   primary_metric: soke_dtw_jpe_hand
   higher_is_better: false
 
@@ -20,9 +22,10 @@ method:
   device: auto
   precision: bf16
   workers: 4
-  preset: A4
+  preset: A0
   debug_limit: null
   val_limit: null
+  init_model: null
   init_codec: null
   init_duration: null
   init_flow: null
@@ -102,7 +105,7 @@ method:
       palm_normal: 0.05
       fk_enabled: true
       fk_frames_per_clip: 32
-      fk_chunk: 16
+      fk_chunk: 512
     guide:
       enabled: false
       groups: [0.20, 0.25, 0.25, 0.30]

@@ -94,12 +94,107 @@ def _align_temporal_grid(student: Tensor, teacher: Tensor, mask_s: Tensor) -> tu
     raise ValueError(f"Incompatible student/teacher token lengths: {s_s} vs {s_t}")
 
 
+_PAIR_TABLE_CACHE: dict[tuple[int, int], tuple[Tensor, Tensor, Tensor, Tensor]] = {}
+
+
+def _get_pair_tables_cpu(vlen: int, near_max_gap: int) -> tuple[Tensor, Tensor, Tensor, Tensor]:
+    key = (vlen, near_max_gap)
+    hit = _PAIR_TABLE_CACHE.get(key)
+    if hit is not None:
+        return hit
+    empty = torch.empty(0, dtype=torch.long)
+    ni_parts, nj_parts = [], []
+    for g in range(1, min(near_max_gap, vlen - 1) + 1):
+        ii = torch.arange(vlen - g, dtype=torch.long)
+        ni_parts.append(ii)
+        nj_parts.append(ii + g)
+    ni = torch.cat(ni_parts) if ni_parts else empty
+    nj = torch.cat(nj_parts) if nj_parts else empty
+
+    if vlen > near_max_gap + 1:
+        idx = torch.arange(vlen, dtype=torch.long)
+        ii, jj = torch.meshgrid(idx, idx, indexing="ij")
+        mask_f = (jj - ii) > near_max_gap
+        fi = ii[mask_f].contiguous()
+        fj = jj[mask_f].contiguous()
+    else:
+        fi, fj = empty, empty
+
+    res = (ni, nj, fi, fj)
+    if len(_PAIR_TABLE_CACHE) < 512:
+        _PAIR_TABLE_CACHE[key] = res
+    return res
+
+
+def _sample_packed_pairs_cpu(
+    lengths_cpu: list[int],
+    clip_ok_cpu: list[bool],
+    max_pairs: int = 64,
+    near_max_gap: int = 4,
+    generator: torch.Generator | None = None,
+) -> dict[str, Tensor]:
+    """Sample within-clip off-diagonal pairs on CPU and return packed (b, i, j) index tensors.
+
+    Produces the exact same near (1..4) / far (>=5) pair sampling distribution as
+    ``sample_temporal_pairs`` while eliminating per-clip CUDA-CPU synchronizations.
+    """
+    bsz = len(lengths_cpu)
+    half = max_pairs // 2
+    far_quota = max_pairs - half
+    gen_cpu = generator if (generator is not None and generator.device.type == "cpu") else None
+
+    near_b, near_i, near_j = [], [], []
+    far_b, far_i, far_j = [], [], []
+    near_cnt = torch.zeros(bsz, dtype=torch.float32)
+    far_cnt = torch.zeros(bsz, dtype=torch.float32)
+
+    for b in range(bsz):
+        vlen = lengths_cpu[b]
+        if not clip_ok_cpu[b] or vlen < 2 or max_pairs < 2:
+            continue
+        ni, nj, fi, fj = _get_pair_tables_cpu(vlen, near_max_gap)
+        n_near = int(ni.numel())
+        if n_near > 0:
+            if n_near > half:
+                perm = torch.randperm(n_near, generator=gen_cpu)[:half]
+                ni, nj = ni[perm], nj[perm]
+                n_near = half
+            near_b.append(torch.full((n_near,), b, dtype=torch.long))
+            near_i.append(ni)
+            near_j.append(nj)
+            near_cnt[b] = float(n_near)
+
+        n_far = int(fi.numel())
+        if n_far > 0:
+            if n_far > far_quota:
+                perm = torch.randperm(n_far, generator=gen_cpu)[:far_quota]
+                fi, fj = fi[perm], fj[perm]
+                n_far = far_quota
+            far_b.append(torch.full((n_far,), b, dtype=torch.long))
+            far_i.append(fi)
+            far_j.append(fj)
+            far_cnt[b] = float(n_far)
+
+    empty = torch.empty(0, dtype=torch.long)
+    return {
+        "near_b": torch.cat(near_b) if near_b else empty,
+        "near_i": torch.cat(near_i) if near_i else empty,
+        "near_j": torch.cat(near_j) if near_j else empty,
+        "near_cnt": near_cnt,
+        "far_b": torch.cat(far_b) if far_b else empty,
+        "far_i": torch.cat(far_i) if far_i else empty,
+        "far_j": torch.cat(far_j) if far_j else empty,
+        "far_cnt": far_cnt,
+    }
+
+
 class PartGuidanceLoss(nn.Module):
     """Part-wise alignment A_p, direct-latent relational G_p, and temporal direction V_c.
 
     L_guide = 0.20*(A_b + 0.5*G_b) + 0.25*(A_l + 0.5*G_l)
             + 0.25*(A_r + 0.5*G_r) + 0.30*(G_c + 0.5*V_c [+ coord_align_weight*A_c])
     When any group is disabled, weights of active groups are renormalized to sum to 1.
+    Fully vectorized across clips for high GPU throughput with zero per-clip CUDA syncs.
     """
 
     def __init__(
@@ -167,26 +262,24 @@ class PartGuidanceLoss(nn.Module):
                 if teacher_valid is None
                 else teacher_valid.to(device=device, dtype=torch.bool)
             )
+            clip_ok_cpu = clip_ok.detach().cpu().tolist()
 
-            # Pre-sample the SAME pair set Omega per clip across all teacher groups
-            # (using aligned token lengths for each group grid)
-            cached_pairs: dict[int, list[tuple[tuple[Tensor, Tensor] | None, tuple[Tensor, Tensor] | None]]] = {}
+            # Pre-sample the SAME packed pair set Omega per grid length across all teacher groups
+            cached_pairs: dict[int, dict[str, Tensor]] = {}
 
-            def _get_pairs_for_mask(m_grid: Tensor) -> list[tuple[tuple[Tensor, Tensor] | None, tuple[Tensor, Tensor] | None]]:
+            def _get_pairs_for_mask(m_grid: Tensor) -> dict[str, Tensor]:
                 s_len = int(m_grid.shape[1])
                 if s_len not in cached_pairs:
-                    rows = []
-                    for b in range(bsz):
-                        vlen = int(m_grid[b].sum().item()) if clip_ok[b] else 0
-                        rows.append(
-                            sample_temporal_pairs(
-                                vlen,
-                                max_pairs=self.pairs_per_clip,
-                                generator=generator,
-                                device=device,
-                            )
-                        )
-                    cached_pairs[s_len] = rows
+                    lens_cpu = m_grid.sum(dim=1).detach().cpu().tolist()
+                    packed_cpu = _sample_packed_pairs_cpu(
+                        lens_cpu,
+                        clip_ok_cpu,
+                        max_pairs=self.pairs_per_clip,
+                        generator=generator,
+                    )
+                    cached_pairs[s_len] = {
+                        k: v.to(device=device, non_blocking=True) for k, v in packed_cpu.items()
+                    }
                 return cached_pairs[s_len]
 
             total = zero
@@ -213,37 +306,49 @@ class PartGuidanceLoss(nn.Module):
                 proj_full = self.projectors[name](z_p)
                 proj_act = proj_full[..., active_ch]
 
-                # 1. Relational G_p directly on latent z_p (no projector!)
-                pair_list = _get_pairs_for_mask(m_g)
+                # 1. Vectorized relational G_p directly on latent z_p (no projector!)
+                packed = _get_pairs_for_mask(m_g)
                 z_unit = _safe_l2_normalize(z_p)
                 f_unit = _safe_l2_normalize(f_act)
 
-                g_clip_vals: list[Tensor] = []
-                g_viol_vals: list[Tensor] = []
-                for b in range(bsz):
-                    if not clip_ok[b]:
+                clip_sum = torch.zeros(bsz, device=device, dtype=torch.float32)
+                clip_viol_sum = torch.zeros(bsz, device=device, dtype=torch.float32)
+                clip_groups = torch.zeros(bsz, device=device, dtype=torch.float32)
+
+                for prefix in ("near", "far"):
+                    b_idx = packed[f"{prefix}_b"]
+                    cnt = packed[f"{prefix}_cnt"]
+                    if b_idx.numel() == 0:
                         continue
-                    near_p, far_p = pair_list[b]
-                    group_means = []
-                    group_viols = []
-                    for pair_set in (near_p, far_p):
-                        if pair_set is None:
-                            continue
-                        ii, jj = pair_set
-                        sim_z = (z_unit[b, ii] * z_unit[b, jj]).sum(dim=-1)
-                        sim_f = (f_unit[b, ii] * f_unit[b, jj]).sum(dim=-1)
-                        raw_diff = (sim_z - sim_f).abs() - self.margin_rel
-                        group_means.append(F.relu(raw_diff).mean())
-                        group_viols.append((raw_diff > 0).float().mean())
-                    if group_means:
-                        g_clip_vals.append(torch.stack(group_means).mean())
-                        g_viol_vals.append(torch.stack(group_viols).mean())
-                g_loss = torch.stack(g_clip_vals).mean() if g_clip_vals else zero
-                g_viol = torch.stack(g_viol_vals).mean() if g_viol_vals else zero
+                    i_idx = packed[f"{prefix}_i"]
+                    j_idx = packed[f"{prefix}_j"]
+                    sim_z = (z_unit[b_idx, i_idx] * z_unit[b_idx, j_idx]).sum(dim=-1)
+                    sim_f = (f_unit[b_idx, i_idx] * f_unit[b_idx, j_idx]).sum(dim=-1)
+                    raw_diff = (sim_z - sim_f).abs() - self.margin_rel
+                    hinge = F.relu(raw_diff)
+                    viol = (raw_diff > 0).float()
+
+                    grp_sum = torch.zeros(bsz, device=device, dtype=torch.float32)
+                    grp_sum.index_add_(0, b_idx, hinge)
+                    grp_v = torch.zeros(bsz, device=device, dtype=torch.float32)
+                    grp_v.index_add_(0, b_idx, viol)
+
+                    has_g = cnt > 0
+                    clip_sum = clip_sum + torch.where(has_g, grp_sum / cnt.clamp_min(1.0), torch.zeros_like(cnt))
+                    clip_viol_sum = clip_viol_sum + torch.where(has_g, grp_v / cnt.clamp_min(1.0), torch.zeros_like(cnt))
+                    clip_groups = clip_groups + has_g.float()
+
+                valid_g = clip_groups > 0
+                if valid_g.any():
+                    g_loss = (clip_sum[valid_g] / clip_groups[valid_g]).mean()
+                    g_viol = (clip_viol_sum[valid_g] / clip_groups[valid_g]).mean()
+                else:
+                    g_loss = zero
+                    g_viol = zero
                 logs[f"g_{name}"] = g_loss
                 logs[f"g_viol_{name}"] = g_viol
 
-                # 2. Pointwise cosine alignment A_p (body, lhand, rhand; optional for coord)
+                # 2. Vectorized pointwise cosine alignment A_p
                 need_align = (name != "coord") or (self.coord_align_weight > 0.0)
                 a_loss = zero
                 if need_align:
@@ -251,20 +356,19 @@ class PartGuidanceLoss(nn.Module):
                     cos_sim = (p_unit * f_unit).sum(dim=-1)  # [B, S]
                     raw_a = (1.0 - cos_sim) - self.margin_align
                     hinge_a = F.relu(raw_a)
-                    a_clips = []
-                    a_viols = []
-                    for b in range(bsz):
-                        if not clip_ok[b]:
-                            continue
-                        mb = m_g[b]
-                        if mb.any():
-                            a_clips.append(hinge_a[b, mb].mean())
-                            a_viols.append((raw_a[b, mb] > 0).float().mean())
-                    a_loss = torch.stack(a_clips).mean() if a_clips else zero
+                    valid_m = (m_g & clip_ok.unsqueeze(1)).float()  # [B, S]
+                    counts_a = valid_m.sum(dim=1)
+                    has_a = counts_a > 0
+                    if has_a.any():
+                        a_loss = ((hinge_a * valid_m).sum(dim=1)[has_a] / counts_a[has_a]).mean()
+                        a_viol = (((raw_a > 0).float() * valid_m).sum(dim=1)[has_a] / counts_a[has_a]).mean()
+                    else:
+                        a_loss = zero
+                        a_viol = zero
                     logs[f"a_{name}"] = a_loss
-                    logs[f"a_viol_{name}"] = torch.stack(a_viols).mean() if a_viols else zero
+                    logs[f"a_viol_{name}"] = a_viol
 
-                # 3. Temporal direction alignment V_c for coordination group
+                # 3. Vectorized temporal direction alignment V_c for coordination group
                 if name == "coord":
                     v_loss = zero
                     if z_p.shape[1] > 1:
@@ -273,19 +377,15 @@ class PartGuidanceLoss(nn.Module):
                         dm = m_g[:, 1:] & m_g[:, :-1]
                         df_act = df[..., active_ch]
                         dp_act = self.projectors[name](dz)[..., active_ch]
-                        df_norm = df_act.norm(dim=-1)  # [B, S-1]
-                        v_valid = dm & (df_norm >= self.vel_norm_floor)
-                        dp_unit = _safe_l2_normalize(dp_act)
-                        df_unit = _safe_l2_normalize(df_act)
-                        v_err = 1.0 - (dp_unit * df_unit).sum(dim=-1)
-                        v_clips = []
-                        for b in range(bsz):
-                            if not clip_ok[b]:
-                                continue
-                            vb = v_valid[b]
-                            if vb.any():
-                                v_clips.append(v_err[b, vb].mean())
-                        v_loss = torch.stack(v_clips).mean() if v_clips else zero
+                        df_norm = df_act.norm(dim=-1)
+                        v_valid = (dm & (df_norm >= self.vel_norm_floor) & clip_ok.unsqueeze(1)).float()
+                        counts_v = v_valid.sum(dim=1)
+                        has_v = counts_v > 0
+                        if has_v.any():
+                            dp_unit = _safe_l2_normalize(dp_act)
+                            df_unit = _safe_l2_normalize(df_act)
+                            v_err = 1.0 - (dp_unit * df_unit).sum(dim=-1)
+                            v_loss = ((v_err * v_valid).sum(dim=1)[has_v] / counts_v[has_v]).mean()
                     logs["v_coord"] = v_loss
                     group_loss = g_loss + 0.5 * v_loss + self.coord_align_weight * a_loss
                 else:

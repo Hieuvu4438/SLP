@@ -481,32 +481,80 @@ def evaluate_codec_clean(
     *,
     device: torch.device,
 ) -> dict[str, float]:
-    """Evaluate clean codec reconstruction L_rec macro-averaged across validation sources."""
+    """Evaluate clean codec reconstruction L_rec macro-averaged across validation sources (batched FK)."""
     codec.eval()
-    per_src: dict[str, list[float]] = {}
-    all_vals: list[float] = []
+    per_src_sum: dict[str, float] = {}
+    per_src_cnt: dict[str, int] = {}
+    total_sum = 0.0
+    total_cnt = 0
     for batch in loader:
         b = batch.to(device)
         out = codec(b.poses, b.mask, decode_noise_std=0.0, sample_posterior=False)
-        for i in range(b.poses.shape[0]):
-            ln = int(b.lengths[i].item())
+        # Group indices by source within the batch (at most 3 groups) so FK runs batched
+        by_src: dict[str, list[int]] = {}
+        for i, src in enumerate(b.sources):
+            by_src.setdefault(src, []).append(i)
+        for src, idxs in by_src.items():
+            idx_t = torch.tensor(idxs, dtype=torch.long, device=device)
             res = rec_loss_fn(
-                out.recon[i : i + 1, :ln],
-                b.poses[i : i + 1, :ln],
-                b.mask[i : i + 1, :ln],
+                out.recon[idx_t],
+                b.poses[idx_t],
+                b.mask[idx_t],
                 all_fk_frames=True,
             )
+            n = len(idxs)
             val = float(res["l_rec"].item())
-            per_src.setdefault(b.sources[i], []).append(val)
-            all_vals.append(val)
-    src_means = {f"l_rec_{s}": float(np.mean(v)) for s, v in sorted(per_src.items())}
+            per_src_sum[src] = per_src_sum.get(src, 0.0) + val * n
+            per_src_cnt[src] = per_src_cnt.get(src, 0) + n
+            total_sum += val * n
+            total_cnt += n
+    src_means = {
+        f"l_rec_{s}": per_src_sum[s] / max(1, per_src_cnt[s]) for s in sorted(per_src_sum.keys())
+    }
     macro = float(np.mean(list(src_means.values()))) if src_means else float("inf")
-    return {"macro_l_rec": macro, "micro_l_rec": float(np.mean(all_vals)) if all_vals else float("inf"), **src_means}
+    return {"macro_l_rec": macro, "micro_l_rec": total_sum / max(1, total_cnt), **src_means}
 
 
 # ---------------------------------------------------------------------------
 # Stage 2: Duration Predictor training (05_flow.md §2, 06_experiments.md §2)
 # ---------------------------------------------------------------------------
+
+
+@torch.no_grad()
+def _precompute_duration_tensors(
+    dataset: MotionClipDataset,
+    text_encoder: FrozenTextEncoder,
+    device: torch.device,
+    batch_size: int = 64,
+) -> dict[str, Any]:
+    """Pre-encode frozen text features once for fast GPU duration training/eval."""
+    text_encoder.eval()
+    mean_rows: list[Tensor] = []
+    tlen_rows: list[Tensor] = []
+    lang_rows: list[int] = []
+    flen_rows: list[int] = []
+    sources: list[str] = []
+
+    n = len(dataset.records)
+    for start in range(0, n, batch_size):
+        recs = dataset.records[start : start + batch_size]
+        texts = [r.text for r in recs]
+        lids = [r.lang_id for r in recs]
+        t_out = text_encoder(texts, lids, device=device)
+        mean_txt = masked_text_mean(t_out["tokens"], t_out["mask"]).detach().cpu()
+        mean_rows.append(mean_txt)
+        tlen_rows.append(t_out["lengths"].detach().cpu())
+        lang_rows.extend(lids)
+        flen_rows.extend([r.length if r.length > 0 else int(dataset[start + j]["length"]) for j, r in enumerate(recs)])
+        sources.extend([r.source for r in recs])
+
+    return {
+        "mean_text": torch.cat(mean_rows, dim=0),
+        "text_lengths": torch.cat(tlen_rows, dim=0),
+        "lang_ids": torch.tensor(lang_rows, dtype=torch.long),
+        "frame_lengths": torch.tensor(flen_rows, dtype=torch.long),
+        "sources": sources,
+    }
 
 
 def train_duration(
@@ -521,7 +569,7 @@ def train_duration(
     ckpt_dir: Path | None = None,
     log_fn: Callable[[dict[str, float], int], None] | None = None,
 ) -> dict[str, Any]:
-    """Train duration predictor and select checkpoint with lowest macro val MAE (frames)."""
+    """Train duration predictor on pre-encoded frozen text features; select lowest macro val MAE."""
     dur_cfg = hp["duration"]
     tr_cfg = dur_cfg["train"]
     opt_cfg = hp["optim"]
@@ -530,13 +578,33 @@ def train_duration(
     updates = int(tr_cfg["updates"])
     warmup = int(tr_cfg["warmup"])
     total_batch = int(tr_cfg["batch"])
-    microbatch = int(tr_cfg["microbatch"])
-    accum_steps = max(1, (total_batch + microbatch - 1) // microbatch)
     lr = float(tr_cfg["lr"])
     eval_every = int(tr_cfg.get("eval_every", 1000))
 
     duration_head = duration_head.to(device)
     text_encoder = text_encoder.to(device).eval()
+
+    tr_cache = _precompute_duration_tensors(train_ds, text_encoder, device=device)
+    va_cache = _precompute_duration_tensors(val_ds, text_encoder, device=device)
+
+    tr_mean = tr_cache["mean_text"].to(device)
+    tr_tlen = tr_cache["text_lengths"].to(device)
+    tr_lang = tr_cache["lang_ids"].to(device)
+    tr_flen = tr_cache["frame_lengths"].to(device)
+
+    va_mean = va_cache["mean_text"].to(device)
+    va_tlen = va_cache["text_lengths"].to(device)
+    va_lang = va_cache["lang_ids"].to(device)
+    va_flen = va_cache["frame_lengths"]
+    va_sources = va_cache["sources"]
+
+    # Source-balanced sampling probabilities matching union sampler exponent
+    sources = sorted(train_ds.indices_by_source.keys())
+    src_pools = [np.asarray(train_ds.indices_by_source[s], dtype=np.int64) for s in sources]
+    counts = np.array([len(p) for p in src_pools], dtype=np.float64)
+    probs = np.power(counts, float(union_cfg["sampler_exponent"]))
+    probs = probs / probs.sum()
+    rng = np.random.default_rng(seed + 17)
 
     optimizer = build_adamw(
         [([duration_head], lr)],
@@ -546,16 +614,6 @@ def train_duration(
         decay_bias_and_norm=bool(opt_cfg["decay_bias_and_norm"]),
     )
     all_params = [p for g in optimizer.param_groups for p in g["params"]]
-
-    stream = _infinite_batches(
-        train_ds,
-        microbatch,
-        sampler_exponent=float(union_cfg["sampler_exponent"]),
-        bucket_ends=union_cfg["bucket_ends"],
-        multiple=int(union_cfg["multiple"]),
-        seed=seed + 17,
-    )
-    v_loader = _val_loader(val_ds, microbatch, multiple=int(union_cfg["multiple"]))
 
     best_mae = math.inf
     best_step = 0
@@ -567,24 +625,44 @@ def train_duration(
         set_optimizer_lr_scale(optimizer, factor)
         optimizer.zero_grad(set_to_none=True)
 
-        tr_loss = 0.0
-        for _ in range(accum_steps):
-            batch, _ = next(stream)
-            b = batch.to(device)
-            with torch.no_grad():
-                t_out = text_encoder(b.texts, b.lang_ids, device=device)
-                mean_txt = masked_text_mean(t_out["tokens"], t_out["mask"])
-            loss, _ = duration_head.compute_loss(mean_txt, b.lang_ids, t_out["lengths"], b.lengths)
-            (loss / float(accum_steps)).backward()
-            tr_loss += float(loss.detach().item()) / accum_steps
+        if len(src_pools) == 1:
+            pick = rng.integers(0, len(src_pools[0]), size=total_batch)
+            idxs = src_pools[0][pick]
+        else:
+            src_c = rng.choice(len(src_pools), size=total_batch, p=probs)
+            idxs = np.array([src_pools[s][int(rng.integers(0, len(src_pools[s])))] for s in src_c], dtype=np.int64)
+        idx_t = torch.from_numpy(idxs).to(device=device, dtype=torch.long)
 
+        loss, _ = duration_head.compute_loss(tr_mean[idx_t], tr_lang[idx_t], tr_tlen[idx_t], tr_flen[idx_t])
+        loss.backward()
         clip_grad_norm_(all_params, float(opt_cfg["clip_global_norm"]))
         optimizer.step()
+        tr_loss = float(loss.detach().item())
 
         cur_step = step + 1
         if (cur_step % eval_every == 0) or (cur_step == updates):
-            val_diag = evaluate_duration(duration_head, text_encoder, v_loader, device=device)
-            macro_mae = val_diag["macro_mae_frames"]
+            duration_head.eval()
+            with torch.no_grad():
+                pf = duration_head.predict_frames(va_mean, va_lang, va_tlen).cpu()
+            preds_by_src: dict[str, list[Tensor]] = {}
+            targs_by_src: dict[str, list[Tensor]] = {}
+            for i, src in enumerate(va_sources):
+                preds_by_src.setdefault(src, []).append(pf[i : i + 1])
+                targs_by_src.setdefault(src, []).append(va_flen[i : i + 1])
+            val_diag: dict[str, float] = {}
+            maes: list[float] = []
+            for src in sorted(preds_by_src.keys()):
+                d = DurationPredictor.diagnostics(
+                    torch.cat(preds_by_src[src]),
+                    torch.cat(targs_by_src[src]),
+                    min_units=duration_head.min_units,
+                    max_units=duration_head.max_units,
+                )
+                maes.append(d["mae_frames"])
+                for k, v in d.items():
+                    val_diag[f"{src}_{k}"] = v
+            macro_mae = float(np.mean(maes)) if maes else float("inf")
+            val_diag["macro_mae_frames"] = macro_mae
             if macro_mae < best_mae:
                 best_mae = macro_mae
                 best_step = cur_step
@@ -679,6 +757,93 @@ def fit_latent_standardizer(
 # ---------------------------------------------------------------------------
 
 
+@torch.no_grad()
+def _precompute_flow_split(
+    dataset: MotionClipDataset,
+    codec: nn.Module,
+    standardizer: LatentStandardizer,
+    text_encoder: FrozenTextEncoder,
+    device: torch.device,
+    *,
+    batch_size: int = 32,
+    multiple: int = 4,
+) -> dict[str, Any]:
+    """Pre-encode frozen standardized latents + frozen text tokens into compact FP16 host RAM."""
+    codec.eval()
+    text_encoder.eval()
+    y_list: list[Tensor] = []
+    txt_list: list[Tensor] = []
+    lang_list: list[int] = []
+
+    n = len(dataset)
+    for start in range(0, n, batch_size):
+        items = [dataset[i] for i in range(start, min(n, start + batch_size))]
+        b = collate_motion_clips(items, multiple=multiple).to(device)
+        enc = codec.encode(b.poses, b.mask, sample_posterior=False)
+        y = standardizer.transform(enc.mu, enc.token_mask)
+        t_out = text_encoder(b.texts, b.lang_ids, device=device)
+        for i in range(len(items)):
+            s_i = int(enc.token_mask[i].sum().item())
+            l_i = int(t_out["lengths"][i].item())
+            y_list.append(y[i, :s_i].detach().cpu().half())
+            txt_list.append(t_out["tokens"][i, :l_i].detach().cpu().half())
+            lang_list.append(int(b.lang_ids[i].item()))
+
+    return {"y": y_list, "text": txt_list, "lang_ids": lang_list}
+
+
+def _collate_cached_flow_indices(
+    indices: Sequence[int],
+    cache: dict[str, Any],
+    dataset: MotionClipDataset,
+    device: torch.device,
+    *,
+    need_teachers: bool = False,
+    teacher_bundle: TeacherBundle | None = None,
+) -> tuple[Tensor, Tensor, Tensor, Tensor, Tensor, dict[str, Tensor] | None, Tensor | None]:
+    bsz = len(indices)
+    ys = [cache["y"][i] for i in indices]
+    txts = [cache["text"][i] for i in indices]
+    lids = [cache["lang_ids"][i] for i in indices]
+
+    max_s = max(int(t.shape[0]) for t in ys)
+    d_lat = int(ys[0].shape[-1])
+    max_l = max(int(t.shape[0]) for t in txts)
+    d_txt = int(txts[0].shape[-1])
+
+    y_buf = torch.zeros((bsz, max_s, d_lat), dtype=torch.float32)
+    m_buf = torch.zeros((bsz, max_s), dtype=torch.bool)
+    t_buf = torch.zeros((bsz, max_l, d_txt), dtype=torch.float32)
+    tm_buf = torch.zeros((bsz, max_l), dtype=torch.bool)
+
+    for b_i, (yb, tb) in enumerate(zip(ys, txts, strict=True)):
+        s_i = yb.shape[0]
+        l_i = tb.shape[0]
+        y_buf[b_i, :s_i] = yb.float()
+        m_buf[b_i, :s_i] = True
+        t_buf[b_i, :l_i] = tb.float()
+        tm_buf[b_i, :l_i] = True
+
+    lang_t = torch.tensor(lids, dtype=torch.long)
+
+    t_feats: dict[str, Tensor] | None = None
+    t_valid: Tensor | None = None
+    if need_teachers:
+        items = [dataset[i] for i in indices]
+        mb = collate_motion_clips(items, multiple=4)
+        t_feats, t_valid = _resolve_teacher_feats(mb.to(device), teacher_bundle, device)
+
+    return (
+        y_buf.to(device, non_blocking=True),
+        m_buf.to(device, non_blocking=True),
+        t_buf.to(device, non_blocking=True),
+        tm_buf.to(device, non_blocking=True),
+        lang_t.to(device, non_blocking=True),
+        t_feats,
+        t_valid,
+    )
+
+
 def train_flow(
     flow: LatentFlowDiT,
     codec: nn.Module,
@@ -696,7 +861,7 @@ def train_flow(
     teacher_stats: TeacherFeatureStats | None = None,
     log_fn: Callable[[dict[str, float], int], None] | None = None,
 ) -> dict[str, Any]:
-    """Train LatentFlowDiT with frozen codec/stats (F0 pure FM, or F1 with REPA)."""
+    """Train LatentFlowDiT with frozen pre-encoded latents & text (F0 pure FM, or F1 with REPA)."""
     flow_cfg = hp["flow"]
     tr_cfg = flow_cfg["train"]
     repa_cfg = flow_cfg["repa"]
@@ -721,6 +886,16 @@ def train_flow(
     text_encoder = text_encoder.to(device).eval()
     flow = flow.to(device)
 
+    # Pre-encode frozen latents + frozen mBART tokens once for ~3-5x faster Flow training
+    tr_cache = _precompute_flow_split(
+        train_ds, codec, standardizer, text_encoder, device,
+        batch_size=max(32, microbatch), multiple=int(union_cfg["multiple"]),
+    )
+    va_cache = _precompute_flow_split(
+        val_ds, codec, standardizer, text_encoder, device,
+        batch_size=max(32, microbatch), multiple=int(union_cfg["multiple"]),
+    )
+
     trainable: list[nn.Module] = [flow]
     use_repa = bool(repa_cfg.get("enabled", False)) and repa_heads is not None and repa_heads.enabled
     if use_repa and repa_heads is not None:
@@ -737,15 +912,20 @@ def train_flow(
     )
     all_params = [p for g in optimizer.param_groups for p in g["params"]]
 
-    stream = _infinite_batches(
+    sampler = UnionBucketBatchSampler(
         train_ds,
-        microbatch,
+        batch_size=microbatch,
         sampler_exponent=float(union_cfg["sampler_exponent"]),
         bucket_ends=union_cfg["bucket_ends"],
-        multiple=int(union_cfg["multiple"]),
         seed=seed + 29,
     )
-    v_loader = _val_loader(val_ds, microbatch, multiple=int(union_cfg["multiple"]))
+
+    def _idx_stream():
+        while True:
+            for idxs in sampler:
+                yield idxs
+
+    idx_iter = _idx_stream()
 
     best_val = math.inf
     best_step = 0
@@ -774,24 +954,20 @@ def train_flow(
         m_fm = 0.0
         m_repa = 0.0
         for _ in range(accum_steps):
-            batch, _ = next(stream)
-            b = batch.to(device)
-            with torch.no_grad():
-                enc = codec.encode(b.poses, b.mask, sample_posterior=False)
-                y = standardizer.transform(enc.mu, enc.token_mask)
-                t_out = text_encoder(b.texts, b.lang_ids, device=device)
-                t_feats, t_valid = (
-                    _resolve_teacher_feats(b, teacher_bundle, device) if repa_w > 0.0 else (None, None)
-                )
+            idxs = next(idx_iter)
+            y, tok_mask, txt_tok, txt_mask, lang_ids, t_feats, t_valid = _collate_cached_flow_indices(
+                idxs, tr_cache, train_ds, device,
+                need_teachers=(repa_w > 0.0), teacher_bundle=teacher_bundle,
+            )
 
             with autocast_context(device, precision):
                 res = compute_flow_step(
                     flow,
                     y,
-                    enc.token_mask,
-                    t_out["tokens"],
-                    t_out["mask"],
-                    b.lang_ids,
+                    tok_mask,
+                    txt_tok,
+                    txt_mask,
+                    lang_ids,
                     prediction=prediction,
                     source_std=source_std,
                     text_drop_prob=text_drop,
@@ -814,17 +990,22 @@ def train_flow(
 
         cur_step = step + 1
         if (cur_step % eval_every == 0) or (cur_step == updates):
-            val_fm = evaluate_flow_fm(
-                ema.module,
-                codec,
-                standardizer,
-                text_encoder,
-                v_loader,
-                device=device,
-                prediction=prediction,
-                source_std=source_std,
-                seed=seed,
-            )
+            ema.module.eval()
+            gen = torch.Generator(device=device).manual_seed(seed + 999)
+            va_vals: list[float] = []
+            with torch.no_grad():
+                n_val = len(val_ds)
+                for st in range(0, n_val, microbatch):
+                    v_idxs = list(range(st, min(n_val, st + microbatch)))
+                    vy, vm, vt, vtm, vl, _, _ = _collate_cached_flow_indices(
+                        v_idxs, va_cache, val_ds, device, need_teachers=False
+                    )
+                    vres = compute_flow_step(
+                        ema.module, vy, vm, vt, vtm, vl,
+                        prediction=prediction, source_std=source_std, text_drop_prob=0.0, generator=gen,
+                    )
+                    va_vals.append(float(vres["l_fm"].item()))
+            val_fm = float(np.mean(va_vals)) if va_vals else float("inf")
             if val_fm < best_val:
                 best_val = val_fm
                 best_step = cur_step
