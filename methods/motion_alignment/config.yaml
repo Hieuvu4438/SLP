@@ -1,0 +1,239 @@
+# Motion Alignment default configuration (docs/proposal11_motion_alignment/06_experiments.md)
+
+data:
+  name: phoenix_smplx
+
+eval:
+  metrics:
+    - soke_dtw_jpe_hand
+    - soke_dtw_jpe_body
+    - soke_dtw_jpe_all
+    - soke_dtw_pa_jpe_hand
+    - soke_dtw_pa_jpe_body
+    - soke_dtw_pa_jpe_body_ua
+    - soke_speed_ratio_hand
+    - soke_accel_ratio_hand
+  primary_metric: soke_dtw_jpe_hand
+  higher_is_better: false
+
+method:
+  device: auto
+  precision: bf16
+  workers: 4
+  preset: A4
+  debug_limit: null
+  val_limit: null
+  init_codec: null
+  init_duration: null
+  init_flow: null
+  teacher_cache_dir: null
+  text_cache_dir: null
+
+  union:
+    enabled: false
+    names: [phoenix_smplx, csl_smplx, how2sign_smplx_soke]
+    sampler_exponent: 0.5
+    bucket_ends: [64, 96, 128, 192, 256, 320, 400]
+    pose_dim: 133
+    clip_frames: [40, 400]
+    multiple: 4
+    stats: third_party/SOKE/deps/stats
+
+  teachers:
+    freeze: true
+    enabled: false
+    madis_file: third_party/MaDiS/hf_assets/tokenizer.ckpt
+    madis_tap: s2
+    unisign_file: third_party/unisign_ckpt/csl_stage1_weight.pth
+    unisign_tap: spatial_wrist_then_temporal_mean_joints
+    unisign_pool: 2
+    motionbert_file: null
+    body_target: madis
+    hand_target: madis
+    coordination_target: unisign
+    control: none               # none | random | shuffle | circular_shift | swapped
+    control_seed: 17
+    feature_std_floor: 0.0001
+    verify_sha256: false
+
+  codec:
+    arch: parted                # parted | flat | direct
+    kind: ae                    # ae | vae
+    stride: 2
+    z_dims: [24, 24, 24, 24]
+    share_hand_trunk: true
+    use_coord: true
+    fusion_cross_part: true
+    use_delta_input: true
+    encoder:
+      width: 192
+      heads: 6
+      dilations: [1, 2]
+      temporal_blocks: 2
+    fusion:
+      rounds: 2
+      part_tokens: 4
+      temporal_rope: true
+    decoder:
+      width: 384
+      heads: 6
+      blocks: 4
+      head_width: 192
+      dilations: [2, 1]
+    ffn_ratio: 4
+    dropout: 0.1
+    latent_noise_std: 0.0
+    latent_noise_prob: 0.25
+    latent_noise_start: 10000
+    beta_kl: 0.0
+    posterior_variant:
+      logvar_clip: [-12.0, 4.0]
+      beta: 0.0001
+      warmup: 5000
+    loss:
+      regions: [0.25, 0.30, 0.30, 0.15]
+      smooth_l1_beta: 0.1
+      delta: 0.5
+      acceleration: 0.1
+      chordal: 0.1
+      body_fk: 0.25
+      hand_fk: 0.35
+      wrist_relations: 0.2
+      palm_normal: 0.05
+      fk_enabled: true
+      fk_frames_per_clip: 32
+      fk_chunk: 16
+    guide:
+      enabled: false
+      groups: [0.20, 0.25, 0.25, 0.30]
+      active_groups: [true, true, true, true]
+      margins: [0.0, 0.0]
+      pairs_per_clip: 64
+      coord_align_weight: 0.0
+      start: 2000
+      ramp_end: 6000
+      weight: 0.1
+      adaptive: true
+      grad_ratio:
+        interval: 20
+        clip: [0.1, 10.0]
+        ema: 0.9
+    text_align:
+      enabled: false
+      sentence_weight: 0.05
+      word_weight: 0.02
+      temperature: 0.07
+      window_frames: 8
+      window_stride: 4
+    ssl_extra_view:
+      enabled: false
+      target_mode: teacher      # teacher | ema_jepa
+      start: 6000
+      prob: 0.25
+      weight: 0.05
+      ema_momentum: 0.996
+    train:
+      updates: 30000
+      warmup: 1000
+      batch: 64
+      microbatch: 4
+      lr: 0.0002
+      eval_every: 2000
+      snapshot_every: 2000
+
+  text:
+    backend: mbart              # mbart | bytes
+    pretrained: facebook/mbart-large-cc25
+    revision: f417e5563320b2cc8aabe4329d986b238809067f
+    local_path: null
+    tokenizer: sentencepiece_pieces_to_full_mbart_ids
+    max_tokens: 288
+    byte_dim: 128
+    freeze: true
+    languages: [de_DE, zh_CN, en_XX]
+
+  duration:
+    hidden: 256
+    lang_dim: 32
+    dropout: 0.1
+    huber_beta: 0.2
+    min_units: 10
+    max_units: 100
+    train:
+      updates: 8000
+      warmup: 400
+      batch: 128
+      microbatch: 16
+      lr: 0.0003
+      eval_every: 1000
+
+  flow:
+    width: 512
+    heads: 8
+    blocks: 10
+    ffn_ratio: 4
+    dropout: 0.0
+    shared_modulation: false
+    text_drop: 0.1
+    path: linear
+    source_std: 1.0
+    t_distribution: uniform
+    prediction: velocity        # velocity | endpoint
+    normalization: train_union_channel  # train_union_channel | group_whitening
+    whitening_shrinkage: 0.1
+    latent_std_floor: 0.01
+    ema_decay: 0.9999
+    train:
+      updates: 100000
+      warmup: 3000
+      batch: 64
+      microbatch: 8
+      lr: 0.0002
+      eval_every: 2000
+    repa:
+      enabled: false
+      layer: 3
+      weight: 0.05
+      decay_from: 0.30
+      end: 0.50
+      time_ramp: 0.25
+    joint:
+      enabled: false
+      updates: 10000
+      warmup: 500
+      encoder_lr: 0.000002
+      decoder_lr: 0.00001
+      flow_lr: 0.00005
+      fixed_latent_stats: true
+      use_mask_bn: false
+      bn_freeze_fraction: 0.80
+      stop_fm_at_encoder: true
+      drift_check_interval: 500
+      drift_mean_thresh: 0.25
+      drift_std_bounds: [0.8, 1.25]
+      drift_channel_frac: 0.10
+      drift_patience: 2
+    decoder_ft:
+      enabled: false
+      updates: 3000
+      lr: 0.00005
+      t_min: 0.60
+      t_max: 0.95
+      clean_weight: 0.8
+      flow_weight: 0.2
+
+  optim:
+    kind: adamw
+    betas: [0.9, 0.95]
+    eps: 0.00000001
+    weight_decay: 0.05
+    decay_bias_and_norm: false
+    clip_global_norm: 1.0
+    schedule: linear_warmup_cosine
+    min_lr_fraction: 0.05
+
+  sample:
+    solver: euler               # euler | heun | rk4
+    steps: 5
+    cfg: 1.0
+    samples_per_input: 1
