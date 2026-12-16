@@ -2,4 +2,6 @@
 
 from __future__ import annotations
 
-__all__ = ["data", "geometry", "teachers", "models", "training", "diagnostics"]
+from .method import Method
+
+__all__ = ["Method", "data", "geometry", "teachers", "models", "training", "diagnostics"]
