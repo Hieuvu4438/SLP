@@ -60,6 +60,42 @@ from slp.evaluation import evaluate
 from slp.utils.seed import set_seed
 
 
+class ParamDictEMA:
+    """Memory-efficient EMA over trainable parameters only (never duplicates frozen Qwen3 base weights)."""
+
+    def __init__(self, module: torch.nn.Module, decay: float = 0.995):
+        self.decay = float(decay)
+        self.shadow: dict[str, Tensor] = {
+            k: v.detach().float().clone()
+            for k, v in module.named_parameters()
+            if v.requires_grad
+        }
+
+    @torch.no_grad()
+    def update(self, module: torch.nn.Module) -> None:
+        d = self.decay
+        for k, v in module.named_parameters():
+            if k in self.shadow:
+                self.shadow[k].mul_(d).add_(v.detach().float(), alpha=1.0 - d)
+
+    def swap_in(self, module: torch.nn.Module) -> dict[str, Tensor]:
+        """Swap EMA weights into module for eval; returns backup of live weights."""
+        backup: dict[str, Tensor] = {}
+        with torch.no_grad():
+            for k, v in module.named_parameters():
+                if k in self.shadow:
+                    backup[k] = v.detach().clone()
+                    v.copy_(self.shadow[k].to(dtype=v.dtype, device=v.device))
+        return backup
+
+    @staticmethod
+    def restore(module: torch.nn.Module, backup: dict[str, Tensor]) -> None:
+        with torch.no_grad():
+            for k, v in module.named_parameters():
+                if k in backup:
+                    v.copy_(backup[k])
+
+
 def _pack_3d_state(state: dict[str, Tensor]) -> Tensor:
     return torch.cat(
         [
@@ -319,11 +355,12 @@ def cmd_train_stage1(args: argparse.Namespace) -> None:
         args.qwen_path,
         lora_r=args.lora_r,
         lora_alpha=args.lora_alpha,
-        lora_dropout=0.05,
+        lora_dropout=args.lora_dropout,
         trans_width=args.trans_width,
         trans_heads=args.trans_heads,
         trans_layers=args.trans_layers,
         trans_dropout=args.trans_dropout,
+        text_token_drop=args.text_token_drop,
         gradient_checkpointing=not args.no_grad_ckpt,
         base_dtype=torch.bfloat16 if dev.type == "cuda" else torch.float32,
     ).to(dev)
@@ -369,12 +406,13 @@ def cmd_train_stage1(args: argparse.Namespace) -> None:
 
     opt = torch.optim.AdamW(
         [
-            {"params": lora_params, "lr": args.lora_lr, "weight_decay": 0.02},
-            {"params": head_params, "lr": args.lr, "weight_decay": 0.04},
+            {"params": lora_params, "lr": args.lora_lr, "weight_decay": 0.04},
+            {"params": head_params, "lr": args.lr, "weight_decay": 0.06},
         ],
         betas=(0.9, 0.95),
         fused=(dev.type == "cuda"),
     )
+    ema_bb = ParamDictEMA(bb, decay=0.995)
 
     rng = np.random.default_rng(seed)
     lengths = np.asarray([len(v) for v in train["y"]])
@@ -384,6 +422,7 @@ def cmd_train_stage1(args: argparse.Namespace) -> None:
     @torch.no_grad()
     def _eval_val() -> tuple[float, float, float, float]:
         bb.eval()
+        bak = ema_bb.swap_in(bb)
         if ema_flow is not None:
             ema_flow.module.eval()
         tot_anc = 0.0
@@ -410,6 +449,7 @@ def cmd_train_stage1(args: argparse.Namespace) -> None:
                 )
                 f_o = anchor_latent_objective(y_r, y, mmask, readouts=readouts_dev, body_pts=bp, hand_pts=hp)
                 tot_flw += (f_o["pos"].item() + 0.65 * f_o["geo"].item()) * len(ix)
+        ParamDictEMA.restore(bb, bak)
         mae_f = float(np.abs(np.concatenate(preds_f).astype(np.float32) - gt_v).mean())
         return tot_anc / n_va, tot_geo / n_va, tot_flw / n_va, mae_f
 
@@ -476,6 +516,7 @@ def cmd_train_stage1(args: argparse.Namespace) -> None:
 
         torch.nn.utils.clip_grad_norm_(lora_params + head_params, 1.0)
         opt.step()
+        ema_bb.update(bb)
         if flow is not None and ema_flow is not None:
             ema_flow.update(flow)
 
@@ -490,9 +531,12 @@ def cmd_train_stage1(args: argparse.Namespace) -> None:
             )
             if v_score < best_score:
                 best_score = v_score
+                bak = ema_bb.swap_in(bb)
+                ema_bb_sd = bb.trainable_state_dict()
+                ParamDictEMA.restore(bb, bak)
                 atomic_torch_save(
                     {
-                        "backbone": bb.trainable_state_dict(),
+                        "backbone": ema_bb_sd,
                         "flow_head": None if ema_flow is None else ema_flow.module.state_dict(),
                         "arch": bb_arch,
                         "flow_arch": None if flow is None else flow_arch,
@@ -527,6 +571,17 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
     codec = build_codec(a4_state["hparams"]["codec"]).to(dev).eval()
     codec.load_state_dict(a4_state["codec"], strict=True)
     codec.requires_grad_(False)
+    frozen_codec = None
+    dec_params: list[torch.nn.Parameter] = []
+    if args.coadapt_decoder:
+        # Continuous GET: keep a frozen manifold-anchor copy and gently co-adapt decoder layers!
+        frozen_codec = copy.deepcopy(codec).eval()
+        frozen_codec.requires_grad_(False)
+        for n, p in codec.named_parameters():
+            if n.startswith(("dec_", "readout")):
+                p.requires_grad_(True)
+                dec_params.append(p)
+        print(f"Continuous Decoder Co-Adaptation enabled: {sum(p.numel() for p in dec_params)/1e6:.2f}M decoder params", flush=True)
     scale = LatentStandardizer(dim=codec.latent_dim).to(dev)
     scale.load_state_dict(a4_state["standardizer"], strict=True)
     fk = DifferentiableSMPLXFK().to(dev).eval()
@@ -536,11 +591,12 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
         args.qwen_path,
         lora_r=int(arch["lora_r"]),
         lora_alpha=float(arch["lora_alpha"]),
-        lora_dropout=0.05,
+        lora_dropout=args.lora_dropout,
         trans_width=int(arch.get("trans_width", 384)),
         trans_heads=int(arch.get("trans_heads", 8)),
         trans_layers=int(arch.get("trans_layers", 6)),
-        trans_dropout=0.10,
+        trans_dropout=args.trans_dropout,
+        text_token_drop=args.text_token_drop,
         gradient_checkpointing=not args.no_grad_ckpt,
         base_dtype=torch.bfloat16 if dev.type == "cuda" else torch.float32,
     ).to(dev)
@@ -609,14 +665,15 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
     head_params = [p for n, p in bb.named_parameters() if p.requires_grad and not n.startswith("qwen.")] + list(
         flow.parameters()
     )
-    opt = torch.optim.AdamW(
-        [
-            {"params": lora_params, "lr": args.lora_lr, "weight_decay": 0.02},
-            {"params": head_params, "lr": args.lr, "weight_decay": 0.03},
-        ],
-        betas=(0.9, 0.95),
-        fused=(dev.type == "cuda"),
-    )
+    param_groups = [
+        {"params": lora_params, "lr": args.lora_lr, "weight_decay": 0.04},
+        {"params": head_params, "lr": args.lr, "weight_decay": 0.05},
+    ]
+    if dec_params:
+        param_groups.append({"params": dec_params, "lr": args.dec_lr, "weight_decay": 0.02})
+    opt = torch.optim.AdamW(param_groups, betas=(0.9, 0.95), fused=(dev.type == "cuda"))
+    ema_bb = ParamDictEMA(bb, decay=0.995)
+    ema_dec = ParamDictEMA(codec, decay=0.995) if dec_params else None
 
     rng = np.random.default_rng(seed)
     lengths = np.asarray([len(v) for v in train["y"]])
@@ -624,6 +681,9 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
     @torch.no_grad()
     def _val_rollout_score() -> tuple[float, float, float]:
         bb.eval()
+        codec.eval()
+        bak_bb = ema_bb.swap_in(bb)
+        bak_dec = ema_dec.swap_in(codec) if ema_dec is not None else None
         ema_flow.module.eval()
         g = torch.Generator(device=dev).manual_seed(seed + 777)
         tot_dtw = tot_dyn = tot_sem = 0.0
@@ -676,21 +736,32 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                 )
                 tot_sem += float(sv["loss"].item()) * len(ix)
             cnt += len(ix)
+        ParamDictEMA.restore(bb, bak_bb)
+        if bak_dec is not None:
+            ParamDictEMA.restore(codec, bak_dec)
         return tot_dtw / max(1, cnt), tot_dyn / max(1, cnt), tot_sem / max(1, cnt)
 
     best_val = float("inf")
     best_step = 0
     best_bb = bb.trainable_state_dict()
     best_flw = copy.deepcopy(ema_flow.module.state_dict())
+    best_dec = (
+        {k: v.detach().cpu().clone() for k, v in codec.state_dict().items() if k.startswith(("dec_", "readout"))}
+        if dec_params
+        else None
+    )
     t0 = time.monotonic()
     accum = max(1, int(args.grad_accum))
 
     for step in range(args.steps):
         bb.train()
         flow.train()
+        codec.eval()  # keep decoder dropout/norm deterministic even when co-adapting weights
         fac = cosine_warmup_lr_factor(step, 80, args.steps, 0.10)
         opt.param_groups[0]["lr"] = args.lora_lr * fac
         opt.param_groups[1]["lr"] = args.lr * fac
+        if dec_params:
+            opt.param_groups[2]["lr"] = args.dec_lr * fac
 
         opt.zero_grad(set_to_none=True)
         sdtw_acc = hs_acc = dyn_acc = sem_val = 0.0
@@ -745,6 +816,17 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
             )
             loss = r3d["total"] + 0.25 * anc_loss + 0.25 * sf_loss
 
+            # Continuous GET reconstruction anchor: keep adapted decoder faithful to true SMPL-X manifold
+            if frozen_codec is not None:
+                z_gt = scale.inverse(y, mmask)
+                with torch.no_grad():
+                    pose_ref = frozen_codec.decode(z_gt, mmask).float()
+                pose_adapt = codec.decode(z_gt, mmask).float()
+                fmask = mmask.repeat_interleave(int(codec.stride), dim=1).float().unsqueeze(-1)
+                rec_err = torch.nn.functional.smooth_l1_loss(pose_adapt, pose_ref, beta=0.1, reduction="none")
+                loss_rec = (rec_err * fmask).sum() / (fmask.sum() * 133.0).clamp_min(1.0)
+                loss = loss + args.rec_anchor_weight * loss_rec
+
             if use_sem and funcs_all is not None and labels_all is not None:
                 sem_out = rollout_semantic_margin_loss(
                     y_roll,
@@ -765,9 +847,12 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
             hs_acc += float(r3d["handshape"].item()) / accum
             dyn_acc += float(r3d["dynamics"].item()) / accum
 
-        torch.nn.utils.clip_grad_norm_(lora_params + head_params, 1.0)
+        torch.nn.utils.clip_grad_norm_(lora_params + head_params + dec_params, 1.0)
         opt.step()
+        ema_bb.update(bb)
         ema_flow.update(flow)
+        if ema_dec is not None:
+            ema_dec.update(codec)
 
         if step == 0 or (step + 1) % args.interval == 0 or step + 1 == args.steps:
             vdtw, vdyn, vsem = _val_rollout_score()
@@ -775,8 +860,18 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
             if vscore < best_val:
                 best_val = vscore
                 best_step = step + 1
+                bak_bb = ema_bb.swap_in(bb)
                 best_bb = bb.trainable_state_dict()
+                ParamDictEMA.restore(bb, bak_bb)
                 best_flw = {k: v.detach().cpu().clone() for k, v in ema_flow.module.state_dict().items()}
+                if ema_dec is not None:
+                    bak_dec = ema_dec.swap_in(codec)
+                    best_dec = {
+                        k: v.detach().cpu().clone()
+                        for k, v in codec.state_dict().items()
+                        if k.startswith(("dec_", "readout"))
+                    }
+                    ParamDictEMA.restore(codec, bak_dec)
             print(
                 f"s2 step={step+1:4d} sdtw={sdtw_acc:.4f} hs={hs_acc:.4f} "
                 f"dyn={dyn_acc:.4f} sem={sem_val:.4f} "
@@ -789,11 +884,13 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
     out_ck.update(
         backbone=best_bb,
         flow_head=best_flw,
+        decoder=best_dec,
         stage2_steps=args.steps,
         selected_step=best_step,
         val_rollout_score=best_val,
         steps_ode=args.steps_ode,
         use_feedback=not args.no_feedback,
+        coadapt_decoder=bool(args.coadapt_decoder),
     )
     atomic_torch_save(out_ck, args.folder / f"{args.out_name}.pt")
     print(f"Saved {args.folder / (args.out_name + '.pt')} (best step {best_step})", flush=True)
@@ -814,6 +911,8 @@ def cmd_eval_val(args: argparse.Namespace) -> None:
 
     codec = build_codec(a4_state["hparams"]["codec"]).to(dev).eval()
     codec.load_state_dict(a4_state["codec"], strict=True)
+    if ck.get("decoder") is not None:
+        codec.load_state_dict(ck["decoder"], strict=False)
     scale = LatentStandardizer(dim=codec.latent_dim).to(dev)
     scale.load_state_dict(a4_state["standardizer"], strict=True)
     fk = DifferentiableSMPLXFK().to(dev).eval() if (args.mode == "flow" and not args.no_feedback) else None
@@ -977,10 +1076,12 @@ def main() -> None:
     p3.add_argument("--lora-lr", type=float, default=1.5e-4)
     p3.add_argument("--lora-r", type=int, default=32)
     p3.add_argument("--lora-alpha", type=float, default=64.0)
+    p3.add_argument("--lora-dropout", type=float, default=0.10)
     p3.add_argument("--trans-width", type=int, default=384)
     p3.add_argument("--trans-heads", type=int, default=8)
     p3.add_argument("--trans-layers", type=int, default=6)
-    p3.add_argument("--trans-dropout", type=float, default=0.15)
+    p3.add_argument("--trans-dropout", type=float, default=0.20)
+    p3.add_argument("--text-token-drop", type=float, default=0.15)
     p3.add_argument("--flow-width", type=int, default=384)
     p3.add_argument("--flow-layers", type=int, default=4)
     p3.add_argument("--sigma-body", type=float, default=0.40)
@@ -1006,7 +1107,13 @@ def main() -> None:
     p4.add_argument("--grad-accum", type=int, default=2)
     p4.add_argument("--interval", type=int, default=200)
     p4.add_argument("--lr", type=float, default=1.0e-4)
-    p4.add_argument("--lora-lr", type=float, default=4e-5)
+    p4.add_argument("--lora-lr", type=float, default=2e-5)
+    p4.add_argument("--lora-dropout", type=float, default=0.10)
+    p4.add_argument("--trans-dropout", type=float, default=0.20)
+    p4.add_argument("--text-token-drop", type=float, default=0.15)
+    p4.add_argument("--coadapt-decoder", action="store_true")
+    p4.add_argument("--dec-lr", type=float, default=3e-5)
+    p4.add_argument("--rec-anchor-weight", type=float, default=1.5)
     p4.add_argument("--steps-ode", type=int, default=4)
     p4.add_argument("--sigma-body", type=float, default=0.30)
     p4.add_argument("--sigma-hand", type=float, default=0.55)

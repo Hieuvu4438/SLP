@@ -323,6 +323,7 @@ class Qwen3BidirectionalSignBackbone(nn.Module):
         trans_heads: int = 8,
         trans_layers: int = 6,
         trans_dropout: float = 0.15,
+        text_token_drop: float = 0.15,
         latent_dim: int = 96,
         num_langs: int = 3,
         gradient_checkpointing: bool = False,
@@ -352,6 +353,7 @@ class Qwen3BidirectionalSignBackbone(nn.Module):
         self.trans_width = int(trans_width)
         self.trans_heads = int(trans_heads)
         self.trans_layers = int(trans_layers)
+        self.text_token_drop = float(text_token_drop)
         self.latent_dim = int(latent_dim)
         self.lora_r = int(lora_r)
         self.lora_alpha = float(lora_alpha)
@@ -462,8 +464,15 @@ class Qwen3BidirectionalSignBackbone(nn.Module):
         if text_phase is None:
             t_lens = tm.float().sum(dim=1, keepdim=True).clamp_min(1.0)
             text_phase = ((torch.arange(seq_l, device=dev, dtype=torch.float32)[None] + 0.5) / t_lens).clamp(0.0, 1.0)
+        # Stochastic text-token dropout during training prevents sentence memorization on 7k-18k corpora
+        if self.training and self.text_token_drop > 0.0 and seq_l > 2:
+            keep = torch.rand((bsz, seq_l), device=dev) >= self.text_token_drop
+            keep[:, 0] = True  # always preserve at least 1 valid key token
+            tm_eff = tm & keep
+        else:
+            tm_eff = tm
         kv = self.text_proj(h_text.float()) + self.text_phase_emb(fourier_phase_embed(text_phase, 33))
-        kv = kv * tm.float().unsqueeze(-1)
+        kv = kv * tm_eff.float().unsqueeze(-1)
 
         m_lens = mm.float().sum(dim=1, keepdim=True).clamp_min(1.0)
         m_phase = ((torch.arange(seq_s, device=dev, dtype=torch.float32)[None] + 0.5) / m_lens).clamp(0.0, 1.0)
@@ -473,7 +482,7 @@ class Qwen3BidirectionalSignBackbone(nn.Module):
         x = x * mm.float().unsqueeze(-1)
 
         for blk in self.blocks:
-            x = blk(x, kv, tm, m_phase, text_phase, mm)
+            x = blk(x, kv, tm_eff, m_phase, text_phase, mm)
 
         z_llm = self.out_norm(x) * mm.float().unsqueeze(-1)
         mu = torch.cat([head(z_llm) for head in self.anchor_heads], dim=-1) * mm.float().unsqueeze(-1)

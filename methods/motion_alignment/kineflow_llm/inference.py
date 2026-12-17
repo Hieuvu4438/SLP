@@ -46,7 +46,10 @@ def pack_kineflow_checkpoint(
         raise ValueError("KineFlow checkpoint stats do not match A4 standardizer metadata")
 
     hp = a4["hparams"]
-    dec_weights = {k: v for k, v in a4["codec"].items() if k.startswith(("dec_", "readout"))}
+    if kf.get("decoder") is not None:
+        dec_weights = {k: v for k, v in kf["decoder"].items() if k.startswith(("dec_", "readout"))}
+    else:
+        dec_weights = {k: v for k, v in a4["codec"].items() if k.startswith(("dec_", "readout"))}
     payload = {
         "version": 1,
         "kind": "kineflow_llm",
