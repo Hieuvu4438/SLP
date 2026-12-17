@@ -28,6 +28,7 @@ from torch import Tensor
 import yaml
 from torch.nn.utils.rnn import pad_sequence
 
+from methods.motion_alignment.articulated_bridge_field.bridge_path import fit_articulator_readouts
 from methods.motion_alignment.articulated_bridge_field.semantic_reader import (
     ContrastiveLinearPathReader,
 )
@@ -83,6 +84,18 @@ def _unpack_3d_state(packed: Tensor) -> dict[str, Tensor]:
     }
 
 
+_HAND_SENSOR_IDX = (4, 8, 12, 16, 20, 5)
+
+
+def _extract_readout_points(packed: Tensor) -> tuple[Tensor, Tensor]:
+    st = _unpack_3d_state(packed)
+    body_pts = st["body"].flatten(-2)
+    idx = list(_HAND_SENSOR_IDX)
+    lh = st["lhand"][..., idx, :].flatten(-2)
+    rh = st["rhand"][..., idx, :].flatten(-2)
+    return body_pts, torch.cat([lh, rh], dim=-1)
+
+
 def _collate(cache: dict, indices, dev: torch.device, pad_id: int):
     ys = [cache["y"][i] for i in indices]
     qids = [cache["qwen_ids"][i] for i in indices]
@@ -101,6 +114,9 @@ def _collate(cache: dict, indices, dev: torch.device, pad_id: int):
 @torch.no_grad()
 def cmd_prepare(args: argparse.Namespace) -> None:
     torch.set_num_threads(3)
+    if torch.cuda.is_available():
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.backends.cudnn.allow_tf32 = True
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     cfg = yaml.safe_load((args.a4 / "config.yaml").read_text())
     method = Method(cfg, SimpleNamespace(seed=cfg["seed"]))
@@ -169,6 +185,9 @@ def cmd_prepare(args: argparse.Namespace) -> None:
 def cmd_train_duration(args: argparse.Namespace) -> None:
     """Stage 0: Train & validate Elastic Lexical-Duration Field on Bidirectional Qwen3-0.6B."""
     torch.set_num_threads(3)
+    if torch.cuda.is_available():
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.backends.cudnn.allow_tf32 = True
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     train = torch.load(args.folder / "train.pt", map_location="cpu", weights_only=True)
     val = torch.load(args.folder / "val.pt", map_location="cpu", weights_only=True)
@@ -191,7 +210,7 @@ def cmd_train_duration(args: argparse.Namespace) -> None:
         lora_r=args.lora_r,
         lora_alpha=args.lora_alpha,
         lora_dropout=0.05,
-        gradient_checkpointing=True,
+        gradient_checkpointing=not args.no_grad_ckpt,
         base_dtype=torch.bfloat16 if dev.type == "cuda" else torch.float32,
     ).to(dev)
 
@@ -271,6 +290,9 @@ def cmd_train_duration(args: argparse.Namespace) -> None:
 def cmd_train_stage1(args: argparse.Namespace) -> None:
     """Stage 1: Bidirectional Qwen3-0.6B LoRA + Kinematic Anchor + Clean-Sample Articulated Self-Flow."""
     torch.set_num_threads(3)
+    if torch.cuda.is_available():
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.backends.cudnn.allow_tf32 = True
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     train = torch.load(args.folder / "train.pt", map_location="cpu", weights_only=True)
     val = torch.load(args.folder / "val.pt", map_location="cpu", weights_only=True)
@@ -278,19 +300,44 @@ def cmd_train_stage1(args: argparse.Namespace) -> None:
     set_seed(seed, True)
     pad_id = int(train["pad_emb_id"])
 
+    # Fit exact train-only 3D affine physical readouts (36D body + 36D fingertips)
+    y_all = torch.cat(train["y"], dim=0)
+    s3_all = torch.cat(train["state3d"], dim=0)
+    b_all, h_all = _extract_readout_points(s3_all)
+    readouts = fit_articulator_readouts(y_all, b_all, h_all)
+    readouts_dev = {k: tuple(t.to(dev) for t in v) for k, v in readouts.items()}
+
+    bb_arch = {
+        "lora_r": args.lora_r,
+        "lora_alpha": args.lora_alpha,
+        "trans_width": args.trans_width,
+        "trans_heads": args.trans_heads,
+        "trans_layers": args.trans_layers,
+        "latent_dim": 96,
+    }
     bb = Qwen3BidirectionalSignBackbone(
         args.qwen_path,
         lora_r=args.lora_r,
         lora_alpha=args.lora_alpha,
         lora_dropout=0.05,
-        gradient_checkpointing=True,
+        trans_width=args.trans_width,
+        trans_heads=args.trans_heads,
+        trans_layers=args.trans_layers,
+        trans_dropout=args.trans_dropout,
+        gradient_checkpointing=not args.no_grad_ckpt,
         base_dtype=torch.bfloat16 if dev.type == "cuda" else torch.float32,
     ).to(dev)
 
     if args.init_dur:
         dck = torch.load(args.folder / f"{args.init_dur}.pt", map_location="cpu", weights_only=True)
-        bb.load_trainable_state_dict(dck["backbone"])
-        print(f"Initialized from Stage-0 duration checkpoint {args.init_dur} (MAE={dck.get('val_mae_frames'):.2f}f)", flush=True)
+        # Load only matching duration + Qwen3 LoRA keys cleanly (transducer is newly initialized if shape differs)
+        cur_sd = bb.state_dict()
+        filtered = {k: v for k, v in dck["backbone"].items() if k in cur_sd and cur_sd[k].shape == v.shape}
+        bb.load_trainable_state_dict(filtered, allow_partial=True)
+        print(
+            f"Initialized {len(filtered)} matching tensors from {args.init_dur} (MAE={dck.get('val_mae_frames'):.2f}f)",
+            flush=True,
+        )
 
     flow_arch = {
         "llm_dim": bb.hidden_dim,
@@ -299,7 +346,8 @@ def cmd_train_stage1(args: argparse.Namespace) -> None:
         "heads": 6,
         "layers": args.flow_layers,
         "dropout": 0.10,
-        "sigma0": args.sigma0,
+        "sigma_body": args.sigma_body,
+        "sigma_hand": args.sigma_hand,
     }
     flow: ArticulatedKinematicFlowHead | None = None
     ema_flow: ModelEMA | None = None
@@ -325,6 +373,7 @@ def cmd_train_stage1(args: argparse.Namespace) -> None:
             {"params": head_params, "lr": args.lr, "weight_decay": 0.04},
         ],
         betas=(0.9, 0.95),
+        fused=(dev.type == "cuda"),
     )
 
     rng = np.random.default_rng(seed)
@@ -333,34 +382,36 @@ def cmd_train_stage1(args: argparse.Namespace) -> None:
     gt_v = np.asarray(val["gt_frames"], dtype=np.float32)
 
     @torch.no_grad()
-    def _eval_val() -> tuple[float, float, float]:
+    def _eval_val() -> tuple[float, float, float, float]:
         bb.eval()
         if ema_flow is not None:
             ema_flow.module.eval()
         tot_anc = 0.0
+        tot_geo = 0.0
         tot_flw = 0.0
         preds_f = []
         for st in range(0, n_va, 32):
             ix = list(range(st, min(n_va, st + 32)))
-            y, mmask, ids, tmask, lang, _, _ = _collate(val, ix, dev, pad_id)
-            h_t, dur_out = bb.encode_text_duration(ids, tmask, lang)
+            y, mmask, ids, tmask, lang, s3, _ = _collate(val, ix, dev, pad_id)
+            bp, hp = _extract_readout_points(s3)
+            h_t, _ = bb.encode_text_duration(ids, tmask, lang)
             pf, psi = bb.duration_field.predict_frames(h_t, tmask, lang, stride=2)
             preds_f.append(pf.cpu().numpy())
             phase_arg = psi if not args.no_elastic_phase else None
-            out = bb.forward_states(ids, tmask, lang, mmask, text_phase=phase_arg)
-            anc = anchor_latent_objective(out["mu_anchor"], y, mmask)["total"].item()
-            tot_anc += anc * len(ix)
+            out = bb.decode_states_from_text(h_t, tmask, lang, mmask, text_phase=phase_arg)
+            a_o = anchor_latent_objective(out["mu_anchor"], y, mmask, readouts=readouts_dev, body_pts=bp, hand_pts=hp)
+            tot_anc += a_o["pos"].item() * len(ix)
+            tot_geo += a_o["geo"].item() * len(ix)
             if ema_flow is not None:
-                # Deterministic 4-step rollout MSE on val latents
                 g = torch.Generator(device=dev).manual_seed(seed + st)
                 noise = torch.randn(y.shape, device=dev, generator=g)
                 y_r = ema_flow.module.sample_rollout(
                     out["z_llm"], out["mu_anchor"], mmask, noise=noise, steps=4, use_feedback=False
                 )
-                flw = anchor_latent_objective(y_r, y, mmask)["total"].item()
-                tot_flw += flw * len(ix)
+                f_o = anchor_latent_objective(y_r, y, mmask, readouts=readouts_dev, body_pts=bp, hand_pts=hp)
+                tot_flw += (f_o["pos"].item() + 0.65 * f_o["geo"].item()) * len(ix)
         mae_f = float(np.abs(np.concatenate(preds_f).astype(np.float32) - gt_v).mean())
-        return tot_anc / n_va, tot_flw / n_va, mae_f
+        return tot_anc / n_va, tot_geo / n_va, tot_flw / n_va, mae_f
 
     best_score = float("inf")
     t0 = time.monotonic()
@@ -389,16 +440,19 @@ def cmd_train_stage1(args: argparse.Namespace) -> None:
             bucket = rng.integers(4)
             idx = cand[bucket * args.batch : (bucket + 1) * args.batch].tolist()
 
-            y, mmask, ids, tmask, lang, _, y_lens = _collate(train, idx, dev, pad_id)
+            y, mmask, ids, tmask, lang, s3, y_lens = _collate(train, idx, dev, pad_id)
+            bp, hp = _extract_readout_points(s3)
             h_t, dur_out = bb.encode_text_duration(ids, tmask, lang)
             loss_dur = ElasticDurationField.compute_loss(dur_out, y_lens, tmask)
 
             phase_arg = dur_out["psi"].detach() if not args.no_elastic_phase else None
-            st_out = bb.forward_states(ids, tmask, lang, mmask, text_phase=phase_arg)
-            anc_out = anchor_latent_objective(st_out["mu_anchor"], y, mmask)
+            st_out = bb.decode_states_from_text(h_t, tmask, lang, mmask, text_phase=phase_arg)
+            anc_out = anchor_latent_objective(
+                st_out["mu_anchor"], y, mmask, readouts=readouts_dev, body_pts=bp, hand_pts=hp
+            )
 
             loss = anc_out["total"] + args.dur_weight * loss_dur
-            l_anc_acc += anc_out["total"].item() / accum
+            l_anc_acc += anc_out["pos"].item() / accum
             l_dur_acc += loss_dur.item() / accum
 
             if flow is not None and ema_flow is not None:
@@ -426,11 +480,11 @@ def cmd_train_stage1(args: argparse.Namespace) -> None:
             ema_flow.update(flow)
 
         if (step + 1) % args.interval == 0 or step + 1 == args.steps:
-            v_anc, v_flw, v_mae = _eval_val()
-            v_score = v_flw if flow is not None else v_anc
+            v_anc, v_geo, v_flw, v_mae = _eval_val()
+            v_score = (v_anc + 0.65 * v_geo) if flow is None else (0.5 * (v_anc + 0.65 * v_geo) + 0.5 * v_flw)
             print(
                 f"s1 step={step+1:4d} anc={l_anc_acc:.4f} flw={l_flw_acc:.4f} sf={l_sf_acc:.4f} dur={l_dur_acc:.4f} "
-                f"| val_anc={v_anc:.4f} val_flw={v_flw:.4f} val_MAE={v_mae:.2f}f best={min(best_score, v_score):.4f} "
+                f"| val_pos={v_anc:.4f} val_geo={v_geo:.4f} val_flw={v_flw:.4f} val_MAE={v_mae:.2f}f best={min(best_score, v_score):.4f} "
                 f"({time.monotonic()-t0:.1f}s)",
                 flush=True,
             )
@@ -440,12 +494,14 @@ def cmd_train_stage1(args: argparse.Namespace) -> None:
                     {
                         "backbone": bb.trainable_state_dict(),
                         "flow_head": None if ema_flow is None else ema_flow.module.state_dict(),
-                        "arch": {"lora_r": args.lora_r, "lora_alpha": args.lora_alpha, "latent_dim": 96},
+                        "arch": bb_arch,
                         "flow_arch": None if flow is None else flow_arch,
+                        "readouts": {k: tuple(t.cpu() for t in v) for k, v in readouts.items()},
                         "stats": train["stats"],
                         "seed": seed,
                         "step": step + 1,
                         "val_anc": v_anc,
+                        "val_geo": v_geo,
                         "val_flw": v_flw,
                         "val_mae_frames": v_mae,
                     },
@@ -456,6 +512,9 @@ def cmd_train_stage1(args: argparse.Namespace) -> None:
 def cmd_train_stage2(args: argparse.Namespace) -> None:
     """Stage 2: End-to-End Differentiable 4-Step 3D Proprioceptive Feedback Rollout + Soft-DTW + Semantic."""
     torch.set_num_threads(3)
+    if torch.cuda.is_available():
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.backends.cudnn.allow_tf32 = True
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     train = torch.load(args.folder / "train.pt", map_location="cpu", weights_only=True)
     val = torch.load(args.folder / "val.pt", map_location="cpu", weights_only=True)
@@ -478,7 +537,11 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
         lora_r=int(arch["lora_r"]),
         lora_alpha=float(arch["lora_alpha"]),
         lora_dropout=0.05,
-        gradient_checkpointing=True,
+        trans_width=int(arch.get("trans_width", 384)),
+        trans_heads=int(arch.get("trans_heads", 8)),
+        trans_layers=int(arch.get("trans_layers", 6)),
+        trans_dropout=0.10,
+        gradient_checkpointing=not args.no_grad_ckpt,
         base_dtype=torch.bfloat16 if dev.type == "cuda" else torch.float32,
     ).to(dev)
     bb.load_trainable_state_dict(ck["backbone"])
@@ -543,6 +606,7 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
             {"params": head_params, "lr": args.lr, "weight_decay": 0.03},
         ],
         betas=(0.9, 0.95),
+        fused=(dev.type == "cuda"),
     )
 
     rng = np.random.default_rng(seed)
@@ -560,7 +624,7 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
             y_v, m_v, ids_v, tm_v, lg_v, s3_v, _ = _collate(val, ix, dev, pad_id)
             gt_v = _unpack_3d_state(s3_v)
             h_tv, dur_v = bb.encode_text_duration(ids_v, tm_v, lg_v)
-            st_v = bb.forward_states(ids_v, tm_v, lg_v, m_v, text_phase=dur_v["psi"])
+            st_v = bb.decode_states_from_text(h_tv, tm_v, lg_v, m_v, text_phase=dur_v["psi"])
             noise_v = torch.randn(y_v.shape, device=dev, generator=g)
             y_r = ema_flow.module.sample_rollout(
                 st_v["z_llm"],
@@ -625,11 +689,10 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
         gt_state = _unpack_3d_state(s3)
 
         opt.zero_grad(set_to_none=True)
-        with torch.no_grad():
-            h_t, dur_out = bb.encode_text_duration(ids, tmask, lang)
-            psi = dur_out["psi"].detach()
+        h_t, dur_out = bb.encode_text_duration(ids, tmask, lang)
+        psi = dur_out["psi"].detach()
 
-        st_out = bb.forward_states(ids, tmask, lang, mmask, text_phase=psi)
+        st_out = bb.decode_states_from_text(h_t, tmask, lang, mmask, text_phase=psi)
         # Keep anchor grounded + keep flow head sharp via Articulated Self-Flow regularizer
         anc_loss = anchor_latent_objective(st_out["mu_anchor"], y, mmask)["total"]
         sf_loss = articulated_self_flow_loss(
@@ -723,6 +786,9 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
 @torch.no_grad()
 def cmd_eval_val(args: argparse.Namespace) -> None:
     torch.set_num_threads(3)
+    if torch.cuda.is_available():
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.backends.cudnn.allow_tf32 = True
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     val = torch.load(args.folder / "val.pt", map_location="cpu", weights_only=True)
     ck = torch.load(args.folder / f"{args.arm}.pt", map_location="cpu", weights_only=True)
@@ -742,6 +808,10 @@ def cmd_eval_val(args: argparse.Namespace) -> None:
         lora_r=int(arch["lora_r"]),
         lora_alpha=float(arch["lora_alpha"]),
         lora_dropout=0.0,
+        trans_width=int(arch.get("trans_width", 384)),
+        trans_heads=int(arch.get("trans_heads", 8)),
+        trans_layers=int(arch.get("trans_layers", 6)),
+        trans_dropout=0.0,
         gradient_checkpointing=False,
         base_dtype=torch.bfloat16 if dev.type == "cuda" else torch.float32,
     ).to(dev)
@@ -773,7 +843,7 @@ def cmd_eval_val(args: argparse.Namespace) -> None:
         tok_lens = (frames // int(codec.stride)).clamp_min(2)
         mmask = torch.arange(int(tok_lens.max()), device=dev)[None] < tok_lens[:, None]
         phase_arg = None if args.no_elastic_phase else psi
-        out = bb.forward_states(ids, tmask, lang, mmask, text_phase=phase_arg)
+        out = bb.decode_states_from_text(h_t, tmask, lang, mmask, text_phase=phase_arg)
 
         if args.mode == "anchor" or flow is None:
             y = out["mu_anchor"]
@@ -789,7 +859,9 @@ def cmd_eval_val(args: argparse.Namespace) -> None:
                 mmask,
                 noise=noise,
                 steps=args.steps_ode,
-                sigma0=args.sigma0,
+                sigma_body=args.sigma_body,
+                sigma_hand=args.sigma_hand,
+                vel_scale=args.vel_scale,
                 codec=codec,
                 scale=scale,
                 fk=fk,
@@ -874,6 +946,7 @@ def main() -> None:
     p2.add_argument("--lora-lr", type=float, default=1.5e-4)
     p2.add_argument("--lora-r", type=int, default=32)
     p2.add_argument("--lora-alpha", type=float, default=64.0)
+    p2.add_argument("--no-grad-ckpt", action="store_true")
 
     p3 = sub.add_parser("train-stage1")
     p3.add_argument("folder", type=Path)
@@ -888,9 +961,14 @@ def main() -> None:
     p3.add_argument("--lora-lr", type=float, default=1.5e-4)
     p3.add_argument("--lora-r", type=int, default=32)
     p3.add_argument("--lora-alpha", type=float, default=64.0)
+    p3.add_argument("--trans-width", type=int, default=384)
+    p3.add_argument("--trans-heads", type=int, default=8)
+    p3.add_argument("--trans-layers", type=int, default=6)
+    p3.add_argument("--trans-dropout", type=float, default=0.15)
     p3.add_argument("--flow-width", type=int, default=384)
     p3.add_argument("--flow-layers", type=int, default=4)
-    p3.add_argument("--sigma0", type=float, default=0.65)
+    p3.add_argument("--sigma-body", type=float, default=0.40)
+    p3.add_argument("--sigma-hand", type=float, default=0.70)
     p3.add_argument("--dur-weight", type=float, default=0.10)
     p3.add_argument("--flow-weight", type=float, default=1.0)
     p3.add_argument("--p-asym", type=float, default=0.35)
@@ -898,6 +976,7 @@ def main() -> None:
     p3.add_argument("--no-elastic-phase", action="store_true")
     p3.add_argument("--no-self-flow", action="store_true")
     p3.add_argument("--no-flow-head", action="store_true")
+    p3.add_argument("--no-grad-ckpt", action="store_true")
 
     p4 = sub.add_parser("train-stage2")
     p4.add_argument("folder", type=Path)
@@ -919,6 +998,7 @@ def main() -> None:
     p4.add_argument("--semantic-margin", type=float, default=2.0)
     p4.add_argument("--p-asym", type=float, default=0.35)
     p4.add_argument("--no-feedback", action="store_true")
+    p4.add_argument("--no-grad-ckpt", action="store_true")
 
     p5 = sub.add_parser("eval-val")
     p5.add_argument("folder", type=Path)
@@ -927,7 +1007,9 @@ def main() -> None:
     p5.add_argument("--qwen-path", default=DEFAULT_QWEN_PATH)
     p5.add_argument("--mode", choices=["anchor", "flow"], default="flow")
     p5.add_argument("--steps-ode", type=int, default=4)
-    p5.add_argument("--sigma0", type=float, default=0.65)
+    p5.add_argument("--sigma-body", type=float, default=0.40)
+    p5.add_argument("--sigma-hand", type=float, default=0.70)
+    p5.add_argument("--vel-scale", type=float, default=1.0)
     p5.add_argument("--draw", type=int, default=0)
     p5.add_argument("--use-a4-duration", action="store_true")
     p5.add_argument("--no-elastic-phase", action="store_true")

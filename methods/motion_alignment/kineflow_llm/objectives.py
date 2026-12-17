@@ -22,33 +22,52 @@ def anchor_latent_objective(
     y_clean: Tensor,
     mask: Tensor,
     *,
+    readouts: dict[str, tuple[Tensor, Tensor]] | None = None,
+    body_pts: Tensor | None = None,
+    hand_pts: Tensor | None = None,
     hand_boost: float = 1.35,
-    vel_weight: float = 0.40,
+    vel_weight: float = 0.35,
+    geo_weight: float = 0.65,
 ) -> dict[str, Tensor]:
-    """Part-weighted latent anchor position + first-order temporal velocity regression."""
+    """Part-weighted MSE + velocity + optional 3D affine physical readout anchor loss."""
     m = mask.to(torch.bool)
     mf = m.float()
     denom = mf.sum(dim=1).clamp_min(1.0)
     w = y_clean.new_tensor([1.0] * 24 + [float(hand_boost)] * 48 + [0.65] * 24)
 
-    err = F.smooth_l1_loss(mu_anchor.float(), y_clean.float(), beta=0.5, reduction="none")
+    err = (mu_anchor.float() - y_clean.float()).square()
     pos = (((err * w).sum(dim=-1) / w.sum()) * mf).sum(dim=1) / denom
     loss_pos = pos.mean()
 
     if y_clean.shape[1] > 1:
         pm = (m[:, 1:] & m[:, :-1]).float()
-        dv = F.smooth_l1_loss(
-            mu_anchor[:, 1:].float() - mu_anchor[:, :-1].float(),
-            y_clean[:, 1:].float() - y_clean[:, :-1].float(),
-            beta=0.35,
-            reduction="none",
-        )
+        dv = (
+            (mu_anchor[:, 1:].float() - mu_anchor[:, :-1].float())
+            - (y_clean[:, 1:].float() - y_clean[:, :-1].float())
+        ).square()
         vel = (((dv * w).sum(dim=-1) / w.sum()) * pm).sum(dim=1) / pm.sum(dim=1).clamp_min(1.0)
         loss_vel = vel.mean()
     else:
         loss_vel = loss_pos.new_zeros(())
 
-    return {"total": loss_pos + float(vel_weight) * loss_vel, "pos": loss_pos, "vel": loss_vel}
+    loss_geo = loss_pos.new_zeros(())
+    if readouts is not None and body_pts is not None and hand_pts is not None:
+        wb, bb = readouts["body"]
+        wh, bh = readouts["hand"]
+        pred_b = mu_anchor.float() @ wb + bb
+        pred_h = mu_anchor.float() @ wh + bh
+        eb = ((pred_b - body_pts.float()).square().mean(dim=-1) / (0.10**2))
+        eh = ((pred_h - hand_pts.float()).square().mean(dim=-1) / (0.03**2))
+        gb = ((eb * mf).sum(dim=1) / denom).mean()
+        gh = ((eh * mf).sum(dim=1) / denom).mean()
+        loss_geo = 0.45 * gb + 0.55 * gh
+
+    return {
+        "total": loss_pos + float(vel_weight) * loss_vel + float(geo_weight) * loss_geo,
+        "pos": loss_pos,
+        "vel": loss_vel,
+        "geo": loss_geo,
+    }
 
 
 def rollout_semantic_margin_loss(

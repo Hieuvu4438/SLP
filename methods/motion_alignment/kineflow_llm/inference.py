@@ -32,7 +32,9 @@ def pack_kineflow_checkpoint(
     *,
     qwen_path: str | Path = DEFAULT_QWEN_PATH,
     steps: int = 4,
-    sigma0: float = 0.65,
+    sigma_body: float = 0.40,
+    sigma_hand: float = 0.70,
+    vel_scale: float = 1.0,
     use_feedback: bool = True,
     use_elastic_duration: bool = True,
     mode: str = "flow",
@@ -56,7 +58,9 @@ def pack_kineflow_checkpoint(
         "kineflow": kf,
         "inference": {
             "steps": int(steps),
-            "sigma0": float(sigma0),
+            "sigma_body": float(sigma_body),
+            "sigma_hand": float(sigma_hand),
+            "vel_scale": float(vel_scale),
             "use_feedback": bool(use_feedback),
             "use_elastic_duration": bool(use_elastic_duration),
             "mode": str(mode),
@@ -91,6 +95,10 @@ class KineFlowSigner:
             lora_r=int(arch["lora_r"]),
             lora_alpha=float(arch["lora_alpha"]),
             lora_dropout=0.0,
+            trans_width=int(arch.get("trans_width", 384)),
+            trans_heads=int(arch.get("trans_heads", 8)),
+            trans_layers=int(arch.get("trans_layers", 6)),
+            trans_dropout=0.0,
             latent_dim=int(arch.get("latent_dim", 96)),
             gradient_checkpointing=False,
             base_dtype=base_dtype,
@@ -144,8 +152,8 @@ class KineFlowSigner:
             )
             ids, tmask = self.tok.encode_batch(texts, device=self.device)
 
-            # Pass 1: fast text-only bidirectional pass -> Elastic Lexical-Duration + phase psi_j
-            h_text, dur_out = self.backbone.encode_text_duration(ids, tmask, langs)
+            # Single native-text bidirectional Qwen3 pass -> H_text + duration + elastic phase psi
+            h_text, _ = self.backbone.encode_text_duration(ids, tmask, langs)
             pred_frames, psi = self.backbone.duration_field.predict_frames(h_text, tmask, langs, stride=stride)
             if override_frames is not None:
                 frames = torch.tensor(
@@ -158,9 +166,9 @@ class KineFlowSigner:
             tok_lens = (frames // stride).clamp_min(2)
             mmask = torch.arange(int(tok_lens.max()), device=self.device)[None] < tok_lens[:, None]
 
-            # Pass 2: single bidirectional Qwen3 pass -> Z_LLM + kinematic anchor mu_anchor
+            # Deep Elastic-Phase Monotonic Cross-Attention Transducer -> Z_LLM + mu_anchor
             phase_arg = psi if inf.get("use_elastic_duration", True) else None
-            st = self.backbone.forward_states(ids, tmask, langs, mmask, text_phase=phase_arg)
+            st = self.backbone.decode_states_from_text(h_text, tmask, langs, mmask, text_phase=phase_arg)
             z_llm = st["z_llm"]
             mu_anchor = st["mu_anchor"]
 
@@ -179,7 +187,9 @@ class KineFlowSigner:
                     mmask,
                     noise=noise,
                     steps=int(inf.get("steps", 4)),
-                    sigma0=float(inf.get("sigma0", self.flow_head.sigma0)),
+                    sigma_body=float(inf.get("sigma_body", self.flow_head.sigma_body)),
+                    sigma_hand=float(inf.get("sigma_hand", self.flow_head.sigma_hand)),
+                    vel_scale=float(inf.get("vel_scale", 1.0)),
                     codec=self.codec,
                     scale=self.scale,
                     fk=self.fk,

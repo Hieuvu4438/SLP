@@ -105,14 +105,15 @@ class ArticulatedKinematicFlowHead(nn.Module):
 
     def __init__(
         self,
-        llm_dim: int = 1024,
+        llm_dim: int = 384,
         latent_dim: int = 96,
         *,
         width: int = 384,
         heads: int = 6,
         layers: int = 4,
         dropout: float = 0.10,
-        sigma0: float = 0.65,
+        sigma_body: float = 0.40,
+        sigma_hand: float = 0.70,
         proprio_dim: int = PROPRIO_3D_DIM,
     ):
         super().__init__()
@@ -120,7 +121,8 @@ class ArticulatedKinematicFlowHead(nn.Module):
         self.latent_dim = int(latent_dim)
         self.width = int(width)
         self.layers = int(layers)
-        self.sigma0 = float(sigma0)
+        self.sigma_body = float(sigma_body)
+        self.sigma_hand = float(sigma_hand)
 
         # Input fusion: noisy residual (y_t - mu_anchor), mu_anchor, and Z_LLM
         self.llm_proj = nn.Sequential(nn.LayerNorm(llm_dim), nn.Linear(llm_dim, width))
@@ -223,27 +225,25 @@ class ArticulatedKinematicFlowHead(nn.Module):
         *,
         noise: Tensor | None = None,
         steps: int = 4,
-        sigma0: float | None = None,
+        sigma_body: float | None = None,
+        sigma_hand: float | None = None,
+        vel_scale: float = 1.0,
         codec: nn.Module | None = None,
         scale: nn.Module | None = None,
         fk: nn.Module | None = None,
         use_feedback: bool = True,
         detach_feedback: bool = True,
     ) -> Tensor:
-        """Differentiable K-step Euler rollout with optional closed-loop 3D proprioceptive feedback.
-
-        Starts at y_0 = mu_anchor + sigma0 * eps (t=0) and integrates to t=1 using exact clean-sample
-        induced velocity v_k = (y_hat_1 - y_k) / (1 - t_k).
-        Note: for final step k = K - 1 (stepping to t = 1.0), y_{k+1} = y_hat_1 directly!
-        """
+        """Differentiable K-step Euler rollout with Anisotropic Source Prior, Velocity Scaling, and 3D Feedback."""
         m = mask.to(torch.bool)
         mf = m.float().unsqueeze(-1)
-        sig = self.sigma0 if sigma0 is None else float(sigma0)
+        sb = self.sigma_body if sigma_body is None else float(sigma_body)
+        sh = self.sigma_hand if sigma_hand is None else float(sigma_hand)
         if noise is None:
             noise = torch.randn_like(mu_anchor)
-        y = (mu_anchor.float() + sig * noise.float()) * mf
+        sig_vec = mu_anchor.new_tensor([sb] * 24 + [sh] * 48 + [sb] * 24)
+        y = (mu_anchor.float() + noise.float() * sig_vec) * mf
 
-        # Slightly front-loaded schedule gives more resolution near clean kinematics (t -> 1)
         grid = torch.linspace(0.0, 1.0, int(steps) + 1, device=y.device, dtype=torch.float32)
         bsz = y.shape[0]
         proprio: Tensor | None = None
@@ -266,10 +266,13 @@ class ArticulatedKinematicFlowHead(nn.Module):
             assert isinstance(y_hat_1, Tensor)
 
             if k == int(steps) - 1:
-                y = y_hat_1
+                if vel_scale != 1.0:
+                    y = (y + float(vel_scale) * (y_hat_1 - y)) * mf
+                else:
+                    y = y_hat_1
             else:
                 denom = (1.0 - grid[k]).clamp_min(1e-4)
-                v = (y_hat_1 - y) / denom
+                v = float(vel_scale) * (y_hat_1 - y) / denom
                 y = (y + dt * v) * mf
 
                 # Refresh 3D proprioceptive geometric feedback from current clean proposal y_hat_1
@@ -297,18 +300,15 @@ def build_part_interpolant(
     tau_hand: Tensor,
     mask: Tensor,
     *,
-    sigma0: float = 0.65,
+    sigma_body: float = 0.40,
+    sigma_hand: float = 0.70,
 ) -> Tensor:
-    """Construct anchor-centered per-articulator linear interpolant y_t between prior y_0 and y_clean.
-
-    tau = 0 is the anchor-centered Gaussian prior y_0 = mu_anchor + sigma0 * noise;
-    tau = 1 is clean ground-truth latent y_clean.
-    """
+    """Construct anisotropic anchor-centered per-articulator linear interpolant y_t."""
     m = mask.float().unsqueeze(-1)
-    y0 = mu_anchor.float() + float(sigma0) * noise.float()
+    sig_vec = y_clean.new_tensor([float(sigma_body)] * 24 + [float(sigma_hand)] * 48 + [float(sigma_body)] * 24)
+    y0 = mu_anchor.float() + noise.float() * sig_vec
     tb = tau_body.float()[:, None, None]
     th = tau_hand.float()[:, None, None]
-    # Channels: body [0:24], lhand [24:48], rhand [48:72], face [72:96]
     y_b = (1.0 - tb) * y0[..., 0:24] + tb * y_clean[..., 0:24].float()
     y_h = (1.0 - th) * y0[..., 24:72] + th * y_clean[..., 24:72].float()
     y_f = (1.0 - tb) * y0[..., 72:96] + tb * y_clean[..., 72:96].float()
@@ -354,7 +354,14 @@ def articulated_self_flow_loss(
 
     noise = torch.randn_like(y_clean)
     y_t_student = build_part_interpolant(
-        y_clean, mu_anchor.detach(), noise, tau_body, tau_hand, m, sigma0=flow_head.sigma0
+        y_clean,
+        mu_anchor.detach(),
+        noise,
+        tau_body,
+        tau_hand,
+        m,
+        sigma_body=flow_head.sigma_body,
+        sigma_hand=flow_head.sigma_hand,
     )
     y_hat_1, rep_s = flow_head(
         y_t_student,
@@ -386,7 +393,14 @@ def articulated_self_flow_loss(
     if rep_weight > 0.0:
         with torch.no_grad():
             y_t_teacher = build_part_interpolant(
-                y_clean, mu_anchor.detach(), noise, t_high, t_high, m, sigma0=flow_head.sigma0
+                y_clean,
+                mu_anchor.detach(),
+                noise,
+                t_high,
+                t_high,
+                m,
+                sigma_body=flow_head.sigma_body,
+                sigma_hand=flow_head.sigma_hand,
             )
             _, rep_t = ema_flow_head(
                 y_t_teacher,

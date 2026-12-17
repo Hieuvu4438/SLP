@@ -40,6 +40,10 @@ def test_bidirectional_qwen_attention_is_noncausal_and_padding_invariant():
         lora_r=4,
         lora_alpha=8.0,
         lora_dropout=0.0,
+        trans_width=48,
+        trans_heads=4,
+        trans_layers=2,
+        trans_dropout=0.0,
         base_dtype=torch.float32,
     ).eval()
 
@@ -76,6 +80,10 @@ def test_elastic_duration_field_monotonicity_and_trainable_state_roundtrip():
         lora_r=4,
         lora_alpha=8.0,
         lora_dropout=0.0,
+        trans_width=48,
+        trans_heads=4,
+        trans_layers=2,
+        trans_dropout=0.0,
         base_dtype=torch.float32,
     )
     ids = torch.randint(1, 200, (2, 8))
@@ -115,9 +123,15 @@ def test_kinematic_flow_self_flow_rollout_and_proprioceptive_feedback():
         lora_r=4,
         lora_alpha=8.0,
         lora_dropout=0.0,
+        trans_width=48,
+        trans_heads=4,
+        trans_layers=2,
+        trans_dropout=0.0,
         base_dtype=torch.float32,
     )
-    flow = ArticulatedKinematicFlowHead(llm_dim=64, latent_dim=96, width=64, heads=4, layers=2, dropout=0.0)
+    flow = ArticulatedKinematicFlowHead(
+        llm_dim=48, latent_dim=96, width=64, heads=4, layers=2, dropout=0.0, sigma_body=0.4, sigma_hand=0.7
+    )
     ema_flow = copy.deepcopy(flow).eval()
 
     ids = torch.randint(1, 200, (2, 6))
