@@ -566,35 +566,44 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
         _, classes = np.unique([normalize_sentence_text(t) for t in train["texts"]], return_inverse=True)
         labels_all = torch.tensor(classes, dtype=torch.long, device=dev)
 
-        # Compute val_sub functionals using frozen mBART features? Wait: reader takes mBART tokens.
-        # On val_sub, we monitor exact 3D Soft-DTW + dynamics + (if mBART val cache available) val_sem!
-        mbart_val_path = args.reader_ckpt.with_name("val.pt")
-        if mbart_val_path.is_file():
-            mval = torch.load(mbart_val_path, map_location="cpu", weights_only=True)
-            reader = ContrastiveLinearPathReader(
-                text_dim=mval["text"][0].shape[-1],
-                latent_dim=96,
-                bin_scales=bin_scales,
-                embed_dim=256,
-                hidden_dim=256,
-                heads=4,
-                dropout=0.15,
-            ).to(dev).eval()
-            reader.load_state_dict(r_ck["reader"], strict=True)
-            gain = float(r_ck["margin_gain"])
-            vf_rows = []
-            with torch.no_grad():
-                for st_i in range(0, len(val_sub), 48):
-                    ix = val_sub[st_i : st_i + 48]
-                    ts = [mval["text"][i] for i in ix]
-                    tm = (torch.arange(max(map(len, ts)))[None] < torch.tensor(list(map(len, ts)))[:, None]).to(dev)
-                    txt = pad_sequence(ts, batch_first=True).to(dev).float()
-                    lg = torch.tensor([mval["lang"][i] for i in ix], dtype=torch.long, device=dev)
-                    vf_rows.append((reader.text_to_path_functional(txt, tm, lg) * gain).half())
-            val_funcs_sub = torch.cat(vf_rows, dim=0)
-            _, vcls = np.unique([normalize_sentence_text(val["texts"][i]) for i in val_sub], return_inverse=True)
-            val_labels_sub = torch.tensor(vcls, dtype=torch.long, device=dev)
-            del reader, mval
+        # Precompute val_sub functionals on the fly (1.5s) using frozen mBART from A4 config (zero test leakage!)
+        cfg_a4 = yaml.safe_load((args.a4 / "config.yaml").read_text())
+        from methods.motion_alignment.core.data import FrozenTextEncoder
+
+        tc = cfg_a4["method"]["text"]
+        mbart = FrozenTextEncoder(
+            backend=tc["backend"],
+            pretrained=tc.get("pretrained", "facebook/mbart-large-cc25"),
+            revision=tc.get("revision"),
+            max_tokens=int(tc.get("max_tokens", 288)),
+            languages=tuple(tc.get("languages", ("de_DE", "zh_CN", "en_XX"))),
+        ).to(dev).eval()
+        reader = ContrastiveLinearPathReader(
+            text_dim=mbart.output_dim,
+            latent_dim=96,
+            bin_scales=bin_scales,
+            embed_dim=256,
+            hidden_dim=256,
+            heads=4,
+            dropout=0.15,
+        ).to(dev).eval()
+        reader.load_state_dict(r_ck["reader"], strict=True)
+        gain = float(r_ck["margin_gain"])
+        vf_rows = []
+        with torch.no_grad():
+            for st_i in range(0, len(val_sub), 36):
+                ix = val_sub[st_i : st_i + 36]
+                vtxts = [val["texts"][i] for i in ix]
+                lg = torch.tensor([val["lang"][i] for i in ix], dtype=torch.long, device=dev)
+                enc_t = mbart(vtxts, lg, device=dev)
+                vf_rows.append(
+                    (reader.text_to_path_functional(enc_t["tokens"].float(), enc_t["mask"], lg) * gain).half()
+                )
+        val_funcs_sub = torch.cat(vf_rows, dim=0)
+        _, vcls = np.unique([normalize_sentence_text(val["texts"][i]) for i in val_sub], return_inverse=True)
+        val_labels_sub = torch.tensor(vcls, dtype=torch.long, device=dev)
+        del reader, mbart
+        torch.cuda.empty_cache()
 
     lora_params = [p for n, p in bb.qwen.named_parameters() if p.requires_grad]
     head_params = [p for n, p in bb.named_parameters() if p.requires_grad and not n.startswith("qwen.")] + list(
@@ -632,6 +641,8 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                 m_v,
                 noise=noise_v,
                 steps=args.steps_ode,
+                sigma_body=args.sigma_body,
+                sigma_hand=args.sigma_hand,
                 codec=codec,
                 scale=scale,
                 fk=fk,
@@ -712,6 +723,8 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
             st_out["mu_anchor"],
             mmask,
             steps=args.steps_ode,
+            sigma_body=args.sigma_body,
+            sigma_hand=args.sigma_hand,
             codec=codec,
             scale=scale,
             fk=fk,
@@ -991,6 +1004,8 @@ def main() -> None:
     p4.add_argument("--lr", type=float, default=1.0e-4)
     p4.add_argument("--lora-lr", type=float, default=4e-5)
     p4.add_argument("--steps-ode", type=int, default=4)
+    p4.add_argument("--sigma-body", type=float, default=0.30)
+    p4.add_argument("--sigma-hand", type=float, default=0.55)
     p4.add_argument("--handshape-weight", type=float, default=0.22)
     p4.add_argument("--dynamics-weight", type=float, default=0.60)
     p4.add_argument("--semantic-weight", type=float, default=0.25)
