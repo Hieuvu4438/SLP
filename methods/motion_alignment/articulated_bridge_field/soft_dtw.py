@@ -224,6 +224,25 @@ def articulated_pairwise_cost(
     )
 
 
+def hand_canonical_frame(hand_rel: Tensor) -> Tensor:
+    """Project wrist-centered 21-point hand coordinates into an exact SO(3)-invariant palm frame.
+
+    Uses the rigid metacarpal palm triad (wrist=0, index_mcp=5, pinky_mcp=17) to construct a
+    right-handed orthonormal basis (e1, e2, e3). Expressing all 21 hand joints in this basis
+    decouples intrinsic finger articulation (handshape / PA-JPE) from global wrist orientation
+    with smooth, closed-form gradients (no SVD).
+    """
+    h = hand_rel.float()
+    v1 = h[..., HAND_INDEX_MCP_IDX, :]
+    v2 = h[..., HAND_PINKY_MCP_IDX, :]
+    e1 = v1 / v1.norm(dim=-1, keepdim=True).clamp_min(1e-6)
+    n = torch.linalg.cross(v1, v2, dim=-1)
+    e3 = n / n.norm(dim=-1, keepdim=True).clamp_min(1e-6)
+    e2 = torch.linalg.cross(e3, e1, dim=-1)
+    basis = torch.stack([e1, e2, e3], dim=-2)  # [..., 3, 3]
+    return torch.einsum("...jc,...kc->...jk", h, basis)
+
+
 def articulated_soft_dtw_divergence(
     pred_state: dict[str, Tensor],
     gt_state: dict[str, Tensor],
@@ -236,6 +255,7 @@ def articulated_soft_dtw_divergence(
     w_wrist: float = 0.15,
     w_palm: float = 0.05,
     part_dtw_weight: float = 0.35,
+    handshape_weight: float = 0.0,
     use_divergence: bool = True,
 ) -> dict[str, Tensor]:
     """Compute coupled + per-articulator 3D Banded Soft-DTW Divergence + multi-scale kinematics.
@@ -302,6 +322,30 @@ def articulated_soft_dtw_divergence(
     else:
         sdtw_loss = sdtw_coupled
 
+    # Rotation-invariant canonical palm-frame handshape Soft-DTW Divergence (directly targets PA-Hand)
+    p_lh_c = hand_canonical_frame(pred_state["lhand"])
+    p_rh_c = hand_canonical_frame(pred_state["rhand"])
+    g_lh_c = hand_canonical_frame(gt_state["lhand"])
+    g_rh_c = hand_canonical_frame(gt_state["rhand"])
+    if handshape_weight > 0.0:
+        cc_xy = 0.5 * (
+            _pairwise_joint_l2(p_lh_c, g_lh_c, hw) + _pairwise_joint_l2(p_rh_c, g_rh_c, hw)
+        ) / 0.02
+        if use_divergence:
+            cc_xx = 0.5 * (
+                _pairwise_joint_l2(p_lh_c, p_lh_c, hw) + _pairwise_joint_l2(p_rh_c, p_rh_c, hw)
+            ) / 0.02
+            with torch.no_grad():
+                cc_yy = 0.5 * (
+                    _pairwise_joint_l2(g_lh_c, g_lh_c, hw) + _pairwise_joint_l2(g_rh_c, g_rh_c, hw)
+                ) / 0.02
+        else:
+            cc_xx = cc_yy = None
+        sdtw_handshape = _sdtw_pair(cc_xy, cc_xx, cc_yy)
+        sdtw_loss = sdtw_loss + float(handshape_weight) * sdtw_handshape
+    else:
+        sdtw_handshape = sdtw_loss.new_zeros(())
+
     # Multi-scale articulated log-speed and log-accel matching (extra emphasis on hand sharpness!)
     def _part_kinematic_sig(pts: Tensor, scale: float) -> Tensor:
         feats = []
@@ -329,7 +373,7 @@ def articulated_soft_dtw_divergence(
         _part_kinematic_sig(gt_state["body"], 0.10),
         beta=0.1,
     )
-    dyn_hand = 0.5 * (
+    dyn_hand_world = 0.5 * (
         F.smooth_l1_loss(
             _part_kinematic_sig(pred_state["lhand"], 0.03),
             _part_kinematic_sig(gt_state["lhand"], 0.03),
@@ -341,10 +385,28 @@ def articulated_soft_dtw_divergence(
             beta=0.1,
         )
     )
+    dyn_hand_canon = 0.5 * (
+        F.smooth_l1_loss(
+            _part_kinematic_sig(p_lh_c, 0.02),
+            _part_kinematic_sig(g_lh_c, 0.02),
+            beta=0.1,
+        )
+        + F.smooth_l1_loss(
+            _part_kinematic_sig(p_rh_c, 0.02),
+            _part_kinematic_sig(g_rh_c, 0.02),
+            beta=0.1,
+        )
+    )
+    dyn_hand = 0.65 * dyn_hand_world + 0.35 * dyn_hand_canon
     dyn_loss = 0.35 * dyn_body + 0.65 * dyn_hand
 
     # Diagonal of c_xy gives aligned framewise 3D error for gentle phase anchoring
     diag = torch.diagonal(c_xy, dim1=1, dim2=2)
     direct_3d = ((diag * m.float()).sum(dim=1) / lengths.float()).mean()
 
-    return {"soft_dtw": sdtw_loss, "dynamics": dyn_loss, "direct_3d": direct_3d}
+    return {
+        "soft_dtw": sdtw_loss,
+        "handshape": sdtw_handshape,
+        "dynamics": dyn_loss,
+        "direct_3d": direct_3d,
+    }

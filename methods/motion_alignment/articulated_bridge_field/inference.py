@@ -25,12 +25,13 @@ def pack_bridge_checkpoint(
     bridge_ckpt_pt: str | Path,
     out_pt: str | Path,
     *,
-    temperature: float = 0.55,
+    temperature: float = 0.56,
+    temp_hand: float | None = 0.68,
     use_bridge: bool = True,
     bins_body: int = 4,
     bins_hand: int = 3,
-    slack_body: float = 0.18,
-    slack_hand: float = 0.28,
+    slack_body: float = 0.14,
+    slack_hand: float = 0.35,
 ) -> Path:
     """Pack a self-contained teacher-free, flow-free 1-pass BridgeSigner checkpoint."""
     a4 = torch.load(a4_model_pt, map_location="cpu", weights_only=True, mmap=True)
@@ -52,6 +53,7 @@ def pack_bridge_checkpoint(
         "bridge": br,
         "inference": {
             "temperature": float(temperature),
+            "temp_hand": None if temp_hand is None else float(temp_hand),
             "use_bridge": bool(use_bridge),
             "bins_body": int(bins_body),
             "bins_hand": int(bins_hand),
@@ -77,6 +79,7 @@ class BridgeSigner:
             pretrained=tc.get("pretrained", "facebook/mbart-large-cc25"),
             revision=tc.get("revision"),
             max_tokens=int(tc.get("max_tokens", 288)),
+            byte_dim=int(tc.get("byte_dim", 128)),
             languages=tuple(tc.get("languages", ("de_DE", "zh_CN", "en_XX"))),
         ).to(self.device).eval()
 
@@ -151,9 +154,16 @@ class BridgeSigner:
                     slack_body=inf["slack_body"],
                     slack_hand=inf["slack_hand"],
                 )
-                y = mu + float(inf["temperature"]) * (load @ h.unsqueeze(-1)).squeeze(-1)
+                delta = (load @ h.unsqueeze(-1)).squeeze(-1)
             else:
-                y = self.net.realize(mu, load, noise, temperature=float(inf["temperature"]))
+                delta = (load @ self.net.drive_filters(noise).unsqueeze(-1)).squeeze(-1)
+            t_b = float(inf["temperature"])
+            t_h = float(inf["temp_hand"]) if inf.get("temp_hand") is not None else t_b
+            if t_h != t_b and delta.shape[-1] == 96:
+                scale_t = delta.new_tensor([t_b] * 24 + [t_h] * 48 + [t_b] * 24)
+                y = mu + delta * scale_t
+            else:
+                y = mu + t_b * delta
 
             poses = self.codec.decode(self.scale.inverse(y, mask), mask).float().cpu().numpy()
             for row, nf in zip(poses, frames.tolist(), strict=True):

@@ -20,6 +20,7 @@ from .soft_dtw import (
     articulated_soft_dtw_divergence,
     banded_soft_dtw,
     extract_articulated_3d_state,
+    hand_canonical_frame,
 )
 
 __all__ = [
@@ -31,6 +32,7 @@ __all__ = [
     "bridge_moment_objective",
     "banded_soft_dtw",
     "extract_articulated_3d_state",
+    "hand_canonical_frame",
     "articulated_pairwise_cost",
     "articulated_soft_dtw_divergence",
     "multiscale_temporal_basis",

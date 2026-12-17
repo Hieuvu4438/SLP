@@ -398,7 +398,14 @@ def cmd_train_risk(args: argparse.Namespace) -> None:
     use_sem = args.semantic_weight > 0.0
     funcs_all = None
     labels_all = None
+    val_funcs_sub = None
+    val_labels_sub = None
     bin_scales = (4, 8)
+    seed = int(ck["seed"]) + 73
+    set_seed(seed, True)
+    rng = np.random.default_rng(seed)
+    lengths = np.asarray([len(v) for v in train["y"]])
+    val_sub = np.linspace(0, len(val["y"]) - 1, min(144, len(val["y"])), dtype=int).tolist()
     if use_sem:
         r_ck = torch.load(args.folder / "contrastive_reader.pt", map_location="cpu", weights_only=True)
         assert r_ck["names"] == train["name"] and r_ck["stats"] == train["stats"]
@@ -406,21 +413,39 @@ def cmd_train_risk(args: argparse.Namespace) -> None:
         bin_scales = tuple(r_ck["bin_scales"])
         _, classes = np.unique([normalize_sentence_text(t) for t in train["texts"]], return_inverse=True)
         labels_all = torch.tensor(classes, dtype=torch.long, device=dev)
+        # Precompute calibrated val text functionals using the frozen train-only reader (zero test/external leakage)
+        reader = ContrastiveLinearPathReader(
+            text_dim=train["text"][0].shape[-1],
+            latent_dim=train["y"][0].shape[-1],
+            bin_scales=bin_scales,
+            embed_dim=256,
+            hidden_dim=256,
+            heads=4,
+            dropout=0.15,
+        ).to(dev).eval()
+        reader.load_state_dict(r_ck["reader"], strict=True)
+        gain = float(r_ck["margin_gain"])
+        vf_rows = []
+        with torch.no_grad():
+            for st in range(0, len(val_sub), 48):
+                ix = val_sub[st : st + 48]
+                _, _, txt_v, tm_v, lang_v, _ = _collate_cache(val, ix, dev)
+                vf_rows.append((reader.text_to_path_functional(txt_v, tm_v, lang_v) * gain).half())
+        val_funcs_sub = torch.cat(vf_rows, dim=0)
+        _, vclasses = np.unique([normalize_sentence_text(val["texts"][i]) for i in val_sub], return_inverse=True)
+        val_labels_sub = torch.tensor(vclasses, dtype=torch.long, device=dev)
+        del reader
 
-    seed = int(ck["seed"]) + 73
-    set_seed(seed, True)
-    rng = np.random.default_rng(seed)
-    lengths = np.asarray([len(v) for v in train["y"]])
-    val_sub = np.linspace(0, len(val["y"]) - 1, min(144, len(val["y"])), dtype=int).tolist()
     opt = torch.optim.AdamW(net.parameters(), lr=args.lr, betas=(0.9, 0.95), weight_decay=0.04)
     t0 = time.monotonic()
 
     @torch.no_grad()
-    def _val_risk_score() -> tuple[float, float]:
+    def _val_risk_score() -> tuple[float, float, float]:
         ema.module.eval()
         g = torch.Generator(device=dev).manual_seed(seed + 555)
         tot_dtw = 0.0
         tot_dyn = 0.0
+        tot_sem = 0.0
         cnt = 0
         for st in range(0, len(val_sub), 16):
             ix = val_sub[st : st + 16]
@@ -441,12 +466,29 @@ def cmd_train_risk(args: argparse.Namespace) -> None:
             dv = articulated_soft_dtw_divergence(
                 pred_v, gt_v, m_v, gamma=args.gamma, band=args.band,
                 w_body=args.w_body, w_hand=args.w_hand, w_wrist=args.w_wrist, w_palm=args.w_palm,
-                part_dtw_weight=args.part_dtw_weight, use_divergence=not args.no_divergence,
+                part_dtw_weight=args.part_dtw_weight,
+                handshape_weight=args.handshape_weight,
+                use_divergence=not args.no_divergence,
             )
             tot_dtw += float(dv["soft_dtw"].item()) * len(ix)
             tot_dyn += float(dv["dynamics"].item()) * len(ix)
+            if use_sem and val_funcs_sub is not None and val_labels_sub is not None:
+                sv = exact_gaussian_semantic_shortfall_global_bank(
+                    mu_v,
+                    lambda f: ema.module.pullback(load_v, f),
+                    m_v,
+                    val_funcs_sub[st : st + len(ix)],
+                    val_labels_sub[st : st + len(ix)],
+                    val_funcs_sub,
+                    val_labels_sub,
+                    bin_scales=bin_scales,
+                    temperature=args.temperature,
+                    top_k_neg=8,
+                    margin=args.semantic_margin,
+                )
+                tot_sem += float(sv["loss"].item()) * len(ix)
             cnt += len(ix)
-        return tot_dtw / max(1, cnt), tot_dyn / max(1, cnt)
+        return tot_dtw / max(1, cnt), tot_dyn / max(1, cnt), tot_sem / max(1, cnt)
 
     best_val = float("inf")
     best_state = {k: v.detach().cpu().clone() for k, v in ema.module.state_dict().items()}
@@ -490,6 +532,7 @@ def cmd_train_risk(args: argparse.Namespace) -> None:
             w_wrist=args.w_wrist,
             w_palm=args.w_palm,
             part_dtw_weight=args.part_dtw_weight,
+            handshape_weight=args.handshape_weight,
             use_divergence=not args.no_divergence,
         )
         law, _ = bridge_moment_objective(mu, load, y, bp, hp, m, readouts_dev, covs)
@@ -544,16 +587,16 @@ def cmd_train_risk(args: argparse.Namespace) -> None:
         ema.update(net)
 
         if step == 0 or (step + 1) % 200 == 0 or step + 1 == args.steps:
-            vdtw, vdyn = _val_risk_score()
-            vscore = vdtw + 0.35 * vdyn
+            vdtw, vdyn, vsem = _val_risk_score()
+            vscore = vdtw + 0.35 * vdyn + args.val_sem_weight * vsem
             if vscore < best_val:
                 best_val = vscore
                 best_step = step + 1
                 best_state = {k: v.detach().cpu().clone() for k, v in ema.module.state_dict().items()}
             print(
-                f"risk step={step+1:4d} sdtw={dtw_out['soft_dtw'].item():.4f} "
+                f"risk step={step+1:4d} sdtw={dtw_out['soft_dtw'].item():.4f} hs={dtw_out['handshape'].item():.4f} "
                 f"dyn={dtw_out['dynamics'].item():.4f} sem={sem_val:.4f} law={law.item():.4f} "
-                f"| val_sdtw={vdtw:.4f} val_dyn={vdyn:.4f} best={best_val:.4f}@{best_step} ({time.monotonic()-t0:.1f}s)",
+                f"| val_sdtw={vdtw:.4f} val_dyn={vdyn:.4f} val_sem={vsem:.4f} best={best_val:.4f}@{best_step} ({time.monotonic()-t0:.1f}s)",
                 flush=True,
             )
 
@@ -628,9 +671,16 @@ def cmd_eval_val(args: argparse.Namespace) -> None:
                 slack_body=args.slack_body,
                 slack_hand=args.slack_hand,
             )
-            y = mu + float(args.temperature) * (load @ h.unsqueeze(-1)).squeeze(-1)
+            delta = (load @ h.unsqueeze(-1)).squeeze(-1)
         else:
-            y = net.realize(mu, load, noise, temperature=args.temperature)
+            delta = (load @ net.drive_filters(noise).unsqueeze(-1)).squeeze(-1)
+        t_body = float(args.temperature)
+        t_hand = float(args.temp_hand) if args.temp_hand is not None else t_body
+        if t_hand != t_body and delta.shape[-1] == 96:
+            scale_t = delta.new_tensor([t_body] * 24 + [t_hand] * 48 + [t_body] * 24)
+            y = mu + delta * scale_t
+        else:
+            y = mu + t_body * delta
 
         poses = codec.decode(scale.inverse(y, m), m).cpu().numpy()
         for row, ln in zip(poses, lengths, strict=True):
@@ -733,11 +783,13 @@ def main() -> None:
     p4.add_argument("--w-wrist", type=float, default=0.13)
     p4.add_argument("--w-palm", type=float, default=0.05)
     p4.add_argument("--part-dtw-weight", type=float, default=0.35)
+    p4.add_argument("--handshape-weight", type=float, default=0.25)
     p4.add_argument("--direct-weight", type=float, default=0.10)
     p4.add_argument("--dynamics-weight", type=float, default=0.55)
     p4.add_argument("--law-weight", type=float, default=0.22)
     p4.add_argument("--hand-anchor", type=float, default=0.12)
     p4.add_argument("--semantic-weight", type=float, default=0.18)
+    p4.add_argument("--val-sem-weight", type=float, default=0.25)
     p4.add_argument("--semantic-margin", type=float, default=2.0)
     p4.add_argument("--global-negatives", action="store_true")
     p4.add_argument("--no-divergence", action="store_true")
@@ -747,6 +799,7 @@ def main() -> None:
     p5.add_argument("a4", type=Path)
     p5.add_argument("--arm", required=True)
     p5.add_argument("--temperature", type=float, default=0.55)
+    p5.add_argument("--temp-hand", type=float, default=None)
     p5.add_argument("--bridge", action="store_true")
     p5.add_argument("--bins-body", type=int, default=4)
     p5.add_argument("--bins-hand", type=int, default=3)
