@@ -13,36 +13,19 @@ from torch import Tensor, nn
 from torch.nn.utils import clip_grad_norm_
 from torch.utils.data import DataLoader
 
-from ..data.datasets import MotionBatch, MotionClipDataset, UnionBucketBatchSampler, collate_motion_clips
-from ..data.text import FrozenTextEncoder, masked_text_mean
-from ..geometry.losses import CodecReconstructionLoss
-from ..models.codec import (
+from ..core.codec.codec import (
     PartedMotionCodec,
     SSLMaskedPredictor,
     make_ema_codec_copy,
     sample_ssl_pose_mask,
     update_ema_weights,
 )
-from ..models.duration import DurationPredictor
-from ..models.flow import (
-    LatentFlowDiT,
-    LatentStandardizer,
-    MaskAwareLatentBatchNorm,
-    REPAHeads,
-    compute_flow_step,
-    compute_repa_e_flow_losses,
-    repa_lambda_schedule,
-    sample_flow_pair,
-)
-from ..models.layers import zero_pad
-from ..teachers.adapters import TeacherBundle, TeacherFeatureStats, build_derangement, resample_sequence
-from ..teachers.guidance import (
-    AdaptiveGuideWeight,
-    PartGuidanceLoss,
-    SigntokTextAlignmentLoss,
-    guide_lambda_schedule,
-)
-from .optim import (
+from ..core.codec.duration import DurationPredictor
+from ..core.codec.layers import zero_pad
+from ..core.data.datasets import MotionBatch, MotionClipDataset, UnionBucketBatchSampler, collate_motion_clips
+from ..core.data.text import FrozenTextEncoder, masked_text_mean
+from ..core.geometry.losses import CodecReconstructionLoss
+from ..core.optim import (
     ModelEMA,
     _collect_norm_param_ids,
     atomic_torch_save,
@@ -52,6 +35,23 @@ from .optim import (
     cosine_warmup_lr_factor,
     model_weights_sha256,
     set_optimizer_lr_scale,
+)
+from ..core.teachers.adapters import TeacherBundle, TeacherFeatureStats, build_derangement, resample_sequence
+from ..core.teachers.guidance import (
+    AdaptiveGuideWeight,
+    PartGuidanceLoss,
+    SigntokTextAlignmentLoss,
+    guide_lambda_schedule,
+)
+from .flow import (
+    LatentFlowDiT,
+    LatentStandardizer,
+    MaskAwareLatentBatchNorm,
+    REPAHeads,
+    compute_flow_step,
+    compute_repa_e_flow_losses,
+    repa_lambda_schedule,
+    sample_flow_pair,
 )
 
 

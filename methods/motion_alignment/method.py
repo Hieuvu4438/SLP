@@ -23,7 +23,28 @@ from slp.data.base import Split
 from slp.method import BaseMethod
 from slp.tracking.run import RunContext
 
-from .data import (
+from .a4_latent_flow import (
+    LatentFlowDiT,
+    LatentStandardizer,
+    MaskAwareLatentBatchNorm,
+    REPAHeads,
+    finetune_decoder_flow_error,
+    fit_latent_standardizer,
+    sample_flow_latents,
+    train_codec,
+    train_duration,
+    train_flow,
+    train_repa_e_joint,
+)
+from .a4_phase_planner import PhasePlanner, combine_trajectories
+from .core.codec import (
+    DirectIdentityCodec,
+    DurationPredictor,
+    PartedMotionCodec,
+    SSLMaskedPredictor,
+    build_codec,
+)
+from .core.data import (
     FrozenTextEncoder,
     MotionClipDataset,
     lang_to_id,
@@ -31,22 +52,9 @@ from .data import (
     load_union_splits,
     masked_text_mean,
 )
-from .geometry import CodecReconstructionLoss, DifferentiableSMPLXFK
-from .models import (
-    DirectIdentityCodec,
-    DurationPredictor,
-    LatentFlowDiT,
-    LatentStandardizer,
-    MaskAwareLatentBatchNorm,
-    PartedMotionCodec,
-    REPAHeads,
-    SSLMaskedPredictor,
-    build_codec,
-    sample_flow_latents,
-)
-from .models.planner import PhasePlanner, combine_trajectories
-from .teachers.thmr import THMRTeacher
-from .teachers import (
+from .core.geometry import CodecReconstructionLoss, DifferentiableSMPLXFK
+from .core.optim import ModelEMA, atomic_torch_save
+from .core.teachers import (
     MaDiSTeacher,
     MotionBERTTeacher,
     PartGuidanceLoss,
@@ -56,16 +64,7 @@ from .teachers import (
     TeacherFeatureStats,
     UniSignTeacher,
 )
-from .training import (
-    ModelEMA,
-    atomic_torch_save,
-    finetune_decoder_flow_error,
-    fit_latent_standardizer,
-    train_codec,
-    train_duration,
-    train_flow,
-    train_repa_e_joint,
-)
+from .core.teachers.thmr import THMRTeacher
 
 CHECKPOINT_VERSION = 1
 

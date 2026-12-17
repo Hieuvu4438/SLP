@@ -23,18 +23,18 @@ from slp.evaluation.smplx_fk import SMPLXJoints
 from slp.tracking.run import create_run
 from slp.utils.seed import set_seed
 
-from .data import MotionClipDataset, load_union_splits
-from .geometry import DifferentiableSMPLXFK
-from .method import Method
-from .teachers import (
+from .a4_latent_flow import PRESET_DESCRIPTIONS, apply_experiment_preset
+from .core.data import MotionClipDataset, load_union_splits
+from .core.geometry import DifferentiableSMPLXFK
+from .core.teachers import (
     MaDiSTeacher,
     MotionBERTTeacher,
     ShardedTeacherCache,
     TeacherBundle,
     UniSignTeacher,
 )
-from .teachers.thmr import THMRTeacher
-from .training import PRESET_DESCRIPTIONS, apply_experiment_preset
+from .core.teachers.thmr import THMRTeacher
+from .method import Method
 
 
 def _cmd_presets(_args: argparse.Namespace) -> None:

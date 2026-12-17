@@ -1,4 +1,4 @@
-"""Neural building blocks, motion codecs, duration predictor, and latent flow DiT."""
+"""Shared neural layers, parted/flat/direct motion codecs, and duration predictor."""
 
 from .codec import (
     CodecEncodeOutput,
@@ -11,21 +11,6 @@ from .codec import (
     sample_ssl_pose_mask,
 )
 from .duration import DurationPredictor
-from .flow import (
-    LatentFlowDiT,
-    LatentStandardizer,
-    MaskAwareLatentBatchNorm,
-    REPAHeads,
-    SampleStats,
-    compute_flow_step,
-    compute_repa_e_flow_losses,
-    integrate_ode,
-    masked_flow_mse,
-    repa_lambda_schedule,
-    sample_flow_latents,
-    sample_flow_pair,
-    stable_sample_seed,
-)
 from .layers import (
     AdaLNZeroFlowBlock,
     FourierTimestepEmbedding,
@@ -57,17 +42,4 @@ __all__ = [
     "sample_ssl_pose_mask",
     "build_codec",
     "DurationPredictor",
-    "LatentStandardizer",
-    "MaskAwareLatentBatchNorm",
-    "LatentFlowDiT",
-    "REPAHeads",
-    "repa_lambda_schedule",
-    "masked_flow_mse",
-    "sample_flow_pair",
-    "compute_flow_step",
-    "compute_repa_e_flow_losses",
-    "stable_sample_seed",
-    "SampleStats",
-    "integrate_ode",
-    "sample_flow_latents",
 ]

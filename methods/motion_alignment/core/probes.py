@@ -14,10 +14,10 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor, nn
 
-from ..data.pose import BODY_SLICE, FACE_SLICE, LHAND_SLICE, RHAND_SLICE
-from ..models.flow import LatentFlowDiT, LatentStandardizer, sample_flow_pair
-from ..models.layers import zero_pad
-from ..teachers.adapters import build_derangement
+from ..a4_latent_flow.flow import LatentFlowDiT, LatentStandardizer, sample_flow_pair
+from .codec.layers import zero_pad
+from .data.pose import BODY_SLICE, FACE_SLICE, LHAND_SLICE, RHAND_SLICE
+from .teachers.adapters import build_derangement
 
 
 def compute_latent_spectrum(

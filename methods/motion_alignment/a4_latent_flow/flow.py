@@ -22,10 +22,10 @@ import numpy as np
 import torch
 from torch import Tensor, nn
 
-from ..data.text import masked_text_mean
-from ..teachers.guidance import GROUP_NAMES
-from .planner import phase
-from .layers import AdaLNZeroFlowBlock, FourierTimestepEmbedding, zero_pad
+from ..a4_phase_planner.planner import phase
+from ..core.codec.layers import AdaLNZeroFlowBlock, FourierTimestepEmbedding, zero_pad
+from ..core.data.text import masked_text_mean
+from ..core.teachers.guidance import GROUP_NAMES
 
 
 # ---------------------------------------------------------------------------
