@@ -279,6 +279,7 @@ def train_codec(
     best_val = math.inf
     best_step = 0
     best_state: dict[str, Any] = copy.deepcopy(codec.state_dict())
+    best_guide = None
     history: list[dict[str, float]] = []
     rng_ssl = torch.Generator(device=device).manual_seed(seed + 101)
     last_sampler = None
@@ -450,8 +451,10 @@ def train_codec(
                 best_val = macro_val
                 best_step = cur_step
                 best_state = copy.deepcopy(codec.state_dict())
+                if guidance_loss is not None:
+                    best_guide = copy.deepcopy(guidance_loss.state_dict())
                 if ckpt_dir is not None:
-                    atomic_torch_save({"step": cur_step, "val": val_scores, "codec": best_state}, ckpt_dir / "codec_best.pt")
+                    atomic_torch_save({"step": cur_step, "val": val_scores, "codec": best_state, "guide": best_guide}, ckpt_dir / "codec_best.pt")
             rec_row = {
                 "step": float(cur_step),
                 **{f"train_{k}": v for k, v in step_metrics.items()},
@@ -463,8 +466,10 @@ def train_codec(
                 log_fn(rec_row, cur_step)
 
     codec.load_state_dict(best_state, strict=True)
+    if best_guide is not None:
+        guidance_loss.load_state_dict(best_guide, strict=True)
     if ckpt_dir is not None:
-        atomic_torch_save({"step": best_step, "val_macro_l_rec": best_val, "codec": best_state}, ckpt_dir / "codec_selected.pt")
+        atomic_torch_save({"step": best_step, "val_macro_l_rec": best_val, "codec": best_state, "guide": best_guide}, ckpt_dir / "codec_selected.pt")
     return {
         "best_step": best_step,
         "best_val_macro_l_rec": best_val,
@@ -930,6 +935,10 @@ def train_flow(
     best_val = math.inf
     best_step = 0
     best_ema_state = copy.deepcopy(ema.state_dict())
+    best_flow = best_heads = None
+    patience = int(tr_cfg.get("patience", 0))
+    stale = 0
+    trajectory_weight = float(flow_cfg.get("trajectory_weight", 0.0))
 
     for step in range(updates):
         for mod in trainable:
@@ -953,6 +962,7 @@ def train_flow(
         m_loss = 0.0
         m_fm = 0.0
         m_repa = 0.0
+        m_trajectory = 0.0
         for _ in range(accum_steps):
             idxs = next(idx_iter)
             y, tok_mask, txt_tok, txt_mask, lang_ids, t_feats, t_valid = _collate_cached_flow_indices(
@@ -974,6 +984,7 @@ def train_flow(
                     repa_heads=repa_heads if repa_w > 0.0 else None,
                     repa_layer=int(repa_cfg.get("layer", 3)),
                     repa_weight=repa_w,
+                    trajectory_weight=trajectory_weight,
                     teacher_feats=t_feats,
                     teacher_stats=teacher_stats,
                     teacher_valid=t_valid,
@@ -981,6 +992,8 @@ def train_flow(
             (res["loss"] / float(accum_steps)).backward()
             m_loss += float(res["loss"].detach().item()) / accum_steps
             m_fm += float(res["l_fm"].detach().item()) / accum_steps
+            if "l_trajectory" in res:
+                m_trajectory += float(res["l_trajectory"].detach()) / accum_steps
             if "l_repa" in res:
                 m_repa += float(res["l_repa"].detach().item()) / accum_steps
 
@@ -992,7 +1005,7 @@ def train_flow(
         if (cur_step % eval_every == 0) or (cur_step == updates):
             ema.module.eval()
             gen = torch.Generator(device=device).manual_seed(seed + 999)
-            va_vals: list[float] = []
+            va_sum = 0.0
             with torch.no_grad():
                 n_val = len(val_ds)
                 for st in range(0, n_val, microbatch):
@@ -1004,29 +1017,44 @@ def train_flow(
                         ema.module, vy, vm, vt, vtm, vl,
                         prediction=prediction, source_std=source_std, text_drop_prob=0.0, generator=gen,
                     )
-                    va_vals.append(float(vres["l_fm"].item()))
-            val_fm = float(np.mean(va_vals)) if va_vals else float("inf")
+                    va_sum += float(vres["l_fm"].item()) * len(v_idxs)
+            val_fm = va_sum / n_val if n_val else math.inf
             if val_fm < best_val:
                 best_val = val_fm
                 best_step = cur_step
                 best_ema_state = copy.deepcopy(ema.state_dict())
+                best_flow = {k: v.detach().cpu().clone() for k, v in flow.state_dict().items()}
+                best_heads = copy.deepcopy(repa_heads.state_dict()) if use_repa else None
+                stale = 0
                 if ckpt_dir is not None:
                     atomic_torch_save(
-                        {"step": cur_step, "val_fm": val_fm, "flow": flow.state_dict(), "ema": best_ema_state},
+                        {"step": cur_step, "val_fm": val_fm, "flow": best_flow, "ema": best_ema_state, "repa_heads": best_heads},
                         ckpt_dir / "flow_best.pt",
                     )
+            else:
+                stale += 1
             if log_fn is not None:
                 log_fn(
                     {
                         "train_loss": m_loss,
                         "train_fm": m_fm,
                         "train_repa": m_repa,
+                        "train_trajectory": m_trajectory,
                         "val_fm": val_fm,
                         "lr": float(optimizer.param_groups[0]["lr"]),
                     },
                     cur_step,
                 )
 
+            if patience > 0 and stale >= patience:
+                break
+
+    if best_flow is None:
+        raise RuntimeError("No finite validation loss for flow selection")
+    # REPA-E must resume the same raw model and projection as the selected EMA.
+    flow.load_state_dict(best_flow)
+    if best_heads is not None:
+        repa_heads.load_state_dict(best_heads)
     ema.load_state_dict(best_ema_state)
     return {"best_step": best_step, "best_val_fm": best_val, "ema": ema}
 
@@ -1065,7 +1093,7 @@ def evaluate_flow_fm(
             text_drop_prob=0.0,
             generator=gen,
         )
-        vals.append(float(res["l_fm"].item()))
+        vals.extend([float(res["l_fm"].item())] * len(b.texts))
     return float(np.mean(vals)) if vals else float("inf")
 
 
@@ -1222,11 +1250,16 @@ def train_repa_e_joint(
     drift_patience = int(j_cfg.get("drift_patience", 2))
     bn_freeze_step = int(float(j_cfg.get("bn_freeze_fraction", 0.80)) * updates)
 
-    stable_snap = {
-        "codec": copy.deepcopy(codec.state_dict()),
-        "flow": copy.deepcopy(flow.state_dict()),
-        "ema": copy.deepcopy(ema.state_dict()),
-    }
+    tracked = {"codec": codec, "flow": flow, "ema": ema, "repa": repa_heads}
+    if mask_bn is not None:
+        tracked["normalization"] = mask_bn
+    if guidance_loss is not None:
+        tracked["guide"] = guidance_loss
+
+    def snapshot():
+        return {name: copy.deepcopy(module.state_dict()) for name, module in tracked.items()}
+
+    stable_snap = snapshot()
     consecutive_drift = 0
     rollbacks = 0
     beta_kl = float(codec_cfg.get("beta_kl", 0.0))
@@ -1309,9 +1342,8 @@ def train_repa_e_joint(
                 consecutive_drift += 1
                 if consecutive_drift >= drift_patience:
                     # Rollback to stable snapshot & halve encoder LR (05_flow.md §4)
-                    codec.load_state_dict(stable_snap["codec"], strict=True)
-                    flow.load_state_dict(stable_snap["flow"], strict=True)
-                    ema.load_state_dict(stable_snap["ema"])
+                    for name, module in tracked.items():
+                        module.load_state_dict(stable_snap[name])
                     enc_lr *= 0.5
                     optimizer = _make_opt(enc_lr)
                     all_params = [p for g in optimizer.param_groups for p in g["params"]]
@@ -1319,11 +1351,7 @@ def train_repa_e_joint(
                     rollbacks += 1
             else:
                 consecutive_drift = 0
-                stable_snap = {
-                    "codec": copy.deepcopy(codec.state_dict()),
-                    "flow": copy.deepcopy(flow.state_dict()),
-                    "ema": copy.deepcopy(ema.state_dict()),
-                }
+                stable_snap = snapshot()
             if log_fn is not None:
                 log_fn({"train_fm": m_fm, "train_repa": m_rep, "train_rec": m_rec, **drift, "rollbacks": float(rollbacks)}, cur_step)
 

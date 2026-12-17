@@ -44,6 +44,8 @@ from .models import (
     build_codec,
     sample_flow_latents,
 )
+from .models.planner import PhasePlanner, combine_trajectories
+from .teachers.thmr import THMRTeacher
 from .teachers import (
     MaDiSTeacher,
     MotionBERTTeacher,
@@ -90,6 +92,7 @@ class Method(BaseMethod):
         self.standardizer: LatentStandardizer | None = None
         self.mask_bn: MaskAwareLatentBatchNorm | None = None
         self.ema_flow: LatentFlowDiT | None = None
+        self.planner: PhasePlanner | None = None
         self.ready: bool = False
 
     def _validate(self) -> None:
@@ -149,6 +152,7 @@ class Method(BaseMethod):
             dropout=float(f_cfg.get("dropout", 0.0)),
             num_langs=len(self.hparams["text"].get("languages", ("de_DE", "zh_CN", "en_XX"))),
             shared_modulation=bool(f_cfg.get("shared_modulation", False)),
+            phase_conditioning=bool(f_cfg.get("phase_conditioning", False)),
         )
 
     def _build_teachers_if_needed(
@@ -166,9 +170,10 @@ class Method(BaseMethod):
             return None, None, None
 
         cache_dir = hp.get("teacher_cache_dir")
-        if cache_dir is not None and Path(cache_dir).is_dir():
-            cache = ShardedTeacherCache(cache_dir)
+        if cache_dir is not None:
+            cache = ShardedTeacherCache(cache_dir, max_cached_shards=int(hp.get("cache_shards", 32)))
             cache.load()
+            cache.validate_training_config(t_cfg)
             return None, cache, cache.stats
 
         control = str(t_cfg.get("control", "none"))
@@ -210,7 +215,11 @@ class Method(BaseMethod):
                 verify_sha256=verify_sha,
             ).to(self.device)
 
+        thmr = None
+        if coord_t == "thmr":
+            thmr = THMRTeacher(t_cfg["thmr_dir"], random_init=is_rand, random_seed=r_seed).to(self.device)
         bundle = TeacherBundle(
+            thmr=thmr,
             madis=madis,
             unisign=unisign,
             motionbert=motionbert,
@@ -232,7 +241,11 @@ class Method(BaseMethod):
         init_model = hp.get("init_model")
         if init_model is not None:
             self.load(init_model)
+            if hp.get("init_planner"):
+                self.attach_planner(hp["init_planner"], **hp.get("planner", {}))
             return
+        if hp.get("init_planner"):
+            raise ValueError("init_planner applies to a frozen init_model only")
         seed = int(self.ctx.seed)
         debug_limit = hp.get("debug_limit")
         val_limit = hp.get("val_limit")
@@ -250,7 +263,16 @@ class Method(BaseMethod):
         loss_cfg = hp["codec"]["loss"]
         fk_enabled = bool(loss_cfg.get("fk_enabled", True))
         fk: DifferentiableSMPLXFK | None = None
-        if fk_enabled:
+        teacher_cfg = hp["teachers"]
+        online = not hp.get("teacher_cache_dir") and (
+            teacher_cfg.get("enabled") or hp["codec"]["guide"].get("enabled")
+            or hp["flow"]["repa"].get("enabled") or hp["flow"]["joint"].get("enabled")
+        )
+        requires_fk = teacher_cfg.get("control") == "swapped" or any(
+            teacher_cfg.get(key) in ("unisign", "thmr", "motionbert")
+            for key in ("body_target", "hand_target", "coordination_target")
+        )
+        if fk_enabled or (online and requires_fk):
             fk = DifferentiableSMPLXFK(stats=self.stats_dir).to(self.device)
 
         teacher_bundle, teacher_cache, teacher_stats = self._build_teachers_if_needed(fk)
@@ -260,12 +282,16 @@ class Method(BaseMethod):
             train_splits,
             limit_per_split=debug_limit,
             teacher_cache=teacher_cache,
-            preload_poses=preload,
+            preload_poses=bool(hp.get("preload_poses", preload)),
         )
+        if teacher_cache is not None:
+            missing = [r.key for r in train_ds.records if r.key not in teacher_cache.index]
+            if missing:
+                raise ValueError(f"Teacher cache misses {len(missing)} training clips, first: {missing[0]}")
         val_ds = MotionClipDataset(
             val_splits,
             limit_per_split=val_limit if val_limit is not None else debug_limit,
-            teacher_cache=teacher_cache,
+            teacher_cache=None,
             preload_poses=True,
         )
 
@@ -273,7 +299,8 @@ class Method(BaseMethod):
         if teacher_bundle is not None and teacher_stats is None:
             teacher_stats = TeacherFeatureStats(std_floor=float(hp["teachers"].get("feature_std_floor", 1e-4)))
             n_stat = min(len(train_ds), 512)
-            for idx in range(n_stat):
+            # Union records are concatenated by corpus. A prefix excludes entire languages.
+            for idx in np.random.default_rng(seed).choice(len(train_ds), n_stat, replace=False):
                 item = train_ds[idx]
                 feats, ok = teacher_bundle.extract_clip(item["pose"].to(self.device))
                 if ok:
@@ -337,6 +364,7 @@ class Method(BaseMethod):
                 temperature=float(ta_cfg["temperature"]),
                 window_frames=int(ta_cfg["window_frames"]),
                 window_stride=int(ta_cfg["window_stride"]),
+                contrastive_words=bool(ta_cfg.get("contrastive_words", False)),
             )
 
         ssl_cfg = hp["codec"]["ssl_extra_view"]
@@ -356,6 +384,8 @@ class Method(BaseMethod):
             ck = torch.load(init_codec, map_location="cpu", weights_only=True)
             sd = ck["codec"] if isinstance(ck, dict) and "codec" in ck else ck
             self.codec.load_state_dict(sd, strict=True)
+            if guidance_loss is not None and ck.get("guide") is not None:
+                guidance_loss.load_state_dict(ck["guide"], strict=True)
         elif not isinstance(self.codec, DirectIdentityCodec):
             train_codec(
                 self.codec,
@@ -374,6 +404,12 @@ class Method(BaseMethod):
                 ssl_predictor=ssl_pred,
                 log_fn=lambda m, st: self.ctx.log_metrics({f"codec/{k}": v for k, v in m.items()}, step=st),
             )
+
+        # The cached geometry targets are only needed for codec/REPA losses.
+        # Avoid loading entire teacher shards during duration and F0 preprocessing.
+        if not (hp["flow"]["repa"]["enabled"] or hp["flow"]["joint"]["enabled"]):
+            train_ds.teacher_cache = None
+            teacher_cache = None
 
         # 5. Stage 2: Duration predictor (independent & frozen)
         self.duration_head = self._build_duration_head(text_dim).to(self.device)
@@ -422,6 +458,7 @@ class Method(BaseMethod):
                 group_weights=tuple(guide_cfg["groups"]),
                 active_groups=tuple(guide_cfg["active_groups"]),
                 time_ramp=float(repa_cfg.get("time_ramp", 0.25)),
+                temporal=bool(repa_cfg.get("temporal", False)),
             ).to(self.device)
 
         init_flow = hp.get("init_flow")
@@ -432,6 +469,8 @@ class Method(BaseMethod):
             ema = ModelEMA(flow, decay=float(flow_cfg.get("ema_decay", 0.9999)))
             if "ema" in ck:
                 ema.load_state_dict(ck["ema"])
+            if repa_heads is not None and ck.get("repa_heads") is not None:
+                repa_heads.load_state_dict(ck["repa_heads"], strict=True)
         else:
             f_res = train_flow(
                 flow,
@@ -498,6 +537,23 @@ class Method(BaseMethod):
         self.duration_head = self.duration_head.to(self.device).eval()
         self.ready = True
 
+    def attach_planner(self, path: str | Path, *, strength: float = 0.7, radius: int = 10) -> None:
+        if not self.ready or self.standardizer is None or self.mask_bn is not None:
+            raise ValueError("Planner requires a loaded model with fixed latent statistics")
+        if not 0 <= strength <= 1 or radius < 0 or int(radius) != radius:
+            raise ValueError("Invalid planner strength or radius")
+        ckpt = torch.load(path, map_location="cpu", weights_only=True)
+        if ckpt["stats"] != self.standardizer.metadata:
+            raise ValueError("Planner and flow were trained on different codec/statistics")
+        self._load_planner(ckpt["planner"])
+        self.hparams["planner"] = {"strength": strength, "radius": int(radius)}
+
+    def _load_planner(self, weights: dict[str, torch.Tensor]) -> None:
+        assert self.text_encoder is not None and self.codec is not None
+        self.planner = PhasePlanner(self.text_encoder.output_dim, self.codec.latent_dim)
+        self.planner.load_state_dict(weights, strict=True)
+        self.planner.to(self.device).eval().requires_grad_(False)
+
     @torch.no_grad()
     def _generate_batch(
         self,
@@ -554,6 +610,9 @@ class Method(BaseMethod):
             cfg=use_cfg,
             source_std=source_std,
         )
+        if self.planner is not None:
+            plan = self.planner(t_out["tokens"], t_out["mask"], lang_ids, token_mask)
+            y_hat = combine_trajectories(y_hat, plan, token_mask, **self.hparams["planner"])
         if self.mask_bn is not None:
             z_hat = self.mask_bn.inverse(y_hat, token_mask)
         else:
@@ -613,6 +672,7 @@ class Method(BaseMethod):
         assert self.text_encoder is not None
         payload: dict[str, Any] = {
             "version": CHECKPOINT_VERSION,
+            "planner": None if self.planner is None else self.planner.state_dict(),
             "hparams": copy.deepcopy(self.hparams),
             "seed": int(self.ctx.seed),
             "text_dim": int(self.text_encoder.output_dim),
@@ -671,6 +731,9 @@ class Method(BaseMethod):
 
         self.ema_flow = self._build_flow(int(self.codec.latent_dim), text_dim).to(self.device)  # type: ignore[arg-type]
         self.ema_flow.load_state_dict(payload["ema_flow"], strict=True)
+        self.planner = None
+        if payload.get("planner") is not None:
+            self._load_planner(payload["planner"])
         self.ema_flow.eval()
         self.ema_flow.requires_grad_(False)
         self.ready = True

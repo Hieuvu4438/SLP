@@ -500,6 +500,7 @@ class SigntokTextAlignmentLoss(nn.Module):
         temperature: float = 0.07,
         window_frames: int = 8,
         window_stride: int = 4,
+        contrastive_words: bool = False,
     ):
         super().__init__()
         self.latent_dim = int(latent_dim)
@@ -508,6 +509,7 @@ class SigntokTextAlignmentLoss(nn.Module):
         self.sentence_weight = float(sentence_weight)
         self.word_weight = float(word_weight)
         self.temperature = float(temperature)
+        self.contrastive_words = contrastive_words
         self.window_tokens = max(1, int(window_frames) // self.codec_stride)
         self.window_step = max(1, int(window_stride) // self.codec_stride)
 
@@ -563,6 +565,51 @@ class SigntokTextAlignmentLoss(nn.Module):
         loss_t2m = -((log_prob_t2m * pos_f).sum(dim=1) / pos_f.sum(dim=1).clamp_min(1.0)).mean()
         nce = 0.5 * (loss_m2t + loss_t2m)
         return cos_loss, nce
+
+    def _window_nce(
+        self,
+        z: Tensor,
+        valid: Tensor,
+        embeddings: Tensor,
+        content: Tensor,
+        texts: Sequence[str],
+        languages: Tensor,
+    ) -> Tensor:
+        """SIGNTOK-style late interaction with same-sentence positives and a null match."""
+        keep = valid.any(1) & content.any(1)
+        idx = keep.nonzero().flatten()
+        if len(idx) < 2:
+            return z.sum() * 0
+        labels = [(lang, normalize_sentence_text(text))
+                  for lang, text in zip(languages.tolist(), texts, strict=True)]
+        labels = [labels[i] for i in idx.tolist()]
+        if len(set(labels)) == 1:
+            return z.sum() * 0
+        positive = z.new_tensor([[a == b for b in labels] for a in labels], dtype=torch.float32)
+        positive = positive / positive.sum(1, keepdim=True)
+        # A final partial window is included for clips shorter than one window.
+        k, stride = self.window_tokens, self.window_step
+        m = valid[idx].unsqueeze(-1)
+        pad = max(0, k - valid.shape[1])
+        z_pad = F.pad(z[idx].float() * m, (0, 0, 0, pad))
+        windows = _safe_l2_normalize(z_pad.unfold(1, k, stride).sum(-1))
+        lengths = m.sum(1).squeeze(-1)
+        counts = 1 + (lengths - k).clamp_min(0) // stride
+        win_mask = torch.arange(windows.shape[1], device=z.device)[None] < counts[:, None]
+        words = _safe_l2_normalize(self.word_proj(embeddings[idx].float()))
+        null = windows @ _safe_l2_normalize(self.null_word)
+        word_mask = content[idx]
+        sims = torch.einsum("bwd,cld->bcwl", windows, words)
+        best_window = sims.masked_fill(~win_mask[:, None, :, None], -1e4).amax(2)
+        best_word = sims.masked_fill(~word_mask[None, :, None, :], -1e4).amax(3)
+        t2m = (best_window * word_mask[None]).sum(-1) / word_mask.sum(-1)[None]
+        m2t = (torch.maximum(best_word, null[:, None]) * win_mask[:, None]).sum(-1) / counts[:, None]
+
+        def nce(scores: Tensor) -> Tensor:
+            log_prob = F.log_softmax(scores / self.temperature, dim=1)
+            return -(positive * log_prob).sum(1).mean()
+
+        return (nce(t2m) + nce(t2m.T) + nce(m2t) + nce(m2t.T)) / 4
 
     def _word_loss(
         self,
@@ -628,7 +675,12 @@ class SigntokTextAlignmentLoss(nn.Module):
                 z_clean, token_mask, text_tokens, text_mask, texts, lang_ids
             )
             l_sent = 0.5 * (l_cos + l_nce)
-            l_word = self._word_loss(z_clean, token_mask, text_input_emb, content_mask)
+            if self.contrastive_words:
+                l_word = self._window_nce(
+                    z_clean, token_mask, text_input_emb, content_mask, texts, lang_ids
+                )
+            else:
+                l_word = self._word_loss(z_clean, token_mask, text_input_emb, content_mask)
             total = self.sentence_weight * l_sent + self.word_weight * l_word
             return {
                 "loss": total,

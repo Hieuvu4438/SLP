@@ -26,6 +26,8 @@ method:
   debug_limit: null
   val_limit: null
   init_model: null
+  init_planner: null  # optional add-on for init_model
+  planner: {strength: 0.7, radius: 10}
   init_codec: null
   init_duration: null
   init_flow: null
@@ -45,6 +47,7 @@ method:
   teachers:
     freeze: true
     enabled: false
+    thmr_dir: data/pretrained/thmr
     madis_file: third_party/MaDiS/hf_assets/tokenizer.ckpt
     madis_tap: s2
     unisign_file: third_party/unisign_ckpt/csl_stage1_weight.pth
@@ -123,6 +126,7 @@ method:
         ema: 0.9
     text_align:
       enabled: false
+      contrastive_words: false
       sentence_weight: 0.05
       word_weight: 0.02
       temperature: 0.07
@@ -177,6 +181,8 @@ method:
     ffn_ratio: 4
     dropout: 0.0
     shared_modulation: false
+    phase_conditioning: false
+    trajectory_weight: 0.0
     text_drop: 0.1
     path: linear
     source_std: 1.0
@@ -187,6 +193,7 @@ method:
     latent_std_floor: 0.01
     ema_decay: 0.9999
     train:
+      patience: 0
       updates: 100000
       warmup: 3000
       batch: 64
@@ -200,6 +207,7 @@ method:
       decay_from: 0.30
       end: 0.50
       time_ramp: 0.25
+      temporal: false
     joint:
       enabled: false
       updates: 10000

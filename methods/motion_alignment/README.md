@@ -5,6 +5,17 @@ status: exploring
 Implementation of the research proposal in `docs/proposal11_motion_alignment/`:
 **Structured multi-part continuous motion codec + teacher-guided representation alignment + latent flow matching (F0 / REPA F1 / REPA-E F2)** for multilingual 3D Sign Language Production (PHOENIX-2014T, CSL-Daily, How2Sign under the SOKE 133-D SMPL-X protocol).
 
+## PHOENIX experiments, 2026-12-17
+
+The best measured variant on the 519 validation clips reuses the existing A4 codec and EMA flow. A small text planner corrects the slow part of each sampled trajectory. At seed 0 and five Euler steps, Body/Hand DTW-JPE changed from 5.338/6.998 to 4.792/6.689 and SiCLIP R@1 from 66.86% to 71.87%. Six steps retained more of the original hand speed. These are exploratory validation results. The compact F0/F1 comparison did not establish a gain from REPA.
+
+- [Frozen test results on all 642 PHOENIX clips](docs/04_phoenix_test.md)
+- [Run diagnosis and paired results](docs/01_diagnosis.md)
+- [Research review and THMR checkpoint verification](docs/02_review.md)
+- [Method, bundled models, reproduction commands and ablations](docs/03_method_and_runs.md)
+
+For inference load `outputs/motion_alignment/phase_v2/combined6/checkpoints/model.pt` on this workspace. The bundle uses the frozen mBART snapshot. No motion teachers are needed at inference. To apply a training preset, use `python3 -m methods.motion_alignment train --preset ...`. The original A0 defaults remain available.
+
 ## Architecture Overview
 
 1. **Data & Text (`data/`)**

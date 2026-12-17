@@ -13,7 +13,7 @@ import pickle
 import sys
 from functools import partial
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Iterable
 
 import numpy as np
 import torch
@@ -659,7 +659,7 @@ class ShardedTeacherCache:
 
     def write_all(
         self,
-        entries: Sequence[tuple[tuple[str, str, str], dict[str, Tensor], bool]],
+        entries: Iterable[tuple[tuple[str, str, str], dict[str, Tensor], bool]],
         *,
         std_floor: float = 1e-4,
         metadata: dict[str, Any] | None = None,
@@ -740,6 +740,24 @@ class ShardedTeacherCache:
         )
         self.stats = TeacherFeatureStats.from_state_dict(stats_state)
 
+    def validate_training_config(self, cfg: dict[str, Any]) -> None:
+        """A cached real teacher cannot stand in for a different or random arm."""
+        control = cfg.get("control", "none")
+        # Shuffle operates online on unmodified teacher features.
+        expected = {"split": "train", "control": "none" if control == "shuffle" else control}
+        if control == "random":
+            expected["control_seed"] = cfg.get("control_seed", 17)
+        for key in ("body_target", "hand_target", "coordination_target"):
+            expected[key] = cfg.get(key)
+        # The original A4 index predates tap metadata and used the default stride.
+        actual = {"madis_tap": "s2", "unisign_pool": 2, **self.metadata}
+        for key in ("madis_tap", "unisign_pool"):
+            if key in cfg:
+                expected[key] = cfg[key]
+        for key, value in expected.items():
+            if actual.get(key) != value:
+                raise ValueError(f"Teacher cache {key}={actual.get(key)!r}, expected {value!r}")
+
     def get(self, key: tuple[str, str, str]) -> dict[str, Any] | None:
         loc = self.index.get(key)
         if loc is None:
@@ -773,6 +791,7 @@ class TeacherBundle(nn.Module):
         madis: MaDiSTeacher | None = None,
         unisign: UniSignTeacher | None = None,
         motionbert: MotionBERTTeacher | None = None,
+        thmr: nn.Module | None = None,
         fk: nn.Module | None = None,
         body_target: str | None = "madis",
         hand_target: str | None = "madis",
@@ -783,6 +802,7 @@ class TeacherBundle(nn.Module):
         self.madis = madis
         self.unisign = unisign
         self.motionbert = motionbert
+        self.thmr = thmr
         self.fk = fk
         self.body_target = body_target
         self.hand_target = hand_target
@@ -816,6 +836,8 @@ class TeacherBundle(nn.Module):
             dims["rhand"] = 256
         if self.coordination_target == "unisign":
             dims["coord"] = 768
+        elif self.coordination_target == "thmr":
+            dims["coord"] = 256
         elif self.coordination_target == "madis":
             dims["coord"] = 1536
         return dims
@@ -887,6 +909,10 @@ class TeacherBundle(nn.Module):
 
             if self.coordination_target == "unisign":
                 out["coord"] = uni_f["coord"]
+            elif self.coordination_target == "thmr":
+                if self.thmr is None or self.fk is None:
+                    raise RuntimeError("THMR requires its encoder and SMPL-X hand means")
+                out["coord"] = self.thmr.extract_clip(pose_norm, self.fk)
             elif self.coordination_target == "madis":
                 out["coord"] = torch.cat([madis_f["body"], madis_f["lhand"], madis_f["rhand"]], dim=-1)
 

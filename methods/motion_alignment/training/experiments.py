@@ -27,6 +27,9 @@ PRESET_DESCRIPTIONS: dict[str, str] = {
     "V_A4": "Parted VAE + full A4 teacher guidance",
     "J_teacher": "A4 + SSL masked extra view predicting clean teacher features",
     "J_ema": "A4 + SSL masked extra view predicting EMA student fusion tokens (JEPA)",
+    "V2_phase": "Compact flow with explicit phase and multi-scale endpoint loss",
+    "V2_repa": "Phase flow with early REPA on MaDiS and Uni-Sign",
+    "V2_thmr": "THMR coordination teacher, text alignment and temporal REPA",
     "F0": "Frozen codec + pure linear flow matching",
     "F1_repa": "Frozen codec + FM + REPA alignment at flow block 3 (decay 30%->50%)",
     "F2_repa_e": "REPA-E joint adaptation (FM stopped at encoder, REPA through x_t)",
@@ -176,6 +179,20 @@ def apply_experiment_preset(
         guide["enabled"] = True
         ssl_cfg["enabled"] = True
         ssl_cfg["target_mode"] = "ema_jepa"
+    elif preset in {"V2_phase", "V2_repa", "V2_thmr"}:
+        flow.update(width=256, heads=8, blocks=6, dropout=0.08,
+                    phase_conditioning=True, trajectory_weight=0.35)
+        flow["train"].update(updates=15000, warmup=500, patience=3,
+                             batch=48, microbatch=48, eval_every=500)
+        if preset != "V2_phase":
+            teachers["enabled"] = True
+            flow["repa"].update(enabled=True, layer=3, weight=0.05)
+        if preset == "V2_thmr":
+            teachers["coordination_target"] = "thmr"
+            guide.update(enabled=True, coord_align_weight=0.5, weight=0.05)
+            text_align.update(enabled=True, contrastive_words=True)
+            codec["train"]["microbatch"] = 16
+            flow["repa"]["temporal"] = True
     elif preset == "F0":
         pass
     elif preset == "F1_repa":
@@ -193,6 +210,8 @@ def apply_experiment_preset(
         codec["train"]["updates"] = 12000
         flow["train"]["updates"] = 20000
         flow["train"]["warmup"] = 1000
+        if preset.startswith("V2_"):
+            flow["train"].update(updates=5000, warmup=500)
     elif budget == "smoke":
         codec["train"]["updates"] = 4
         codec["train"]["warmup"] = 1

@@ -33,6 +33,7 @@ from .teachers import (
     TeacherBundle,
     UniSignTeacher,
 )
+from .teachers.thmr import THMRTeacher
 from .training import PRESET_DESCRIPTIONS, apply_experiment_preset
 
 
@@ -63,26 +64,34 @@ def _cmd_audit_fk(args: argparse.Namespace) -> None:
 
 
 def _cmd_cache_teachers(args: argparse.Namespace) -> None:
-    device = torch.device("cuda" if torch.cuda.is_available() and args.device == "auto" else args.device)
+    device = torch.device(("cuda" if torch.cuda.is_available() else "cpu") if args.device == "auto" else args.device)
     splits = load_union_splits(args.datasets, args.split)
     ds = MotionClipDataset(splits, limit_per_split=args.limit)
 
     fk = DifferentiableSMPLXFK().to(device)
     is_rand = args.control == "random"
-    madis = MaDiSTeacher(
-        None if is_rand else args.madis_file,
-        tap=args.madis_tap,
-        random_init=is_rand,
-        random_seed=args.control_seed,
-        verify_sha256=args.verify_sha256,
-    ).to(device)
-    unisign = UniSignTeacher(
-        None if is_rand else args.unisign_file,
-        pool=args.unisign_pool,
-        random_init=is_rand,
-        random_seed=args.control_seed + 1,
-        verify_sha256=args.verify_sha256,
-    ).to(device)
+    for key in ("body_target", "hand_target", "coordination_target"):
+        if getattr(args, key) == "none":
+            setattr(args, key, None)
+    targets = (args.body_target, args.hand_target, args.coordination_target)
+    madis = None
+    if "madis" in targets or args.control == "swapped":
+        madis = MaDiSTeacher(
+            None if is_rand else args.madis_file,
+            tap=args.madis_tap,
+            random_init=is_rand,
+            random_seed=args.control_seed,
+            verify_sha256=args.verify_sha256,
+        ).to(device)
+    unisign = None
+    if "unisign" in targets or args.control == "swapped":
+        unisign = UniSignTeacher(
+            None if is_rand else args.unisign_file,
+            pool=args.unisign_pool,
+            random_init=is_rand,
+            random_seed=args.control_seed + 1,
+            verify_sha256=args.verify_sha256,
+        ).to(device)
     motionbert = None
     if args.body_target == "motionbert":
         motionbert = MotionBERTTeacher(
@@ -93,7 +102,11 @@ def _cmd_cache_teachers(args: argparse.Namespace) -> None:
             verify_sha256=args.verify_sha256,
         ).to(device)
 
+    thmr = None
+    if args.coordination_target == "thmr":
+        thmr = THMRTeacher(args.thmr_dir, random_init=is_rand, random_seed=args.control_seed)
     bundle = TeacherBundle(
+        thmr=thmr,
         madis=madis,
         unisign=unisign,
         motionbert=motionbert,
@@ -104,22 +117,25 @@ def _cmd_cache_teachers(args: argparse.Namespace) -> None:
         control=args.control,
     ).to(device)
 
-    entries = []
-    for idx in range(len(ds)):
-        item = ds[idx]
-        feats, valid = bundle.extract_clip(item["pose"].to(device))
-        entries.append((item["key"], {k: v.cpu() for k, v in feats.items()}, valid))
-        if (idx + 1) % 500 == 0 or idx + 1 == len(ds):
-            print(f"Extracted {idx + 1}/{len(ds)} clips", flush=True)
+    def entries():
+        for idx in range(len(ds)):
+            item = ds[idx]
+            feats, valid = bundle.extract_clip(item["pose"].to(device))
+            yield item["key"], {k: v.cpu() for k, v in feats.items()}, valid
+            if (idx + 1) % 500 == 0 or idx + 1 == len(ds):
+                print(f"Extracted {idx + 1}/{len(ds)} clips", flush=True)
 
     cache = ShardedTeacherCache(args.out, shard_size=args.shard_size)
     stats = cache.write_all(
-        entries,
+        entries(),
         std_floor=1e-4,
         metadata={
             "datasets": list(args.datasets),
             "split": args.split,
             "control": args.control,
+            "madis_tap": args.madis_tap,
+            "unisign_pool": args.unisign_pool,
+            "control_seed": args.control_seed,
             "body_target": args.body_target,
             "hand_target": args.hand_target,
             "coordination_target": args.coordination_target,
@@ -131,8 +147,9 @@ def _cmd_cache_teachers(args: argparse.Namespace) -> None:
 
 
 def _cmd_train(args: argparse.Namespace) -> None:
-    base_cfg = config_lib.compose("motion_alignment", args.data, args.overrides)
+    base_cfg = config_lib.compose("motion_alignment", args.data)
     cfg = apply_experiment_preset(base_cfg, args.preset, budget=args.budget)
+    cfg = config_lib.deep_merge(cfg, config_lib.parse_overrides(args.overrides))
     if args.union:
         cfg["method"]["union"]["enabled"] = True
     if args.teacher_cache is not None:
@@ -161,7 +178,7 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="python -m methods.motion_alignment")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    sub.add_parser("presets", help="List all 25 experiment presets from 06_experiments.md")
+    sub.add_parser("presets", help="List experiment presets")
 
     p_fk = sub.add_parser("audit-fk", help="Verify differentiable SMPL-X FK parity < 1e-5 m")
     p_fk.add_argument(
@@ -187,9 +204,10 @@ def main(argv: list[str] | None = None) -> None:
     p_ct.add_argument("--unisign-file", default="third_party/unisign_ckpt/csl_stage1_weight.pth")
     p_ct.add_argument("--unisign-pool", type=int, default=2)
     p_ct.add_argument("--motionbert-file", default=None)
-    p_ct.add_argument("--body-target", default="madis")
-    p_ct.add_argument("--hand-target", default="madis")
-    p_ct.add_argument("--coordination-target", default="unisign")
+    p_ct.add_argument("--thmr-dir", default="data/pretrained/thmr")
+    p_ct.add_argument("--body-target", default="madis", choices=["none", "madis", "unisign", "motionbert"])
+    p_ct.add_argument("--hand-target", default="madis", choices=["none", "madis", "unisign"])
+    p_ct.add_argument("--coordination-target", default="unisign", choices=["none", "madis", "unisign", "thmr"])
     p_ct.add_argument("--control", default="none", choices=["none", "random", "swapped", "circular_shift"])
     p_ct.add_argument("--control-seed", type=int, default=17)
     p_ct.add_argument("--verify-sha256", action="store_true")

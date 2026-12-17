@@ -24,6 +24,7 @@ from torch import Tensor, nn
 
 from ..data.text import masked_text_mean
 from ..teachers.guidance import GROUP_NAMES
+from .planner import phase
 from .layers import AdaLNZeroFlowBlock, FourierTimestepEmbedding, zero_pad
 
 
@@ -215,6 +216,7 @@ class LatentFlowDiT(nn.Module):
         dropout: float = 0.0,
         num_langs: int = 3,
         shared_modulation: bool = False,
+        phase_conditioning: bool = False,
     ):
         super().__init__()
         self.latent_dim = int(latent_dim)
@@ -225,6 +227,9 @@ class LatentFlowDiT(nn.Module):
         self.shared_modulation = bool(shared_modulation)
 
         self.in_proj = nn.Linear(self.latent_dim, self.width)
+        # RoPE rotates attention scores only. Explicit phase also differentiates
+        # values and text queries when the motion input has no temporal contrast.
+        self.phase_proj = nn.Linear(17, self.width) if phase_conditioning else None
         self.text_tok_proj = nn.Linear(self.text_dim, self.width)
         self.text_global_proj = nn.Linear(self.text_dim, self.width)
         self.lang_tok_emb = nn.Embedding(int(num_langs), self.width)
@@ -268,6 +273,15 @@ class LatentFlowDiT(nn.Module):
         self.out_proj = nn.Linear(self.width, self.latent_dim)
         nn.init.zeros_(self.out_proj.weight)
         nn.init.zeros_(self.out_proj.bias)
+
+    def _motion_input(self, x: Tensor, mask: Tensor) -> Tensor:
+        h = self.in_proj(zero_pad(x, mask))
+        if self.phase_proj is not None:
+            u = phase(mask).unsqueeze(-1)
+            angles = torch.pi * u * torch.arange(1, 9, device=x.device)
+            features = torch.cat((2 * u - 1, angles.sin(), angles.cos()), dim=-1)
+            h = h + self.phase_proj(features.to(self.phase_proj.weight.dtype))
+        return zero_pad(h, mask)
 
     def _prepare_conditioning(
         self,
@@ -342,7 +356,7 @@ class LatentFlowDiT(nn.Module):
             t, text_tokens, text_mask, lang_ids, mm, text_drop_mask=text_drop_mask
         )
         mod_override = self.shared_adaLN(cond) if self.shared_adaLN is not None else None
-        h = zero_pad(self.in_proj(zero_pad(x_t, mm)), mm)
+        h = self._motion_input(x_t, mm)
         for idx in range(depth):
             h = self.blocks[idx](
                 h, cond, text_kv, motion_mask=mm, text_mask=eff_tmask, modulation_override=mod_override
@@ -366,7 +380,7 @@ class LatentFlowDiT(nn.Module):
             t, text_tokens, text_mask, lang_ids, mm, text_drop_mask=text_drop_mask
         )
         mod_override = self.shared_adaLN(cond) if self.shared_adaLN is not None else None
-        h = zero_pad(self.in_proj(zero_pad(x_t, mm)), mm)
+        h = self._motion_input(x_t, mm)
         captured: Tensor | None = None
         for idx, blk in enumerate(self.blocks, start=1):
             h = blk(
@@ -422,9 +436,11 @@ class REPAHeads(nn.Module):
         group_weights: Sequence[float] = (0.20, 0.25, 0.25, 0.30),
         active_groups: Sequence[bool] = (True, True, True, True),
         time_ramp: float = 0.25,
+        temporal: bool = False,
     ):
         super().__init__()
         self.time_ramp = float(time_ramp)
+        self.temporal = temporal
         raw_w = {
             name: (float(w) if (on and name in teacher_dims) else 0.0)
             for name, w, on in zip(GROUP_NAMES, group_weights, active_groups, strict=True)
@@ -436,6 +452,9 @@ class REPAHeads(nn.Module):
         self.heads = nn.ModuleDict()
         for name in GROUP_NAMES:
             if self.weights[name] > 0.0:
+                if temporal:
+                    self.heads[name] = nn.Conv1d(flow_width, int(teacher_dims[name]), 3, padding=1)
+                    continue
                 self.heads[name] = nn.Sequential(
                     nn.Linear(flow_width, flow_width),
                     nn.SiLU(),
@@ -506,20 +525,26 @@ class REPAHeads(nn.Module):
                 if not act.any():
                     continue
 
-                proj = self.heads[name](h_use)[..., act]
                 targ = f_p[..., act]
+                if self.temporal:
+                    # iREPA over valid time positions. Never let right padding alter
+                    # the teacher statistics or the last valid convolution output.
+                    mask = m_use.unsqueeze(-1)
+                    count = mask.sum(1, keepdim=True).clamp_min(1)
+                    centered = targ - (targ * mask).sum(1, keepdim=True) / count
+                    var = (centered.square() * mask).sum(1, keepdim=True) / count
+                    targ = centered * torch.rsqrt(var + 1e-5)
+                    proj = self.heads[name](zero_pad(h_use, m_use).transpose(1, 2)).transpose(1, 2)[..., act]
+                else:
+                    proj = self.heads[name](h_use)[..., act]
                 p_u = proj / proj.norm(dim=-1, keepdim=True).clamp_min(1e-6)
                 t_u = targ / targ.norm(dim=-1, keepdim=True).clamp_min(1e-6)
                 cos_err = 1.0 - (p_u * t_u).sum(dim=-1)  # [B, S]
 
-                clip_vals = []
-                for b in range(bsz):
-                    if not clip_ok[b]:
-                        continue
-                    mb = m_use[b]
-                    if mb.any():
-                        clip_vals.append(g_t[b] * cos_err[b, mb].mean())
-                g_loss = torch.stack(clip_vals).mean() if clip_vals else zero
+                counts = m_use.sum(1)
+                keep = clip_ok & (counts > 0)
+                per_clip = (cos_err * m_use).sum(1) / counts.clamp_min(1)
+                g_loss = (g_t * per_clip * keep).sum() / keep.sum().clamp_min(1)
                 logs[f"repa_{name}"] = g_loss
                 total = total + w * g_loss
 
@@ -573,6 +598,19 @@ def sample_flow_pair(
     return x_t, eps, t
 
 
+def trajectory_error(pred: Tensor, target: Tensor, mask: Tensor) -> Tensor:
+    """Mean per-clip error of pooled residuals, including partial final bins."""
+    residual = zero_pad(pred.float() - target.float(), mask)
+    losses = []
+    for k in (4, 12):
+        pad = (-mask.shape[1]) % k
+        counts = torch.nn.functional.pad(mask.float(), (0, pad)).unflatten(1, (-1, k)).sum(2)
+        sums = torch.nn.functional.pad(residual, (0, 0, 0, pad)).unflatten(1, (-1, k)).sum(2)
+        means = sums / counts.clamp_min(1).unsqueeze(-1)
+        losses.append(masked_flow_mse(means, torch.zeros_like(means), counts > 0))
+    return torch.stack(losses).mean()
+
+
 def compute_flow_step(
     flow: LatentFlowDiT,
     y: Tensor,
@@ -587,6 +625,7 @@ def compute_flow_step(
     repa_heads: REPAHeads | None = None,
     repa_layer: int = 3,
     repa_weight: float = 0.0,
+    trajectory_weight: float = 0.0,
     teacher_feats: dict[str, Tensor] | None = None,
     teacher_stats: Any = None,
     teacher_valid: Tensor | None = None,
@@ -638,6 +677,14 @@ def compute_flow_step(
     loss_fm = masked_flow_mse(pred, target, m)
     out: dict[str, Tensor] = {"loss": loss_fm, "l_fm": loss_fm}
 
+    if trajectory_weight:
+        # Coarse endpoint errors survive token noise and correspond to the slow
+        # trajectory. Use the flow output directly, without a train-only head.
+        y_hat = x_t + (1 - t[:, None, None]) * pred.float() if prediction == "velocity" else pred.float()
+        loss_slow = trajectory_error(y_hat, y, m)
+        out["l_trajectory"] = loss_slow
+        out["loss"] = out["loss"] + trajectory_weight * loss_slow
+
     if use_repa and hidden is not None and repa_heads is not None and teacher_feats is not None:
         rep_out = repa_heads(
             hidden,
@@ -648,7 +695,7 @@ def compute_flow_step(
             teacher_valid=teacher_valid,
         )
         out["l_repa"] = rep_out["l_repa"]
-        out["loss"] = loss_fm + float(repa_weight) * rep_out["l_repa"]
+        out["loss"] = out["loss"] + float(repa_weight) * rep_out["l_repa"]
     return out
 
 
