@@ -497,8 +497,13 @@ class Qwen3BidirectionalSignBackbone(nn.Module):
         return self.decode_states_from_text(h_text, text_mask, lang_ids, motion_mask, text_phase=text_phase)
 
     def trainable_state_dict(self) -> dict[str, Tensor]:
-        trainable = {n for n, p in self.named_parameters() if p.requires_grad}
-        return {k: v.detach().cpu() for k, v in self.state_dict().items() if k in trainable}
+        """Save all adapter & custom head parameters (excluding frozen pretrained Qwen base weights)."""
+        keep = {
+            n
+            for n, p in self.named_parameters()
+            if (p.requires_grad or not n.startswith("qwen.")) and not (n.startswith("qwen.") and n.endswith(".base.weight"))
+        }
+        return {k: v.detach().cpu() for k, v in self.state_dict().items() if k in keep}
 
     def load_trainable_state_dict(self, state: dict[str, Tensor], *, allow_partial: bool = False) -> None:
         miss, unexp = self.load_state_dict(state, strict=False)

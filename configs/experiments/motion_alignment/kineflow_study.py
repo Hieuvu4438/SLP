@@ -683,6 +683,7 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
     best_bb = bb.trainable_state_dict()
     best_flw = copy.deepcopy(ema_flow.module.state_dict())
     t0 = time.monotonic()
+    accum = max(1, int(args.grad_accum))
 
     for step in range(args.steps):
         bb.train()
@@ -691,77 +692,79 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
         opt.param_groups[0]["lr"] = args.lora_lr * fac
         opt.param_groups[1]["lr"] = args.lr * fac
 
-        if step % 12 == 0:
-            cands = rng.integers(len(lengths), size=args.batch * 12)
-            groups = cands[lengths[cands].argsort()].reshape(12, -1)
-            rng.shuffle(groups)
-        idx = groups[step % 12].tolist()
-        y, mmask, ids, tmask, lang, s3, _ = _collate(train, idx, dev, pad_id)
-        gt_state = _unpack_3d_state(s3)
-
         opt.zero_grad(set_to_none=True)
-        h_t, dur_out = bb.encode_text_duration(ids, tmask, lang)
-        psi = dur_out["psi"].detach()
+        sdtw_acc = hs_acc = dyn_acc = sem_val = 0.0
+        for _ in range(accum):
+            cands = rng.integers(len(lengths), size=args.batch * 8)
+            cands = cands[lengths[cands].argsort()]
+            bkt = rng.integers(8)
+            idx = cands[bkt * args.batch : (bkt + 1) * args.batch].tolist()
+            y, mmask, ids, tmask, lang, s3, _ = _collate(train, idx, dev, pad_id)
+            gt_state = _unpack_3d_state(s3)
 
-        st_out = bb.decode_states_from_text(h_t, tmask, lang, mmask, text_phase=psi)
-        # Keep anchor grounded + keep flow head sharp via Articulated Self-Flow regularizer
-        anc_loss = anchor_latent_objective(st_out["mu_anchor"], y, mmask)["total"]
-        sf_loss = articulated_self_flow_loss(
-            flow,
-            ema_flow.module,
-            y,
-            st_out["z_llm"],
-            st_out["mu_anchor"],
-            mmask,
-            p_asym=args.p_asym,
-            rep_weight=0.10,
-        )["total"]
+            h_t, dur_out = bb.encode_text_duration(ids, tmask, lang)
+            psi = dur_out["psi"].detach()
 
-        # Differentiable K-step rollout with closed-loop 3D proprioceptive FK feedback!
-        y_roll = flow.sample_rollout(
-            st_out["z_llm"],
-            st_out["mu_anchor"],
-            mmask,
-            steps=args.steps_ode,
-            sigma_body=args.sigma_body,
-            sigma_hand=args.sigma_hand,
-            codec=codec,
-            scale=scale,
-            fk=fk,
-            use_feedback=not args.no_feedback,
-            detach_feedback=True,
-        )
-        r3d = rollout_3d_phonological_loss(
-            y_roll,
-            y,
-            gt_state,
-            mmask,
-            codec,
-            scale,
-            fk,
-            phase_offset=step % 2,
-            handshape_weight=args.handshape_weight,
-            dynamics_weight=args.dynamics_weight,
-        )
-        loss = r3d["total"] + 0.25 * anc_loss + 0.25 * sf_loss
-
-        sem_val = 0.0
-        if use_sem and funcs_all is not None and labels_all is not None:
-            sem_out = rollout_semantic_margin_loss(
-                y_roll,
+            st_out = bb.decode_states_from_text(h_t, tmask, lang, mmask, text_phase=psi)
+            anc_loss = anchor_latent_objective(st_out["mu_anchor"], y, mmask)["total"]
+            sf_loss = articulated_self_flow_loss(
+                flow,
+                ema_flow.module,
+                y,
+                st_out["z_llm"],
+                st_out["mu_anchor"],
                 mmask,
-                funcs_all[idx],
-                labels_all[idx],
-                funcs_all,
-                labels_all,
-                bin_scales=bin_scales,
-                top_k_neg=8,
-                margin=args.semantic_margin,
-            )
-            loss = loss + args.semantic_weight * sem_out["loss"]
-            sem_val = float(sem_out["loss"].item())
+                p_asym=args.p_asym,
+                rep_weight=0.10,
+            )["total"]
 
-        loss.backward()
+            y_roll = flow.sample_rollout(
+                st_out["z_llm"],
+                st_out["mu_anchor"],
+                mmask,
+                steps=args.steps_ode,
+                sigma_body=args.sigma_body,
+                sigma_hand=args.sigma_hand,
+                codec=codec,
+                scale=scale,
+                fk=fk,
+                use_feedback=not args.no_feedback,
+                detach_feedback=True,
+            )
+            r3d = rollout_3d_phonological_loss(
+                y_roll,
+                y,
+                gt_state,
+                mmask,
+                codec,
+                scale,
+                fk,
+                phase_offset=step % 2,
+                handshape_weight=args.handshape_weight,
+                dynamics_weight=args.dynamics_weight,
+            )
+            loss = r3d["total"] + 0.25 * anc_loss + 0.25 * sf_loss
+
+            if use_sem and funcs_all is not None and labels_all is not None:
+                sem_out = rollout_semantic_margin_loss(
+                    y_roll,
+                    mmask,
+                    funcs_all[idx],
+                    labels_all[idx],
+                    funcs_all,
+                    labels_all,
+                    bin_scales=bin_scales,
+                    top_k_neg=8,
+                    margin=args.semantic_margin,
+                )
+                loss = loss + args.semantic_weight * sem_out["loss"]
+                sem_val += float(sem_out["loss"].item()) / accum
+
+            (loss / accum).backward()
+            sdtw_acc += float(r3d["soft_dtw"].item()) / accum
+            hs_acc += float(r3d["handshape"].item()) / accum
+            dyn_acc += float(r3d["dynamics"].item()) / accum
+
         torch.nn.utils.clip_grad_norm_(lora_params + head_params, 1.0)
         opt.step()
         ema_flow.update(flow)
@@ -775,8 +778,8 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                 best_bb = bb.trainable_state_dict()
                 best_flw = {k: v.detach().cpu().clone() for k, v in ema_flow.module.state_dict().items()}
             print(
-                f"s2 step={step+1:4d} sdtw={r3d['soft_dtw'].item():.4f} hs={r3d['handshape'].item():.4f} "
-                f"dyn={r3d['dynamics'].item():.4f} sem={sem_val:.4f} "
+                f"s2 step={step+1:4d} sdtw={sdtw_acc:.4f} hs={hs_acc:.4f} "
+                f"dyn={dyn_acc:.4f} sem={sem_val:.4f} "
                 f"| val_sdtw={vdtw:.4f} val_dyn={vdyn:.4f} val_sem={vsem:.4f} best={best_val:.4f}@{best_step} "
                 f"({time.monotonic()-t0:.1f}s)",
                 flush=True,
@@ -999,7 +1002,8 @@ def main() -> None:
     p4.add_argument("--reader-ckpt", type=Path, default=None)
     p4.add_argument("--qwen-path", default=DEFAULT_QWEN_PATH)
     p4.add_argument("--steps", type=int, default=1600)
-    p4.add_argument("--batch", type=int, default=10)
+    p4.add_argument("--batch", type=int, default=6)
+    p4.add_argument("--grad-accum", type=int, default=2)
     p4.add_argument("--interval", type=int, default=200)
     p4.add_argument("--lr", type=float, default=1.0e-4)
     p4.add_argument("--lora-lr", type=float, default=4e-5)
