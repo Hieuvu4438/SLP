@@ -59,7 +59,7 @@ def _score_siclip(workspace: Path, corpus: str, split: str, ids: list[str], text
         "split": split,
         "ids": ids,
         "texts": texts,
-        "runs": {"bridge": str(npz_path.parent)},
+        "runs": {"bridge": str(npz_path.parent.resolve())},
     }
     man_path = out_json.with_name("manifest.json")
     man_path.write_text(json.dumps(manifest))
@@ -71,7 +71,7 @@ def _score_siclip(workspace: Path, corpus: str, split: str, ids: list[str], text
             "--workspace",
             str(workspace),
             "--out",
-            str(out_json.parent),
+            str(out_json.parent.resolve()),
         ],
         check=True,
         stdout=(out_json.parent / "siclip.log").open("w"),
