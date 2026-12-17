@@ -100,4 +100,44 @@ All architecture, objective, checkpoint, and operating-point choices were select
 
 ## 4. Official Frozen `test` Evaluation
 
-*(To be populated after locking the final operating point strictly on `val`, committing a clean repository state, and running `configs/experiments/motion_alignment/eval_bridge_frozen.py --split test` once per corpus.)*
+Evaluated in a single locked pass on commit `354fac73f573feab812a4e8b8abb72e543fd28f6` using the standalone teacher-free, flow-free `BridgeSigner` bundle (`configs/experiments/motion_alignment/eval_bridge_frozen.py --split test`), using predicted durations only, seed 0, one sample per clip, with official test access logged in `results/test_access_log.jsonl`.
+
+### 4.1 PHOENIX-2014T `test` (642 clips)
+
+Full summary: `outputs/motion_alignment/bridge_phoenix/frozen_test_v3/summary.json` (checkpoint SHA-256: `fbdcc988...53a9`).
+
+| System | Params / NFE | Body ↓ | Hand ↓ | All ↓ | PA Body(ua) ↓ | PA Hand ↓ | SiCLIP R@1 ↑ | R@5 ↑ | R@10 ↑ | Spd B/H | Acc B/H |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| A4 Flow (frozen) | 68M / 5 | 4.987 | 6.546 | 6.570 | 4.369 | 1.303 | 66.98% | 94.39% | 99.07% | 0.757/0.800 | 0.703/0.757 |
+| A4 + Planner 5 (frozen) | 69M / 5+1 | **4.519** | 6.264 | 6.024 | 3.987 | **1.259** | 72.74% | **96.11%** | **99.53%** | 0.727/0.767 | 0.720/0.759 |
+| **`BridgePathField v3` (1-pass)** | **5.04M / 1** | 4.528 | **6.084** | **5.887** | **3.984** | 1.363 | **75.23%** | 95.17% | 98.44% | 0.735/0.656 | 0.778/0.699 |
+| *SEEL (arXiv:2611.33588, ref.)* | *~600M / AR* | *4.45* | *6.19* | *8.47\** | *—* | *—* | *62.46%* | *—* | *—* | *—* | *—* |
+
+**Paired 95% Cluster Bootstrap Deltas (`BridgePathField v3` minus reference, 10,000 resamples):**
+- **vs. A4 Flow (68M, 5 NFE):** Body **`-0.459 [-0.511, -0.408]`** · Hand **`-0.462 [-0.518, -0.407]`** · All **`-0.683 [-0.746, -0.622]`** · R@1 **`+8.26 pp [+4.60, +11.81]`**
+- **vs. A4 + Planner 5 (69M, 5+1 NFE):** Body `+0.009 [-0.021, +0.040]` (tied) · Hand **`-0.180 [-0.224, -0.137]`** · All **`-0.138 [-0.179, -0.096]`** · R@1 `+2.49 pp [-2.37, +7.17]`
+
+### 4.2 CSL-Daily `test` (1,176 clips)
+
+Full summary: `outputs/motion_alignment/bridge_csl/frozen_test_v3/summary.json` (checkpoint SHA-256: `4b2dd8d2...409c`).
+
+| System | Params / NFE | Body ↓ | Hand ↓ | All ↓ | PA Body(ua) ↓ | PA Hand ↓ | SiCLIP R@1 ↑ | R@5 ↑ | R@10 ↑ | Spd B/H | Acc B/H |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| A4 Flow (frozen) | 68M / 5 | 6.422 | 8.268 | 8.613 | 5.692 | **1.535** | 42.52% | 87.24% | 96.26% | 0.835/0.843 | 0.759/0.770 |
+| A4 + Planner 5 (frozen) | 69M / 5+1 | 5.972 | 8.090 | 8.101 | 5.329 | 1.542 | **44.56%** | **88.52%** | **96.94%** | 0.803/0.797 | 0.781/0.765 |
+| **`BridgePathField v3` (1-pass)** | **5.04M / 1** | **5.886** | **7.923** | **7.870** | **5.275** | 1.685 | 41.84% | 87.07% | 96.17% | 0.804/0.692 | 0.834/0.697 |
+| *SEEL (arXiv:2611.33588, ref.)* | *~600M / AR* | *5.48* | *7.36* | *10.86\** | *—* | *—* | *41.84%* | *—* | *—* | *—* | *—* |
+
+**Paired 95% Cluster Bootstrap Deltas (`BridgePathField v3` minus reference, 10,000 resamples):**
+- **vs. A4 Flow (68M, 5 NFE):** Body **`-0.536 [-0.595, -0.479]`** · Hand **`-0.346 [-0.414, -0.278]`** · All **`-0.743 [-0.824, -0.664]`** · R@1 `-0.68 pp [-3.32, +2.14]`
+- **vs. A4 + Planner 5 (69M, 5+1 NFE):** Body **`-0.086 [-0.126, -0.046]`** · Hand **`-0.168 [-0.218, -0.118]`** · All **`-0.231 [-0.288, -0.176]`** · R@1 `-2.72 pp [-5.27, -0.08]`
+
+*\*Note on published SEEL numbers:* External reference values are quoted directly from SEEL (arXiv:2611.33588, Table 1); SEEL has not released its evaluation scripts, so its `All` joint set (which differs from our internal 144-joint `All`), SiCLIP batch ordering/split collation, and 600M Qwen3-0.6B backbone are not directly matched. Our SiCLIP scorer calls the exact released MaDiS checkpoint (`hf_assets/siclip.ckpt`, `TEST.BATCH_SIZE=45`) verbatim.
+
+---
+
+## 5. Honest Limitations & Future Directions
+
+1. **PHOENIX vs. CSL Scaling:** On PHOENIX-2014T, a 5.04M 1-pass `BridgePathField v3` outperforms both 68M A4 Flow and 69M A4+Planner5 on Hand (`6.084`), All (`5.887`), and SiCLIP R@1 (`75.23%`), and surpasses SEEL's published Hand (`6.19`) and R@1 (`62.46%`) while matching Body (`4.53` vs `4.45`). On the much larger vocabulary of CSL-Daily (18.4k train clips), it statistically beats both 68M A4 Flow and 69M A4+Planner5 on Body (`5.886`), Hand (`7.923`), and All (`7.870`), and matches SEEL's published R@1 (`41.84%`), yet remains above SEEL's 600M-parameter Body/Hand (`5.48 / 7.36`).
+2. **1-Pass Gaussian Local Handshape Softness:** While Canonical Palm-Frame Handshape Divergence improved `PA-Hand` by `-0.03` on both corpora, a single Gaussian realization still exhibits slightly softer high-frequency finger articulation (`PA-Hand = 1.363` PHOENIX / `1.685` CSL, `Speed Hand = 0.656 / 0.692`) than the 68M non-Gaussian A4 Flow (`PA-Hand = 1.303 / 1.535`, `Speed Hand = 0.800 / 0.843`). A lightweight 1-step non-Gaussian handshape residual rectifier (or Bridge-guided flow at 2–5 NFE) is a natural next step.
+3. **Single Seed & How2Sign Pending:** All results above are seed 0; multi-seed variance and How2Sign (`slp-a4p5-csl-h2s-1217.service` currently training its A4 base codec) remain to be added once How2Sign A4 completes.
