@@ -52,12 +52,14 @@ def anchor_latent_objective(
 
     loss_geo = loss_pos.new_zeros(())
     if readouts is not None and body_pts is not None and hand_pts is not None:
-        wb, bb = readouts["body"]
-        wh, bh = readouts["hand"]
+        wb, bb, sb = readouts["body"]
+        wh, bh, sh = readouts["hand"]
         pred_b = mu_anchor.float() @ wb + bb
         pred_h = mu_anchor.float() @ wh + bh
-        eb = ((pred_b - body_pts.float()).square().mean(dim=-1) / (0.10**2))
-        eh = ((pred_h - hand_pts.float()).square().mean(dim=-1) / (0.03**2))
+        truth_b = body_pts.float() / sb
+        truth_h = hand_pts.float() / sh
+        eb = ((pred_b - truth_b).square().mean(dim=-1) + 1e-5).sqrt()
+        eh = ((pred_h - truth_h).square().mean(dim=-1) + 1e-5).sqrt()
         gb = ((eb * mf).sum(dim=1) / denom).mean()
         gh = ((eh * mf).sum(dim=1) / denom).mean()
         loss_geo = 0.45 * gb + 0.55 * gh

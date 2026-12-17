@@ -149,9 +149,17 @@ def test_kinematic_flow_self_flow_rollout_and_proprioceptive_feedback():
     assert torch.isfinite(prop).all()
     assert (prop[0, 6:] == 0.0).all()
 
-    # Anchor + Articulated Self-Flow training step
+    # Anchor + 3D readout scale verification + Articulated Self-Flow training step
+    from methods.motion_alignment.articulated_bridge_field.bridge_path import fit_articulator_readouts
+
+    b_pts = torch.randn(2, 8, 36) * 0.2 + 0.5
+    h_pts = torch.randn(2, 8, 36) * 0.05
+    readouts = fit_articulator_readouts(y_clean.reshape(-1, 96), b_pts.reshape(-1, 36), h_pts.reshape(-1, 36))
+    a_gt = anchor_latent_objective(y_clean, y_clean, mmask, readouts=readouts, body_pts=b_pts, hand_pts=h_pts)
+    assert a_gt["pos"].item() < 1e-5 and a_gt["geo"].item() < 1.5
+
     st = bb.forward_states(ids, tmask, lang, mmask)
-    a_out = anchor_latent_objective(st["mu_anchor"], y_clean, mmask)
+    a_out = anchor_latent_objective(st["mu_anchor"], y_clean, mmask, readouts=readouts, body_pts=b_pts, hand_pts=h_pts)
     sf_out = articulated_self_flow_loss(
         flow, ema_flow, y_clean, st["z_llm"], st["mu_anchor"], mmask, p_asym=0.5, rep_weight=0.15, proprio_3d=prop
     )
