@@ -24,6 +24,7 @@ from ..core.geometry import DifferentiableSMPLXFK
 from ..core.optim import atomic_torch_save
 from ..kineflow_llm.kinematic_flow import ArticulatedKinematicFlowHead
 from ..propflow_sign.model import PropFlowTransducer
+from .anti_collapse import make_null_text, sample_rollout_cfg
 
 
 def pack_unipropflow_checkpoint(
@@ -36,6 +37,7 @@ def pack_unipropflow_checkpoint(
     sigma_body: float = 0.22,
     sigma_hand: float = 0.48,
     vel_scale: float = 1.0,
+    cfg_scale: float = 1.0,
     use_feedback: bool = True,
     use_elastic_duration: bool = True,
     mode: str = "flow",
@@ -72,6 +74,7 @@ def pack_unipropflow_checkpoint(
             "sigma_body": float(sigma_body),
             "sigma_hand": float(sigma_hand),
             "vel_scale": float(vel_scale),
+            "cfg_scale": float(cfg_scale),
             "use_feedback": bool(use_feedback),
             "use_elastic_duration": bool(use_elastic_duration),
             "mode": str(mode),
@@ -185,10 +188,21 @@ class UniPropFlowSigner:
                     gen = torch.Generator().manual_seed(stable_sample_seed(cid, self.seed, draw))
                     noises.append(torch.randn(ln, self.transducer.latent_dim, generator=gen))
                 noise = pad_sequence(noises, batch_first=True).to(self.device)
-                y = self.flow_head.sample_rollout(
+                cfg_s = float(inf.get("cfg_scale", 1.0))
+                z_u = mu_u = None
+                if cfg_s != 1.0:
+                    ntxt, nmask = make_null_text(tokens, tmask)
+                    h_u, dur_u = self.transducer.encode_text(ntxt, nmask, langs)
+                    st_u = self.transducer.decode_states(h_u, nmask, langs, mmask, text_phase=dur_u["psi"])
+                    z_u, mu_u = st_u["z_kin"], st_u["mu_anchor"]
+                y = sample_rollout_cfg(
+                    self.flow_head,
                     st["z_kin"],
                     st["mu_anchor"],
                     mmask,
+                    z_uncond=z_u,
+                    mu_uncond=mu_u,
+                    cfg_scale=cfg_s,
                     noise=noise,
                     steps=int(inf.get("steps", 4)),
                     sigma_body=float(inf.get("sigma_body", self.flow_head.sigma_body)),

@@ -21,7 +21,12 @@ import numpy as np
 import torch
 import yaml
 
-from methods.motion_alignment.unipropflow import UniPropFlowSigner, pack_unipropflow_checkpoint
+from methods.motion_alignment.core.geometry import DifferentiableSMPLXFK
+from methods.motion_alignment.unipropflow import (
+    UniPropFlowSigner,
+    compute_realism_audit,
+    pack_unipropflow_checkpoint,
+)
 from slp.data.sign_smplx import load_sign_smplx_split
 from slp.evaluation import evaluate
 from slp.evaluation.metrics import cluster_bootstrap_ci, soke_protocol_scores
@@ -96,6 +101,7 @@ def main() -> None:
     ap.add_argument("--steps-ode", type=int, default=4)
     ap.add_argument("--sigma-body", type=float, default=0.22)
     ap.add_argument("--sigma-hand", type=float, default=0.48)
+    ap.add_argument("--cfg-scale", type=float, default=1.0)
     ap.add_argument("--use-a4-duration", action="store_true")
     ap.add_argument("--no-feedback", action="store_true")
     ap.add_argument("--exp-tag", default="unipropflow_cget")
@@ -125,6 +131,7 @@ def main() -> None:
         steps=args.steps_ode,
         sigma_body=args.sigma_body,
         sigma_hand=args.sigma_hand,
+        cfg_scale=args.cfg_scale,
         use_feedback=not args.no_feedback,
         use_elastic_duration=not args.use_a4_duration,
     )
@@ -142,6 +149,7 @@ def main() -> None:
     device = "cuda" if torch.cuda.is_available() else "cpu"
     signer = UniPropFlowSigner(bundle_pt, device=device)
     preds = signer.generate(sp.inputs, draw=0, batch_size=32)
+    preds_d2 = signer.generate(sp.inputs, draw=1, batch_size=32)
     assert len(preds) == expected_n
     assert all(p.ndim == 2 and p.shape[1] == 133 and np.isfinite(p).all() for p in preds)
 
@@ -157,6 +165,10 @@ def main() -> None:
     pr_lens = np.asarray([len(p) for p in preds], dtype=np.float64)
     scores["dur_mae_frames"] = float(np.abs(pr_lens - gt_lens).mean())
     scores["dur_len_ratio"] = float(pr_lens.mean() / gt_lens.mean())
+    fk_audit = DifferentiableSMPLXFK().to(device).eval()
+    scores.update(compute_realism_audit(preds, targets, fk_audit, preds_draw2=preds_d2, device=device))
+    del fk_audit, preds_d2
+    torch.cuda.empty_cache()
 
     per = soke_protocol_scores(preds, targets)
     per_arrays = {
@@ -242,6 +254,7 @@ def main() -> None:
             "steps_ode": args.steps_ode,
             "sigma_body": args.sigma_body,
             "sigma_hand": args.sigma_hand,
+            "cfg_scale": args.cfg_scale,
             "use_feedback": not args.no_feedback,
             "use_elastic_duration": not args.use_a4_duration,
         },
