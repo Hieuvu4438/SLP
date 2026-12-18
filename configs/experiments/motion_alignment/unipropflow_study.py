@@ -138,13 +138,17 @@ def cmd_train_codec(args: argparse.Namespace) -> None:
     set_seed(0, True)
     args.out.mkdir(parents=True, exist_ok=True)
 
-    # Reuse exact proven A4 PartedMotionCodec architecture
-    a4_ref = torch.load(Path(CORPORA["phoenix"][1]) / "checkpoints/model.pt", map_location="cpu", weights_only=True)
+    # Reuse exact proven A4 PartedMotionCodec architecture (optionally warm-start from train-only A4 codec!)
+    a4_ref = torch.load(Path(CORPORA["how2sign"][1]) / "checkpoints/model.pt", map_location="cpu", weights_only=True)
     codec_cfg = dict(a4_ref["hparams"]["codec"])
     text_cfg = dict(a4_ref["hparams"]["text"])
+    init_codec_sd = a4_ref["codec"] if args.warm_start else None
     del a4_ref
 
     codec = build_codec(codec_cfg).to(dev)
+    if init_codec_sd is not None:
+        codec.load_state_dict(init_codec_sd, strict=True)
+        print("Warm-started unified codec from train-only How2Sign A4 codec!", flush=True)
     ema_codec = ModelEMA(codec, decay=0.995)
     fk = DifferentiableSMPLXFK().to(dev).eval()
     print(f"Unified Multilingual PartedMotionCodec params={sum(p.numel() for p in codec.parameters())/1e6:.2f}M", flush=True)
@@ -227,7 +231,7 @@ def cmd_train_codec(args: argparse.Namespace) -> None:
         items = [ds[i] for i in idx]
 
         opt.zero_grad(set_to_none=True)
-        loss, lp, lfk = _codec_step_loss(codec, items, with_fk=(step >= 200))
+        loss, lp, lfk = _codec_step_loss(codec, items, with_fk=(args.warm_start or step >= 200))
         loss.backward()
         torch.nn.utils.clip_grad_norm_(codec.parameters(), 1.0)
         opt.step()
@@ -238,6 +242,7 @@ def cmd_train_codec(args: argparse.Namespace) -> None:
             if vmacro < best_val:
                 best_val = vmacro
                 best_sd = {k: v.detach().cpu().clone() for k, v in ema_codec.module.state_dict().items()}
+                atomic_torch_save({"codec": best_sd, "val_macro": best_val, "step": step + 1}, args.out / "uni_codec_best_raw.pt")
             print(
                 f"uni-codec step={step+1:5d} tr_pose={lp:.4f} tr_fk={lfk:.4f} "
                 f"| val_macro={vmacro:.4f} ({', '.join(f'{k}:{v:.4f}' for k, v in vper.items())}) "
@@ -268,7 +273,8 @@ def cmd_train_codec(args: argparse.Namespace) -> None:
     mean = (sum_z / max(1, n_tok)).float()
     std = ((sum_sq / max(1, n_tok) - mean.double().square()).clamp_min(1e-6).sqrt()).float()
     scale.mean.copy_(mean)
-    scale.std.copy_(std)
+    scale.raw_std.copy_(std)
+    scale.scale.copy_(std.clamp_min(scale.std_floor))
     meta = {"kind": "unipropflow_multilingual_v1", "n_tokens": int(n_tok), "corpora": list(corpus_names)}
     scale.metadata = meta
 
@@ -283,6 +289,7 @@ def cmd_train_codec(args: argparse.Namespace) -> None:
         },
         args.out / "uni_codec.pt",
     )
+    (args.out / "uni_codec_best_raw.pt").unlink(missing_ok=True)
     print(f"Saved {args.out / 'uni_codec.pt'} | n_tokens={n_tok} | best val_macro={best_val:.4f}", flush=True)
 
 
@@ -669,6 +676,7 @@ def cmd_run_cget(args: argparse.Namespace) -> None:
                 ds = pose_sets[c] if split == "train" else _load_split_ds(c, "val", preload=True)
                 cache_p = args.root / c / f"{split}.pt"
                 cache = trains[c] if split == "train" else torch.load(cache_p, map_location="cpu", weights_only=True)
+                assert len(ds) == len(cache["name"]) and ds[0]["key"][2] == cache["name"][0]
                 new_ys = []
                 for st in range(0, len(ds), 64):
                     its = [ds[i] for i in range(st, min(len(ds), st + 64))]
@@ -1111,6 +1119,7 @@ def main() -> None:
     p1.add_argument("--batch", type=int, default=64)
     p1.add_argument("--interval", type=int, default=2000)
     p1.add_argument("--lr", type=float, default=2e-4)
+    p1.add_argument("--warm-start", action="store_true")
 
     p2 = sub.add_parser("prepare-multi")
     p2.add_argument("codec_pt", type=Path)
