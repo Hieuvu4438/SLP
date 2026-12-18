@@ -257,6 +257,110 @@ def cmd_fit_reader(args: argparse.Namespace) -> None:
     print(f"Saved contrastive_reader.pt | val_R@1={best_r1:.2f}% | gain={gain:.4f}", flush=True)
 
 
+def cmd_fit_pose3d_reader(args: argparse.Namespace) -> None:
+    """Fit train-only ContrastiveLinearPathReader directly on standardized 183-D 3D SMPL-X states.
+
+    Evaluating semantic alignment in 3D physical joint space AFTER codec.decode + SMPL-X FK
+    makes latent-decoder co-adaptation shortcuts mathematically impossible!
+    """
+    torch.set_num_threads(3)
+    dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    train = torch.load(args.folder / "train.pt", map_location="cpu", weights_only=True)
+    val = torch.load(args.folder / "val.pt", map_location="cpu", weights_only=True)
+    set_seed(int(train["seed"]) + 29, True)
+
+    s3_cat = torch.cat([s.float() for s in train["state3d"]], dim=0)
+    s3_mean = s3_cat.mean(dim=0)
+    s3_std = s3_cat.std(dim=0).clamp_min(1e-3)
+    s3_mean_dev = s3_mean.to(dev)
+    s3_std_dev = s3_std.to(dev)
+
+    _, classes = np.unique([normalize_sentence_text(t) for t in train["texts"]], return_inverse=True)
+    labels_all = torch.tensor(classes, dtype=torch.long, device=dev)
+    reader = ContrastiveLinearPathReader(
+        text_dim=train["text"][0].shape[-1],
+        latent_dim=183,
+        bin_scales=(4, 8),
+        embed_dim=256,
+        hidden_dim=256,
+        heads=4,
+        dropout=0.15,
+    ).to(dev)
+    opt = torch.optim.AdamW(reader.parameters(), lr=4e-4, betas=(0.9, 0.95), weight_decay=0.05)
+    rng = np.random.default_rng(int(train["seed"]) + 29)
+    n_tr, n_va = len(train["y"]), len(val["y"])
+
+    def _eval_val_r1() -> float:
+        reader.eval()
+        ql, ml = [], []
+        with torch.no_grad():
+            for st in range(0, n_va, 64):
+                ix = list(range(st, min(n_va, st + 64)))
+                _, m, txt, tm, lg, s3, _ = _collate(val, ix, dev)
+                s3n = ((s3 - s3_mean_dev) / s3_std_dev) * m.float().unsqueeze(-1)
+                ql.append(reader.encode_text(txt, tm, lg))
+                ml.append(reader.encode_motion_linear(s3n, m))
+        qa, ma = torch.cat(ql, 0), torch.cat(ml, 0)
+        sc = ma @ qa.T
+        return float((sc.argmax(dim=1) == torch.arange(n_va, device=dev)).float().mean().item()) * 100.0
+
+    best_r1 = -1.0
+    best_sd = None
+    t0 = time.monotonic()
+    for step in range(args.steps):
+        reader.train()
+        opt.param_groups[0]["lr"] = 4e-4 * cosine_warmup_lr_factor(step, 200, args.steps, 0.05)
+        idx = rng.choice(n_tr, size=min(128, n_tr), replace=False).tolist()
+        _, m, txt, tm, lg, s3, _ = _collate(train, idx, dev)
+        s3n = ((s3 - s3_mean_dev) / s3_std_dev) * m.float().unsqueeze(-1)
+        opt.zero_grad(set_to_none=True)
+        out = reader.contrastive_loss(s3n, m, txt, tm, lg, labels_all[idx])
+        out["loss"].backward()
+        torch.nn.utils.clip_grad_norm_(reader.parameters(), 1.0)
+        opt.step()
+        if (step + 1) % 400 == 0 or step + 1 == args.steps:
+            rfull = _eval_val_r1()
+            print(
+                f"pose3d-reader step={step+1:4d} loss={out['loss'].item():.4f} "
+                f"val_R@1(full)={rfull:.2f}% ({time.monotonic()-t0:.1f}s)",
+                flush=True,
+            )
+            if rfull > best_r1:
+                best_r1 = rfull
+                best_sd = {k: v.detach().cpu().clone() for k, v in reader.state_dict().items()}
+
+    assert best_sd is not None
+    reader.load_state_dict(best_sd)
+    reader.eval()
+    fr, pr = [], []
+    with torch.no_grad():
+        for st in range(0, n_tr, 64):
+            ix = list(range(st, min(n_tr, st + 64)))
+            _, m, txt, tm, lg, s3, _ = _collate(train, ix, dev)
+            s3n = ((s3 - s3_mean_dev) / s3_std_dev) * m.float().unsqueeze(-1)
+            fr.append(reader.text_to_path_functional(txt, tm, lg).cpu())
+            pr.append((multiscale_temporal_basis(m, reader.bin_scales) @ s3n).cpu())
+    funcs_raw = torch.cat(fr, 0)
+    pooled_s3 = torch.cat(pr, 0)
+    gain = reader.calibrate_margin_gain(funcs_raw, pooled_s3)
+    atomic_torch_save(
+        {
+            "reader": reader.state_dict(),
+            "functionals": (funcs_raw * gain).half(),
+            "bin_scales": reader.bin_scales,
+            "s3_mean": s3_mean.cpu(),
+            "s3_std": s3_std.cpu(),
+            "stats": train["stats"],
+            "names": train["name"],
+            "val_r1_full": best_r1,
+            "margin_gain": gain,
+            "space": "pose3d_183",
+        },
+        args.folder / "pose3d_reader.pt",
+    )
+    print(f"Saved pose3d_reader.pt | val_R@1={best_r1:.2f}% | gain={gain:.4f}", flush=True)
+
+
 def cmd_train_stage1(args: argparse.Namespace) -> None:
     torch.set_num_threads(3)
     if torch.cuda.is_available():
@@ -455,22 +559,29 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
     ema_tr = ModelEMA(tr, decay=0.995)
     ema_fl = ModelEMA(fl, decay=0.995)
 
-    # Train-only ContrastiveLinearPathReader functionals + exact val_sub functionals
+    # Train-only ContrastiveLinearPathReader functionals (supports either latent 96-D or 3D physical 183-D space!)
     use_sem = args.semantic_weight > 0.0 and args.reader_ckpt is not None
     funcs_all = labels_all = val_funcs_sub = val_labels_sub = None
+    s3_mean_dev = s3_std_dev = None
+    reader_space = "latent_96"
     bin_scales = (4, 8)
     val_sub = np.linspace(0, len(val["y"]) - 1, min(144, len(val["y"])), dtype=int).tolist()
     if use_sem:
         r_ck = torch.load(args.reader_ckpt, map_location="cpu", weights_only=True)
         assert r_ck["names"] == train["name"] and r_ck["stats"] == train["stats"]
+        reader_space = str(r_ck.get("space", "latent_96"))
         funcs_all = r_ck["functionals"].to(dev)
         bin_scales = tuple(r_ck["bin_scales"])
+        if reader_space == "pose3d_183":
+            s3_mean_dev = r_ck["s3_mean"].to(dev).float()
+            s3_std_dev = r_ck["s3_std"].to(dev).float()
         _, classes = np.unique([normalize_sentence_text(t) for t in train["texts"]], return_inverse=True)
         labels_all = torch.tensor(classes, dtype=torch.long, device=dev)
 
+        r_dim = 183 if reader_space == "pose3d_183" else 96
         reader = ContrastiveLinearPathReader(
             text_dim=val["text"][0].shape[-1],
-            latent_dim=96,
+            latent_dim=r_dim,
             bin_scales=bin_scales,
             embed_dim=256,
             hidden_dim=256,
@@ -489,6 +600,7 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
         _, vcls = np.unique([normalize_sentence_text(val["texts"][i]) for i in val_sub], return_inverse=True)
         val_labels_sub = torch.tensor(vcls, dtype=torch.long, device=dev)
         del reader
+        print(f"Loaded semantic reader ({reader_space}) from {args.reader_ckpt}", flush=True)
 
     main_params = [p for p in tr.parameters() if p.requires_grad] + list(fl.parameters())
     pgroups = [{"params": main_params, "lr": args.lr, "weight_decay": 0.04}]
@@ -539,6 +651,8 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                 fk,
                 phase_offset=0,
                 band=args.band,
+                w_body=args.w_body,
+                w_hand=args.w_hand,
                 direct_weight=args.direct_weight,
                 handshape_weight=args.handshape_weight,
                 dynamics_weight=args.dynamics_weight,
@@ -547,8 +661,12 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
             tot_dtw += float(r3d["soft_dtw"].item()) * len(ix)
             tot_dyn += float(r3d["dynamics"].item()) * len(ix)
             if val_funcs_sub is not None and val_labels_sub is not None:
+                if reader_space == "pose3d_183" and s3_mean_dev is not None and s3_std_dev is not None:
+                    sem_in_v = ((_pack_3d_state(r3d["pred_state"]) - s3_mean_dev) / s3_std_dev) * m_v.float().unsqueeze(-1)
+                else:
+                    sem_in_v = y_r
                 sv = rollout_semantic_margin_loss(
-                    y_r,
+                    sem_in_v,
                     m_v,
                     val_funcs_sub[st_i : st_i + len(ix)],
                     val_labels_sub[st_i : st_i + len(ix)],
@@ -620,6 +738,8 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                 fk,
                 phase_offset=step % 2,
                 band=args.band,
+                w_body=args.w_body,
+                w_hand=args.w_hand,
                 direct_weight=args.direct_weight,
                 handshape_weight=args.handshape_weight,
                 dynamics_weight=args.dynamics_weight,
@@ -646,8 +766,12 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                 loss = loss + args.rec_anchor_weight * loss_rec
 
             if use_sem and funcs_all is not None and labels_all is not None:
+                if reader_space == "pose3d_183" and s3_mean_dev is not None and s3_std_dev is not None:
+                    sem_in = ((_pack_3d_state(r3d["pred_state"]) - s3_mean_dev) / s3_std_dev) * mmask.float().unsqueeze(-1)
+                else:
+                    sem_in = y_roll
                 sem_out = rollout_semantic_margin_loss(
-                    y_roll,
+                    sem_in,
                     mmask,
                     funcs_all[idx],
                     labels_all[idx],
@@ -845,6 +969,10 @@ def main() -> None:
     p2.add_argument("folder", type=Path)
     p2.add_argument("--steps", type=int, default=2400)
 
+    p2b = sub.add_parser("fit-pose3d-reader")
+    p2b.add_argument("folder", type=Path)
+    p2b.add_argument("--steps", type=int, default=2400)
+
     p3 = sub.add_parser("train-stage1")
     p3.add_argument("folder", type=Path)
     p3.add_argument("--out-name", default="s1_pf")
@@ -881,6 +1009,8 @@ def main() -> None:
     p4.add_argument("--sigma-body", type=float, default=0.25)
     p4.add_argument("--sigma-hand", type=float, default=0.50)
     p4.add_argument("--band", type=int, default=18)
+    p4.add_argument("--w-body", type=float, default=0.40)
+    p4.add_argument("--w-hand", type=float, default=0.44)
     p4.add_argument("--direct-weight", type=float, default=0.0)
     p4.add_argument("--anc-weight", type=float, default=0.04)
     p4.add_argument("--sf-weight", type=float, default=0.08)
@@ -915,6 +1045,8 @@ def main() -> None:
         cmd_prepare(args)
     elif args.cmd == "fit-reader":
         cmd_fit_reader(args)
+    elif args.cmd == "fit-pose3d-reader":
+        cmd_fit_pose3d_reader(args)
     elif args.cmd == "train-stage1":
         cmd_train_stage1(args)
     elif args.cmd == "train-stage2":

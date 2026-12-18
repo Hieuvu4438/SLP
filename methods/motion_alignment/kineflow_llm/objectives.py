@@ -185,4 +185,5 @@ def rollout_3d_phonological_loss(
         "dynamics": dtw_out["dynamics"],
         "direct_3d": dtw_out["direct_3d"],
         "lat_anchor": lat_anchor,
+        "pred_state": pred_state,
     }
