@@ -223,7 +223,7 @@ def cmd_train_ar(args: argparse.Namespace) -> None:
         if with_fk:
             bsz, m_len = cm.shape
             y_full_pred = y.new_zeros((bsz, m_len, CHUNK_SIZE, 96))
-            y_full_pred[valid_b, valid_m] = y1_first
+            y_full_pred[valid_b, valid_m] = y1_first.float()
             sl_orig = y.shape[1]
             y_seq = y_full_pred.view(bsz, m_len * CHUNK_SIZE, 96)[:, :sl_orig]
             pose_p = codec.decode(scale.inverse(y_seq, mmask), mmask).float()
