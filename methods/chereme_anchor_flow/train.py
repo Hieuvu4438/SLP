@@ -479,7 +479,7 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
         tx1 = tfk = tdur = 0.0
         do_fk = (step >= 200) and ((step + 1) % int(args.fk_every) == 0)
 
-        for _ in range(accum):
+        for acc_i in range(accum):
             c = names[int(rng.choice(len(names), p=probs))]
             ix = _sample_bucket_indices(lens_map[c], int(args.batch), rng)
             y, s3, pm, s2m, tids, tm, lg, yl, _ = _collate_cache(trains[c], ix, tok, dev)
@@ -512,7 +512,7 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
 
                 # 3. Exact 3D SMPL-X FK + Full-SO(3) Palm + Landmarks + Canonical Handshape + Face + Activity
                 l_fk = l_x1.new_zeros(())
-                if do_fk:
+                if do_fk and acc_i == 0:
                     dec = codec.decode(scale.inverse(x1_hat, pm), pm, fk)
                     pr_r = dec.rot41.float()[:, 0::2]
                     pr_e = dec.expr.float()[:, 0::2]
@@ -539,16 +539,20 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                         + 0.04 * ((da * s2f).sum(dim=1) / den).mean()
                     )
 
-                # 4. Calibrated Non-Regressive Duration loss on EVERY step!
-                dur_out = llm.predict_duration(tids, tm, lg)
-                l_dur = llm.duration_field.compute_loss(dur_out, yl, tm)
+                # 4. Calibrated Non-Regressive Duration loss once per optimizer step (zero wasted microbatch passes!)
+                if acc_i == 0:
+                    dur_out = llm.predict_duration(tids, tm, lg)
+                    l_dur = llm.duration_field.compute_loss(dur_out, yl, tm)
+                else:
+                    l_dur = l_x1.new_zeros(())
 
-                total = l_x1 + 0.35 * l_vel + float(args.fk_weight) * l_fk + 0.15 * l_dur
+                total = (l_x1 + 0.35 * l_vel) / accum + (float(args.fk_weight) * l_fk if acc_i == 0 else 0.0) + (0.15 * l_dur if acc_i == 0 else 0.0)
 
-            (total / accum).backward()
+            total.backward()
             tx1 += float(l_x1.item()) / accum
-            tfk += float(l_fk.item()) / accum
-            tdur += float(l_dur.item()) / accum
+            if acc_i == 0:
+                tfk = float(l_fk.item())
+                tdur = float(l_dur.item())
 
         torch.nn.utils.clip_grad_norm_(qwen_p + head_p, 1.0)
         opt.step()
@@ -558,6 +562,9 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
             for n, p in llm.named_parameters():
                 if n in ema_shadow:
                     ema_shadow[n].mul_(ema_d).add_(p.detach().to(torch.bfloat16), alpha=1.0 - ema_d)
+
+        if (step + 1) % 500 == 0 and (step + 1) % int(args.interval) != 0:
+            print(f"s2 step={step+1:5d} x1={tx1:.4f} fk={tfk:.4f} dur={tdur:.4f} ({time.monotonic()-t0:.1f}s)", flush=True)
 
         if (step + 1) % int(args.interval) == 0 or step + 1 == int(args.steps):
             vr = _eval_val_multi()
