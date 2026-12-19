@@ -1,0 +1,194 @@
+"""Comprehensive unit tests for CAF-Sign (methods/chereme_anchor_flow/)."""
+
+from __future__ import annotations
+
+import numpy as np
+import torch
+
+from methods.chereme_anchor_flow.codec import KinemaCheremeCodec, LatentStandardizer
+from methods.chereme_anchor_flow.flow_llm import (
+    CheremeAnchorFlowLLM,
+    sample_smooth_gp_noise,
+    sample_staggered_training_times,
+    token_scale_ids,
+)
+from methods.chereme_anchor_flow.geometry import (
+    KinemaSMPLX,
+    axis_angle_to_matrix,
+    extract_chereme_state,
+    matrix_to_axis_angle,
+    matrix_to_rot6d,
+    pack_chereme_state,
+    rot6d_to_matrix,
+    unpack_chereme_state,
+)
+from methods.chereme_anchor_flow.objectives import (
+    TrainOnlyContrastiveSignReader,
+    chereme_bound_soft_dtw_divergence,
+    compute_codec_loss,
+    continuous_anchor_get_loss,
+    extract_reader_3d_features,
+    full_orientation_energy_score_loss,
+    full_orientation_envelope_loss,
+)
+from slp.evaluation.smplx_fk import SMPLXJoints
+
+
+def _tiny_qwen_cfg() -> dict:
+    return {
+        "vocab_size": 128,
+        "hidden_size": 64,
+        "intermediate_size": 128,
+        "num_hidden_layers": 2,
+        "num_attention_heads": 4,
+        "num_key_value_heads": 2,
+        "max_position_embeddings": 256,
+        "rms_norm_eps": 1e-6,
+    }
+
+
+def test_so3_6d_and_axis_angle_roundtrip_and_zero_grad():
+    torch.manual_seed(0)
+    aa = torch.randn(32, 3) * 0.8
+    aa[0] = 0.0  # exact zero singularity check
+    aa[1] = torch.tensor([1e-5, -1e-5, 2e-5])
+    R = axis_angle_to_matrix(aa)
+    d6 = matrix_to_rot6d(R).detach().requires_grad_(True)
+    R2 = rot6d_to_matrix(d6)
+    aa2 = matrix_to_axis_angle(R2)
+    assert torch.allclose(R, R2, atol=1e-5)
+    assert torch.allclose(aa, aa2, atol=1e-4)
+    aa2.square().sum().backward()
+    assert torch.isfinite(d6.grad).all()
+
+
+def test_matrix_direct_fk_matches_official_soke_smplx():
+    torch.manual_seed(7)
+    x_norm = torch.randn(6, 133) * 0.5
+    fk_ref = SMPLXJoints(device="cpu")
+    fk_caf = KinemaSMPLX().eval()
+
+    j_ref, lh_ref, rh_ref = fk_ref(x_norm.numpy())
+    rot41, rot6d, expr, zero_m = fk_caf.soke_to_rotmats_and_expr(x_norm, normalised=True)
+    j_caf, lh_caf, rh_caf = fk_caf.forward_from_rotmats(rot41, expr)
+
+    assert (j_caf - j_ref[:, :76]).abs().max().item() < 1e-5
+    assert (lh_caf - lh_ref).abs().max().item() < 1e-5
+    assert (rh_caf - rh_ref).abs().max().item() < 1e-5
+
+    # Roundtrip 6D + expr -> SOKE 133-D -> FK matches identically!
+    x_back, rot41_back = fk_caf.rot6d_expr_to_soke(rot6d, expr, normalised=True)
+    j_back, lh_back, rh_back = fk_caf.forward_from_rotmats(rot41_back, expr)
+    assert (j_back - j_ref[:, :76]).abs().max().item() < 1e-5
+    assert (x_back - x_norm).abs().max().item() < 1e-3
+
+
+def test_chereme_state_pack_unpack_and_zero_dropout_detection():
+    fk = KinemaSMPLX().eval()
+    x_raw = torch.randn(2, 16, 133) * 0.2
+    x_raw[0, 4:10, 30:75] = 0.0  # simulated CSL exact-zero left-hand dropout
+    x_norm = fk.normalize(x_raw)
+    fm = torch.ones(2, 16, dtype=torch.bool)
+    fm[1, 12:] = False
+
+    rot41, _, expr, zm = fk.soke_to_rotmats_and_expr(x_norm, normalised=True)
+    assert zm[0, 4:10, 0].all() and not zm[0, 0:4, 0].any()
+    j76, lh, rh = fk.forward_from_rotmats(rot41, expr)
+    st = extract_chereme_state(j76, lh, rh, face_norm=x_norm[..., 120:133], zero_mask=zm, frame_mask=fm)
+    assert (st["activity"][0, 4:10, 0] == 0.0).all()
+
+    packed = pack_chereme_state(st)
+    assert packed.shape == (2, 16, 211)
+    st2 = unpack_chereme_state(packed)
+    assert (st2["body"] - st["body"]).abs().max().item() < 1e-5
+    assert (st2["palm_rot"] - st["palm_rot"]).abs().max().item() < 1e-5
+    assert (st2["lhand_c"] - st["lhand_c"]).abs().max().item() < 1e-5
+
+
+def test_codec_padding_invariance_and_loss_grads():
+    torch.manual_seed(3)
+    fk = KinemaSMPLX().eval()
+    codec = KinemaCheremeCodec(stride=4, latent_dims=(8, 8, 8, 8), enc_width=32, dec_width=64, heads=4, dec_blocks=1, dropout=0.0).eval()
+
+    x = torch.randn(2, 16, 133) * 0.3
+    fm = torch.ones(2, 16, dtype=torch.bool)
+    fm[1, 12:] = False
+    x2 = x.clone()
+    x2[1, 12:] = 99.0  # corrupt padded region
+
+    z1, tm1, _ = codec.encode(x, fm, fk)
+    z2, tm2, _ = codec.encode(x2, fm, fk)
+    assert torch.equal(tm1, tm2)
+    assert (z1[1, :3] - z2[1, :3]).abs().max().item() < 1e-4
+
+    codec.train()
+    lo = compute_codec_loss(codec, x, fm, fk, latent_noise_std=0.0)
+    lo["total"].backward()
+    assert all(torch.isfinite(p.grad).all() for p in codec.parameters() if p.grad is not None)
+
+
+def test_staggered_flow_llm_caget_and_stage4_objectives():
+    torch.manual_seed(5)
+    fk = KinemaSMPLX().eval()
+    codec = KinemaCheremeCodec(stride=4, latent_dims=(8, 8, 8, 8), enc_width=32, dec_width=64, heads=4, dec_blocks=1, dropout=0.0)
+    scale = LatentStandardizer(dim=32)
+    llm = CheremeAnchorFlowLLM(None, latent_dim=32, train_mode="full_transformer", qwen_config_override=_tiny_qwen_cfg())
+
+    x = torch.randn(2, 16, 133) * 0.3
+    fm = torch.ones(2, 16, dtype=torch.bool)
+    tids = torch.randint(1, 100, (2, 8))
+    tmask = torch.ones(2, 8, dtype=torch.bool)
+    lg = torch.tensor([0, 1])
+
+    # Smooth GP noise & staggered times
+    gp = sample_smooth_gp_noise((2, 4, 32), device="cpu", ell=1.15)
+    assert gp.shape == (2, 4, 32) and torch.isfinite(gp).all()
+    assert token_scale_ids(6, torch.device("cpu")).tolist() == [0, 2, 1, 2, 0, 2]
+    tm_mat = sample_staggered_training_times(4, 6, torch.device("cpu"))
+    assert tm_mat.shape == (4, 6) and (tm_mat >= 0).all() and (tm_mat <= 1).all()
+
+    # Rollout + Stage 4 losses
+    pm = torch.ones(2, 4, dtype=torch.bool)
+    s2m = torch.ones(2, 8, dtype=torch.bool)
+    y_roll = llm.rollout_differentiable(tids, tmask, lg, pm, steps=6, detach_steps=2)
+    dec = codec.decode(scale.inverse(y_roll, pm), pm, fk)
+    j76, lh, rh = fk.forward_from_rotmats(dec.rot41[:, 0::2], dec.expr[:, 0::2])
+    pst = extract_chereme_state(j76, lh, rh, face_norm=dec.pose_133[:, 0::2, 120:133], frame_mask=s2m)
+    pst["activity"] = torch.sigmoid(dec.act_logits[:, 0::2])
+
+    with torch.no_grad():
+        gj, gl, gr = fk.forward_soke(x[:, 0::2])
+        gst = extract_chereme_state(gj, gl, gr, face_norm=x[:, 0::2, 120:133], frame_mask=s2m)
+
+    dtw_o = chereme_bound_soft_dtw_divergence(pst, gst, s2m, band=4)
+    env_o = full_orientation_envelope_loss(pst, gst, s2m)
+    rep_o = full_orientation_energy_score_loss(pst, pst, gst, s2m)
+    loss = dtw_o["soft_dtw"] + dtw_o["dynamics"] + env_o["total"] + rep_o["loss"]
+    loss.backward()
+    assert torch.isfinite(loss)
+
+    # CA-GET: freeze LLM + decoder, update ONLY encoder
+    llm.zero_grad(); codec.zero_grad()
+    llm.requires_grad_(False)
+    codec.set_decoder_trainable(False)
+    codec.set_encoder_trainable(True)
+    with torch.no_grad():
+        z_ref, _, _ = codec.encode(x, fm, fk)
+    lo_get = continuous_anchor_get_loss(codec, scale, llm, fk, x, fm, tids, tmask, lg, z_ref)
+    lo_get["total"].backward()
+    enc_has_grad = any(p.grad is not None and p.grad.abs().sum().item() > 0 for p in codec.encoder_parameters())
+    dec_has_grad = any(p.grad is not None and p.grad.abs().sum().item() > 0 for p in codec.decoder_parameters())
+    assert enc_has_grad and not dec_has_grad
+
+    # Train-Only Contrastive Sign Reader
+    reader = TrainOnlyContrastiveSignReader(text_dim=64, feat3d_dim=118, width=64, proj_dim=32, layers=1, heads=4)
+    ht = torch.randn(4, 6, 64)
+    f3 = extract_reader_3d_features({k: v.detach().repeat(2, *([1] * (v.ndim - 1))) for k, v in gst.items()})
+    rc = reader.contrastive_loss(
+        reader.encode_text(ht, torch.ones(4, 6, dtype=torch.bool)),
+        torch.ones(4, 6, dtype=torch.bool),
+        reader.encode_motion(f3, torch.ones(4, 8, dtype=torch.bool)),
+        torch.ones(4, 8, dtype=torch.bool),
+        torch.arange(4),
+    )
+    assert torch.isfinite(rc["loss"])

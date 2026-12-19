@@ -1,0 +1,28 @@
+method:
+  name: chereme_anchor_flow
+  device: auto
+  seed: 0
+  # Codec (KinemaCheremeCodec)
+  stride: 4
+  latent_dims: [32, 32, 32, 32]   # [body_face, wrist_se3_act, lhand_canon, rhand_canon] = 128-D
+  codec_enc_width: 256
+  codec_dec_width: 512
+  codec_heads: 8
+  codec_dec_blocks: 4
+  codec_dropout: 0.10
+  # Generator (CheremeAnchorFlowLLM)
+  qwen_path: third_party/MaDiS/deps/Qwen3-0.6B-Base-en-zh-de
+  train_mode: full_transformer    # full_transformer | lora
+  lora_r: 64
+  lora_alpha: 128.0
+  gp_ell: 1.15
+  uncond_drop: 0.12
+  # Inference (6-step Soft-Re-Anchored Staggered Coarse-to-Fine Flow)
+  ode_steps: 6
+  cfg_scale: 1.25
+  cfg_interval: [0.10, 0.90]
+  # Optional fast smoke/BaseMethod fit settings (full training uses train.py)
+  checkpoint_bundle: null
+  fit_steps: 20
+  batch_size: 4
+  lr: 1.0e-4
