@@ -344,9 +344,13 @@ def cmd_stage2(args: argparse.Namespace) -> None:
     model_cfg = dict(ck0["model_cfg"])
     model = BiDiFlowLLM(DEFAULT_QWEN_PATH, **model_cfg).to(dev)
     model.load_trainable_state_dict(ck0["model"])
-    if hasattr(model.qwen, "gradient_checkpointing_enable"):
+    if args.grad_ckpt and hasattr(model.qwen, "gradient_checkpointing_enable"):
         model.qwen.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
-    print(f"BiDiFlow-LLM Stage 2 initialized from {args.init_ckpt} (rollout_steps={args.rollout_steps}, es_beta={args.es_beta}, env_w={args.env_weight})", flush=True)
+    print(
+        f"BiDiFlow-LLM Stage 2 initialized from {args.init_ckpt} "
+        f"(rollout_steps={args.rollout_steps}, batch={args.batch}x{args.grad_accum}, grad_ckpt={args.grad_ckpt}, es_beta={args.es_beta}, env_w={args.env_weight})",
+        flush=True,
+    )
 
     trainable = [p for p in model.parameters() if p.requires_grad]
     lora_p = [p for n, p in model.named_parameters() if p.requires_grad and ".lora_" in n]
@@ -424,24 +428,30 @@ def cmd_stage2(args: argparse.Namespace) -> None:
 
             with torch.amp.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=(dev.type == "cuda")):
                 # 1. Strictly Proper M=2 Differentiable K-step Smooth-GP 3D Energy-Score Soft-DTW Rollout
-                p_a = model.rollout_differentiable(tids, tm, lg, pm, steps=args.rollout_steps, detach_steps=args.detach_steps)
-                p_b = model.rollout_differentiable(tids, tm, lg, pm, steps=args.rollout_steps, detach_steps=args.detach_steps)
-                st_a = _decode_state(p_a, sl, mm)
-                st_b = _decode_state(p_b, sl, mm)
+                # Stack both independent draws into [2*B] for a single vectorized Qwen + FK + Soft-DTW pass!
+                tids2 = tids.repeat(2, 1)
+                tm2 = tm.repeat(2, 1)
+                lg2 = lg.repeat(2)
+                pm2 = pm.repeat(2, 1)
+                mm2 = mm.repeat(2, 1)
+                p_ab = model.rollout_differentiable(tids2, tm2, lg2, pm2, steps=args.rollout_steps, detach_steps=args.detach_steps)
+                st_ab = _decode_state(p_ab, sl, mm2)
+                gst2 = {k: v.repeat(2, *([1] * (v.ndim - 1))) for k, v in gst.items()}
 
-                da = articulated_soft_dtw_divergence(st_a, gst, mm, gamma=0.12, band=18, handshape_weight=0.30, use_divergence=True)
-                db = articulated_soft_dtw_divergence(st_b, gst, mm, gamma=0.12, band=18, handshape_weight=0.30, use_divergence=True)
-                l_dtw = 0.5 * (da["soft_dtw"] + db["soft_dtw"]) + 0.30 * 0.5 * (da["dynamics"] + db["dynamics"])
+                dab = articulated_soft_dtw_divergence(
+                    st_ab, gst2, mm2, gamma=0.12, band=18, handshape_weight=args.handshape_weight, use_divergence=True
+                )
+                l_dtw = dab["soft_dtw"] + 0.30 * dab["dynamics"]
 
+                st_a = {k: v[:bsz] for k, v in st_ab.items()}
+                st_b = {k: v[bsz:] for k, v in st_ab.items()}
                 if args.es_beta > 0.0:
                     l_rep = energy_score_repulsion_loss(st_a, st_b, gst, mm, beta=args.es_beta)["loss"]
                 else:
                     l_rep = l_dtw.new_zeros(())
 
                 if args.env_weight > 0.0:
-                    ea = kinematic_envelope_loss(st_a, gst, mm, under_weight=0.60)["total"]
-                    eb = kinematic_envelope_loss(st_b, gst, mm, under_weight=0.60)["total"]
-                    l_env = 0.5 * (ea + eb)
+                    l_env = kinematic_envelope_loss(st_ab, gst2, mm2, under_weight=0.60)["total"]
                 else:
                     l_env = l_dtw.new_zeros(())
 
@@ -469,6 +479,12 @@ def cmd_stage2(args: argparse.Namespace) -> None:
 
         torch.nn.utils.clip_grad_norm_(trainable, 1.0)
         opt.step()
+
+        if (step + 1) % 50 == 0 and (step + 1) % args.interval != 0:
+            print(
+                f"stage2 step={step+1:5d} dtw={tdtw:.4f} rep={trep:.4f} env={tenv:.4f} fl={tfl:.4f} ({time.monotonic()-t0:.1f}s)",
+                flush=True,
+            )
 
         if (step + 1) % args.interval == 0 or step + 1 == args.steps:
             vdtw, vdyn, vamp = _eval_val()
@@ -616,9 +632,10 @@ def main() -> None:
     p_s2.add_argument("init_ckpt", type=Path)
     p_s2.add_argument("--out-name", default="bidiflow_qwen_s2")
     p_s2.add_argument("--steps", type=int, default=1200)
-    p_s2.add_argument("--batch", type=int, default=4)
-    p_s2.add_argument("--grad-accum", type=int, default=2)
+    p_s2.add_argument("--batch", type=int, default=8)
+    p_s2.add_argument("--grad-accum", type=int, default=1)
     p_s2.add_argument("--interval", type=int, default=150)
+    p_s2.add_argument("--grad-ckpt", action="store_true")
     p_s2.add_argument("--seed", type=int, default=0)
     p_s2.add_argument("--lora-lr", type=float, default=6.0e-5)
     p_s2.add_argument("--head-lr", type=float, default=1.2e-4)
@@ -627,6 +644,7 @@ def main() -> None:
     p_s2.add_argument("--es-beta", type=float, default=0.18)
     p_s2.add_argument("--env-weight", type=float, default=0.16)
     p_s2.add_argument("--flow-weight", type=float, default=0.35)
+    p_s2.add_argument("--handshape-weight", type=float, default=0.30)
     p_s2.add_argument("--uncond-drop", type=float, default=0.12)
 
     p2 = sub.add_parser("eval-val")
