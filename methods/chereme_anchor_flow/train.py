@@ -388,8 +388,8 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
         llm.load_saved_state_dict(ck0["llm"])
         print(f"Initialized Stage-2 LLM from {args.init_ckpt}", flush=True)
 
-    # Maintain lightweight BF16 EMA shadow of trainable parameters!
-    ema_shadow = {n: p.detach().to(torch.bfloat16).clone() for n, p in llm.named_parameters() if p.requires_grad}
+    # Maintain FP32 EMA shadow of trainable parameters (NEVER BF16 — avoids 0.002 < bf16_eps underflow freeze!)
+    ema_shadow = {n: p.detach().float().clone() for n, p in llm.named_parameters() if p.requires_grad}
 
     qwen_p = [p for n, p in llm.named_parameters() if p.requires_grad and n.startswith("qwen.")]
     head_p = [p for n, p in llm.named_parameters() if p.requires_grad and not n.startswith("qwen.")]
@@ -558,10 +558,10 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
         opt.step()
 
         with torch.no_grad():
-            ema_d = 0.998 if step > 500 else 0.99
+            ema_d = min(0.995, float(step + 1) / float(step + 20))
             for n, p in llm.named_parameters():
                 if n in ema_shadow:
-                    ema_shadow[n].mul_(ema_d).add_(p.detach().to(torch.bfloat16), alpha=1.0 - ema_d)
+                    ema_shadow[n].mul_(ema_d).add_(p.detach().float(), alpha=1.0 - ema_d)
 
         if (step + 1) % 500 == 0 and (step + 1) % int(args.interval) != 0:
             print(f"s2 step={step+1:5d} x1={tx1:.4f} fk={tfk:.4f} dur={tdur:.4f} ({time.monotonic()-t0:.1f}s)", flush=True)
@@ -820,7 +820,7 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
         qwen_txt_ref.requires_grad_(False)
         print(f"Loaded Train-Only Contrastive Sign Reader ({args.reader_pt}, ho_r1={rck.get('ho_r1', 0)*100:.1f}%) sem_w={args.sem_weight}", flush=True)
 
-    ema_shadow = {n: p.detach().to(torch.bfloat16).clone() for n, p in llm.named_parameters() if p.requires_grad}
+    ema_shadow = {n: p.detach().float().clone() for n, p in llm.named_parameters() if p.requires_grad}
     qwen_p = [p for n, p in llm.named_parameters() if p.requires_grad and n.startswith("qwen.")]
     head_p = [p for n, p in llm.named_parameters() if p.requires_grad and not n.startswith("qwen.")]
     opt = torch.optim.AdamW(
@@ -985,9 +985,10 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
         opt.step()
 
         with torch.no_grad():
+            ema_d = min(0.995, float(step + 1) / float(step + 20))
             for n, p in llm.named_parameters():
                 if n in ema_shadow:
-                    ema_shadow[n].mul_(0.995).add_(p.detach().to(torch.bfloat16), alpha=0.005)
+                    ema_shadow[n].mul_(ema_d).add_(p.detach().float(), alpha=1.0 - ema_d)
 
         if (step + 1) % 100 == 0 and (step + 1) % int(args.interval) != 0:
             print(f"s4[{args.corpus}] step={step+1:4d} dtw={tdtw:.4f} rep={trep:.4f} env={tenv:.4f} sem={tsem:.4f} fl={tfl:.4f} ({time.monotonic()-t0:.1f}s)", flush=True)

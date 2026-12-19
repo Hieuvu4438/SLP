@@ -253,8 +253,8 @@ class CalibratedDurationField(nn.Module):
             nn.Dropout(dropout),
             nn.Linear(mlp_dim, 1),
         )
-        # Zero-floor initialization prevents artificial inflation on short sentences!
-        nn.init.zeros_(self.tok_head[-1].bias)
+        # Mild positive init (softplus(0.8)=1.17 tokens/subword) starts near natural length without hard floor!
+        nn.init.constant_(self.tok_head[-1].bias, 0.8)
         nn.init.zeros_(self.global_bias[-1].weight)
         nn.init.zeros_(self.global_bias[-1].bias)
 
