@@ -327,6 +327,136 @@ def cmd_train_s2(args: argparse.Namespace) -> None:
     print(f"Saved {args.out_dir / (args.out_name + '.pt')} | best={best:.4f}", flush=True)
 
 
+def cmd_pretrain_multi(args: argparse.Namespace) -> None:
+    """Multilingually pretrain LexiPropFlow (width=384) across all 56,429 Continuous-GET clips."""
+    torch.set_num_threads(4)
+    if torch.cuda.is_available():
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.backends.cudnn.allow_tf32 = True
+    dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    set_seed(0, True)
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+
+    corpus_names = ("phoenix", "csl", "how2sign")
+    trains = {c: torch.load(args.uni_root / c / "train.pt", map_location="cpu", weights_only=True) for c in corpus_names}
+    vals = {c: torch.load(args.uni_root / c / "val.pt", map_location="cpu", weights_only=True) for c in corpus_names}
+
+    rng = np.random.default_rng(0)
+    y_sub, b_sub, h_sub = [], [], []
+    for c in corpus_names:
+        ix = rng.choice(len(trains[c]["y"]), size=min(4000, len(trains[c]["y"])), replace=False)
+        y_sub.append(torch.cat([trains[c]["y"][i] for i in ix], dim=0))
+        bp, hp = _extract_readout_points(torch.cat([trains[c]["state3d"][i] for i in ix], dim=0))
+        b_sub.append(bp)
+        h_sub.append(hp)
+    readouts = fit_articulator_readouts(torch.cat(y_sub, 0), torch.cat(b_sub, 0), torch.cat(h_sub, 0))
+    readouts_dev = {k: tuple(t.to(dev) for t in v) for k, v in readouts.items()}
+    del y_sub, b_sub, h_sub
+
+    arch = {
+        "text_dim": int(trains["phoenix"]["text"][0].shape[-1]),
+        "width": args.width,
+        "heads": args.heads,
+        "layers": args.layers,
+        "text_layers": args.text_layers,
+        "dropout": args.dropout,
+        "text_token_drop": args.text_token_drop,
+        "latent_dim": 96,
+    }
+    flow_arch = {
+        "llm_dim": args.width,
+        "latent_dim": 96,
+        "width": args.width,
+        "heads": args.heads,
+        "layers": args.flow_layers,
+        "dropout": 0.12,
+        "sigma_body": 0.28,
+        "sigma_hand": 0.55,
+    }
+    tr = LexiPropFlowTransducer(**arch).to(dev)
+    fl = build_lexipropflow_flow_head(
+        width=args.width, heads=args.heads, layers=args.flow_layers, dropout=0.12, sigma_body=0.28, sigma_hand=0.55
+    ).to(dev)
+    ema_tr = ModelEMA(tr, decay=0.995)
+    ema_fl = ModelEMA(fl, decay=0.995)
+    print(f"Multilingual LexiPropFlow params={(sum(p.numel() for p in tr.parameters())+sum(p.numel() for p in fl.parameters()))/1e6:.2f}M", flush=True)
+
+    opt = torch.optim.AdamW(list(tr.parameters()) + list(fl.parameters()), lr=args.lr, betas=(0.9, 0.95), weight_decay=0.05, fused=(dev.type == "cuda"))
+    counts = np.array([len(trains[c]["y"]) for c in corpus_names], dtype=np.float64)
+    probs = (counts**0.65) / (counts**0.65).sum()
+    lens_map = {c: np.asarray([len(v) for v in trains[c]["y"]]) for c in corpus_names}
+
+    @torch.no_grad()
+    def _eval_macro() -> float:
+        ema_tr.module.eval()
+        ema_fl.module.eval()
+        tot = []
+        for c in corpus_names:
+            va = vals[c]
+            sub = np.linspace(0, len(va["y"]) - 1, min(240, len(va["y"])), dtype=int).tolist()
+            tp = tf = 0.0
+            for st in range(0, len(sub), 48):
+                ix = sub[st : st + 48]
+                y, m, txt, tm, lg, s3, _ = _collate(va, ix, dev)
+                bp, hp = _extract_readout_points(s3)
+                h_t, dur = ema_tr.module.encode_text(txt, tm, lg)
+                out = ema_tr.module.decode_states(h_t, tm, lg, m, text_phase=dur["psi"])
+                ao = anchor_latent_objective(out["mu_anchor"], y, m, readouts=readouts_dev, body_pts=bp, hand_pts=hp)
+                tp += (ao["pos"].item() + 0.65 * ao["geo"].item()) * len(ix)
+                g = torch.Generator(device=dev).manual_seed(st)
+                yr = ema_fl.module.sample_rollout(out["z_kin"], out["mu_anchor"], m, noise=torch.randn(y.shape, device=dev, generator=g), steps=4, use_feedback=False)
+                fo = anchor_latent_objective(yr, y, m, readouts=readouts_dev, body_pts=bp, hand_pts=hp)
+                tf += (fo["pos"].item() + 0.65 * fo["geo"].item()) * len(ix)
+            tot.append(0.5 * (tp + tf) / len(sub))
+        return float(np.mean(tot))
+
+    best = float("inf")
+    t0 = time.monotonic()
+    for step in range(args.steps):
+        c = corpus_names[int(rng.choice(3, p=probs))]
+        lengths = lens_map[c]
+        cands = rng.integers(len(lengths), size=args.batch * 4)
+        cands = cands[lengths[cands].argsort()]
+        bkt = int(rng.integers(4))
+        idx = cands[bkt * args.batch : (bkt + 1) * args.batch].tolist()
+        tr.train()
+        fl.train()
+        opt.param_groups[0]["lr"] = args.lr * cosine_warmup_lr_factor(step, 400, args.steps, 0.05)
+        opt.zero_grad(set_to_none=True)
+        y, mmask, txt, tmask, lg, s3, y_lens = _collate(trains[c], idx, dev)
+        bp, hp = _extract_readout_points(s3)
+        with torch.amp.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=(dev.type == "cuda")):
+            h_t, dur_out = tr.encode_text(txt, tmask, lg)
+            st_out = tr.decode_states(h_t, tmask, lg, mmask, text_phase=dur_out["psi"].detach())
+        loss_dur = ElasticDurationField.compute_loss(dur_out, y_lens, tmask)
+        anc_out = anchor_latent_objective(st_out["mu_anchor"], y, mmask, readouts=readouts_dev, body_pts=bp, hand_pts=hp)
+        sf_out = articulated_self_flow_loss(fl, ema_fl.module, y, st_out["z_kin"], st_out["mu_anchor"], mmask, p_asym=0.35, rep_weight=0.15)
+        (anc_out["total"] + 0.15 * loss_dur + sf_out["total"]).backward()
+        torch.nn.utils.clip_grad_norm_(list(tr.parameters()) + list(fl.parameters()), 1.0)
+        opt.step()
+        ema_tr.update(tr)
+        ema_fl.update(fl)
+        if (step + 1) % args.interval == 0 or step + 1 == args.steps:
+            macro = _eval_macro()
+            print(f"lexi-multi step={step+1:5d} tr={anc_out['pos'].item():.3f} | macro={macro:.4f} ({time.monotonic()-t0:.1f}s)", flush=True)
+            if macro < best:
+                best = macro
+                atomic_torch_save(
+                    {
+                        "transducer": {k: v.detach().cpu().clone() for k, v in ema_tr.module.state_dict().items()},
+                        "flow_head": {k: v.detach().cpu().clone() for k, v in ema_fl.module.state_dict().items()},
+                        "arch": arch,
+                        "flow_arch": flow_arch,
+                        "readouts": {k: tuple(t.cpu() for t in v) for k, v in readouts.items()},
+                        "stats": trains["phoenix"]["stats"],
+                        "seed": 0,
+                        "val_macro": best,
+                        "step": step + 1,
+                    },
+                    args.out_dir / f"{args.out_name}.pt",
+                )
+
+
 def cmd_finetune_lexi(args: argparse.Namespace) -> None:
     """Stage 3: Long-Horizon Saliency + Proportional-Band Soft-DTW + Windowed Envelope + Energy-Score + CFG."""
     torch.set_num_threads(3)
@@ -723,6 +853,22 @@ def main() -> None:
     p2.add_argument("--dropout", type=float, default=0.16)
     p2.add_argument("--text-token-drop", type=float, default=0.10)
 
+    p2b = sub.add_parser("pretrain-multi")
+    p2b.add_argument("uni_root", type=Path)
+    p2b.add_argument("out_dir", type=Path)
+    p2b.add_argument("--out-name", default="s2_lexi_multi_384")
+    p2b.add_argument("--steps", type=int, default=6000)
+    p2b.add_argument("--batch", type=int, default=64)
+    p2b.add_argument("--interval", type=int, default=1000)
+    p2b.add_argument("--lr", type=float, default=3e-4)
+    p2b.add_argument("--width", type=int, default=384)
+    p2b.add_argument("--heads", type=int, default=8)
+    p2b.add_argument("--layers", type=int, default=6)
+    p2b.add_argument("--text-layers", type=int, default=3)
+    p2b.add_argument("--flow-layers", type=int, default=4)
+    p2b.add_argument("--dropout", type=float, default=0.16)
+    p2b.add_argument("--text-token-drop", type=float, default=0.12)
+
     p3 = sub.add_parser("finetune-lexi")
     p3.add_argument("folder", type=Path)
     p3.add_argument("out_dir", type=Path)
@@ -770,6 +916,8 @@ def main() -> None:
         cmd_fit_reader_fine(args)
     elif args.cmd == "train-s2":
         cmd_train_s2(args)
+    elif args.cmd == "pretrain-multi":
+        cmd_pretrain_multi(args)
     elif args.cmd == "finetune-lexi":
         cmd_finetune_lexi(args)
     elif args.cmd == "eval-val":
