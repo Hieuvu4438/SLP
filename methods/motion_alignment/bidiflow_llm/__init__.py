@@ -1,5 +1,6 @@
 """Method 10 (First-Principles): BiDiFlow-LLM — Bidirectional Continuous Masked Flow Matching inside Qwen3-0.6B."""
 
+from .inference import BiDiFlowSigner, pack_bidiflow_checkpoint
 from .model import (
     PATCH_DIM,
     PATCH_TOKENS,
@@ -11,6 +12,8 @@ from .model import (
 
 __all__ = [
     "BiDiFlowLLM",
+    "BiDiFlowSigner",
+    "pack_bidiflow_checkpoint",
     "pack_stride4_patches",
     "PATCH_DIM",
     "PATCH_TOKENS",

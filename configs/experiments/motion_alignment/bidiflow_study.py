@@ -318,6 +318,182 @@ def cmd_train(args: argparse.Namespace) -> None:
             )
 
 
+def cmd_train_multi(args: argparse.Namespace) -> None:
+    """Unified Multilingual Stage 1 training over all 3 corpora (PHOENIX + CSL-Daily + How2Sign = 56,429 clips)."""
+    torch.set_num_threads(4)
+    if torch.cuda.is_available():
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.backends.cudnn.allow_tf32 = True
+    dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    set_seed(int(args.seed), True)
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+
+    names = ["phoenix", "csl", "how2sign"]
+    trains = {c: torch.load(args.root / c / "train.pt", map_location="cpu", weights_only=True) for c in names}
+    vals = {c: torch.load(args.root / c / "val.pt", map_location="cpu", weights_only=True) for c in names}
+    uc = torch.load(args.codec_pt, map_location="cpu", weights_only=True)
+
+    codec = build_codec(uc["codec_cfg"]).to(dev).eval()
+    codec.load_state_dict(uc["codec"], strict=True)
+    codec.requires_grad_(False)
+    scale = LatentStandardizer(dim=int(codec.latent_dim)).to(dev)
+    scale.load_state_dict(uc["standardizer"], strict=True)
+    fk = DifferentiableSMPLXFK().to(dev).eval()
+    tok = Qwen3TokenizerAdapter(DEFAULT_QWEN_PATH, max_length=128)
+
+    model_cfg = {
+        "lora_r": args.lora_r,
+        "lora_alpha": float(args.lora_r * 2),
+        "lora_dropout": 0.05,
+        "gp_ell": args.gp_ell,
+    }
+    model = BiDiFlowLLM(DEFAULT_QWEN_PATH, **model_cfg).to(dev)
+    if args.init_ckpt is not None:
+        ck0 = torch.load(args.init_ckpt, map_location="cpu", weights_only=True)
+        model.load_trainable_state_dict(ck0["model"])
+        print(f"Loaded multilingual init weights from {args.init_ckpt}", flush=True)
+
+    trainable = [p for p in model.parameters() if p.requires_grad]
+    lora_p = [p for n, p in model.named_parameters() if p.requires_grad and ".lora_" in n]
+    head_p = [p for n, p in model.named_parameters() if p.requires_grad and ".lora_" not in n]
+    opt = torch.optim.AdamW(
+        [
+            {"params": lora_p, "lr": args.lora_lr, "weight_decay": 0.02},
+            {"params": head_p, "lr": args.head_lr, "weight_decay": 0.04},
+        ],
+        betas=(0.9, 0.95),
+        fused=(dev.type == "cuda"),
+    )
+
+    lens_map = {c: np.asarray([len(v) for v in trains[c]["y"]]) for c in names}
+    counts = np.asarray([len(lens_map[c]) for c in names], dtype=np.float64)
+    probs = (counts**0.65) / (counts**0.65).sum()
+    print(f"Unified Multilingual BiDiFlow-LLM Stage 1: counts={counts.astype(int).tolist()}, probs={np.round(probs, 3).tolist()}", flush=True)
+
+    rng = np.random.default_rng(int(args.seed))
+    val_subs = {c: np.linspace(0, len(vals[c]["y"]) - 1, min(64, len(vals[c]["y"])), dtype=int).tolist() for c in names}
+    part_w = torch.tensor([1.0] * 24 + [1.35] * 48 + [0.65] * 24, device=dev)
+    part_w = (part_w / part_w.mean()).repeat(2)
+
+    @torch.no_grad()
+    def _eval_val_multi() -> dict[str, float]:
+        model.eval()
+        res = {}
+        for c in names:
+            vdtw = 0.0
+            for st in range(0, len(val_subs[c]), 16):
+                ix = val_subs[c][st : st + 16]
+                y, s3, mm, tids, tm, lg, _ = _collate(vals[c], ix, tok, dev)
+                _, pm, _ = pack_stride4_patches(y, mm)
+                p_gen = model.sample(tids, tm, lg, pm, steps=6, cfg_scale=1.5, seed=st)
+                y_gen = unpack_stride4_patches(p_gen, y.shape[1]) * mm.float().unsqueeze(-1)
+                pose_p = codec.decode(scale.inverse(y_gen, mm), mm).float()[:, 0::2]
+                j76, lh21, rh21 = fk.forward_sparse(pose_p.reshape(-1, 133), chunk=1024)
+                bsz, sl = pose_p.shape[:2]
+                pst = extract_articulated_3d_state(j76.view(bsz, sl, 76, 3), lh21.view(bsz, sl, 21, 3), rh21.view(bsz, sl, 21, 3))
+                gst = _unpack_3d_state(s3)
+                dtw_o = articulated_soft_dtw_divergence(pst, gst, mm, gamma=0.12, band=18, handshape_weight=0.25, use_divergence=True)
+                vdtw += float(dtw_o["soft_dtw"].item()) * len(ix)
+            res[c] = vdtw / len(val_subs[c])
+        res["macro"] = float(np.mean([res[c] for c in names]))
+        return res
+
+    best_val = float("inf")
+    best_step = 0
+    t0 = time.monotonic()
+    accum = max(1, int(args.grad_accum))
+
+    for step in range(args.steps):
+        model.train()
+        fac = cosine_warmup_lr_factor(step, 400, args.steps, 0.08)
+        opt.param_groups[0]["lr"] = args.lora_lr * fac
+        opt.param_groups[1]["lr"] = args.head_lr * fac
+        opt.zero_grad(set_to_none=True)
+
+        tx1 = tfk = 0.0
+        do_fk = (step >= 200) and ((step + 1) % int(args.fk_every) == 0)
+        do_dur = step % 4 == 0
+        for _ in range(accum):
+            c = names[int(rng.choice(len(names), p=probs))]
+            lengths = lens_map[c]
+            cands = rng.integers(len(lengths), size=args.batch * 8)
+            cands = cands[lengths[cands].argsort()]
+            bkt = int(rng.integers(8))
+            idx = cands[bkt * args.batch : (bkt + 1) * args.batch].tolist()
+            y, s3, mm, tids, tm, lg, yl = _collate(trains[c], idx, tok, dev)
+            bsz, sl, _ = y.shape
+            p_clean, pm, _ = pack_stride4_patches(y, mm)
+            m_len = p_clean.shape[1]
+            pmf = pm.float()
+
+            with torch.amp.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=(dev.type == "cuda")):
+                t_u = torch.rand(bsz, 1, device=dev) * 0.96
+                t_clip = torch.where(torch.rand(bsz, 1, device=dev) < 0.25, torch.zeros_like(t_u), t_u)
+                t_patch = t_clip.expand(bsz, m_len)
+                eps = sample_smooth_gp_noise((bsz, m_len, PATCH_DIM), device=dev, ell=model.gp_ell)
+                y_t = ((1.0 - t_patch[:, :, None]) * eps + t_patch[:, :, None] * p_clean) * pmf[:, :, None]
+                drop_m = torch.rand(bsz, device=dev) < float(args.uncond_drop)
+                x1_hat = model.forward_flow(tids, tm, lg, y_t, t_patch, pm, drop_text_mask=drop_m)["x1_hat"]
+                need_w = (1.0 - 0.5 * t_patch) * pmf
+                loss_x1 = (((x1_hat - p_clean).square() * part_w[None, None, :]).mean(dim=-1) * need_w).sum() / need_w.sum().clamp_min(1.0)
+                y_hat = unpack_stride4_patches(x1_hat, sl)
+                mf = mm.float()
+                if sl > 1:
+                    vm = (mm[:, 1:] & mm[:, :-1]).float()
+                    dv = (((y_hat[:, 1:] - y_hat[:, :-1]) - (y[:, 1:] - y[:, :-1])).square() * part_w[:96][None, None, :]).mean(dim=-1)
+                    loss_vel = (dv * vm).sum() / vm.sum().clamp_min(1.0)
+                else:
+                    loss_vel = loss_x1.new_zeros(())
+                loss_fk = loss_x1.new_zeros(())
+                if do_fk:
+                    pose_p = codec.decode(scale.inverse(y_hat, mm), mm).float()[:, 0::2]
+                    j76, lh21, rh21 = fk.forward_sparse(pose_p.reshape(-1, 133), chunk=1024)
+                    pst = extract_articulated_3d_state(j76.view(bsz, sl, 76, 3), lh21.view(bsz, sl, 21, 3), rh21.view(bsz, sl, 21, 3))
+                    gst = _unpack_3d_state(s3)
+                    den = mf.sum(dim=1).clamp_min(1.0)
+
+                    def _e3(a: torch.Tensor, g: torch.Tensor, sc: float) -> torch.Tensor:
+                        d = ((a - g).square().sum(dim=-1) + 1e-10).sqrt().mean(dim=-1) / sc
+                        return ((d * mf).sum(dim=1) / den).mean()
+
+                    p_hc = torch.cat([hand_canonical_frame(pst["lhand"]), hand_canonical_frame(pst["rhand"])], dim=-2)
+                    g_hc = torch.cat([hand_canonical_frame(gst["lhand"]), hand_canonical_frame(gst["rhand"])], dim=-2)
+                    loss_fk = 0.35 * _e3(pst["body"], gst["body"], 0.12) + 0.30 * _e3(pst["wrist"], gst["wrist"], 0.12) + 0.35 * _e3(p_hc, g_hc, 0.035)
+                loss_dur = ElasticDurationField.compute_loss(model.predict_duration(tids, tm, lg), yl, tm) if do_dur else loss_x1.new_zeros(())
+                total = loss_x1 + 0.35 * loss_vel + float(args.fk_weight) * loss_fk + 0.12 * loss_dur
+
+            (total / accum).backward()
+            tx1 += float(loss_x1.item()) / accum
+            tfk += float(loss_fk.item()) / accum
+
+        torch.nn.utils.clip_grad_norm_(trainable, 1.0)
+        opt.step()
+
+        if (step + 1) % args.interval == 0 or step + 1 == args.steps:
+            vr = _eval_val_multi()
+            if vr["macro"] < best_val:
+                best_val = vr["macro"]
+                best_step = step + 1
+                atomic_torch_save(
+                    {
+                        "model": model.trainable_state_dict(),
+                        "model_cfg": model_cfg,
+                        "stats": trains["csl"]["stats"],
+                        "seed": int(args.seed),
+                        "step": best_step,
+                        "val_score": best_val,
+                        "val_per_corpus": vr,
+                    },
+                    args.out_dir / f"{args.out_name}.pt",
+                )
+            print(
+                f"multi step={step+1:5d} tr_x1={tx1:.4f} tr_fk={tfk:.4f} "
+                f"| val(ph={vr['phoenix']:.3f}, csl={vr['csl']:.3f}, h2s={vr['how2sign']:.3f}, macro={vr['macro']:.3f}) "
+                f"best={best_val:.3f}@{best_step} ({time.monotonic()-t0:.1f}s)",
+                flush=True,
+            )
+
+
 def cmd_stage2(args: argparse.Namespace) -> None:
     """Stage 2: Differentiable K-step Smooth-GP Rollout + Strictly Proper M=2 3D Energy-Score Soft-DTW."""
     torch.set_num_threads(4)
@@ -625,6 +801,25 @@ def main() -> None:
     p1.add_argument("--fk-weight", type=float, default=0.40)
     p1.add_argument("--fk-every", type=int, default=2)
 
+    pm = sub.add_parser("train-multi")
+    pm.add_argument("root", type=Path)
+    pm.add_argument("out_dir", type=Path)
+    pm.add_argument("codec_pt", type=Path)
+    pm.add_argument("--init-ckpt", type=Path, default=None)
+    pm.add_argument("--out-name", default="bidiflow_qwen_multi")
+    pm.add_argument("--steps", type=int, default=14000)
+    pm.add_argument("--batch", type=int, default=8)
+    pm.add_argument("--grad-accum", type=int, default=2)
+    pm.add_argument("--interval", type=int, default=1000)
+    pm.add_argument("--seed", type=int, default=0)
+    pm.add_argument("--lora-r", type=int, default=32)
+    pm.add_argument("--lora-lr", type=float, default=1.5e-4)
+    pm.add_argument("--head-lr", type=float, default=3.0e-4)
+    pm.add_argument("--gp-ell", type=float, default=1.15)
+    pm.add_argument("--uncond-drop", type=float, default=0.12)
+    pm.add_argument("--fk-weight", type=float, default=0.40)
+    pm.add_argument("--fk-every", type=int, default=2)
+
     p_s2 = sub.add_parser("stage2")
     p_s2.add_argument("folder", type=Path)
     p_s2.add_argument("out_dir", type=Path)
@@ -661,6 +856,8 @@ def main() -> None:
     args = ap.parse_args()
     if args.cmd == "train":
         cmd_train(args)
+    elif args.cmd == "train-multi":
+        cmd_train_multi(args)
     elif args.cmd == "stage2":
         cmd_stage2(args)
     elif args.cmd == "eval-val":
