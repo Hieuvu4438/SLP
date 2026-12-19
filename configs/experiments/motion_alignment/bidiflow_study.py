@@ -30,6 +30,7 @@ from methods.motion_alignment.articulated_bridge_field.soft_dtw import (
 from methods.motion_alignment.bidiflow_llm import (
     PATCH_DIM,
     BiDiFlowLLM,
+    make_geo_feedback_fn,
     pack_stride4_patches,
     sample_smooth_gp_noise,
     unpack_stride4_patches,
@@ -518,13 +519,15 @@ def cmd_stage2(args: argparse.Namespace) -> None:
     tok = Qwen3TokenizerAdapter(DEFAULT_QWEN_PATH, max_length=128)
 
     model_cfg = dict(ck0["model_cfg"])
+    if args.enable_geo_feedback:
+        model_cfg["use_geo_feedback"] = True
     model = BiDiFlowLLM(DEFAULT_QWEN_PATH, **model_cfg).to(dev)
-    model.load_trainable_state_dict(ck0["model"])
+    model.load_trainable_state_dict(ck0["model"], allow_new_geo=bool(args.enable_geo_feedback))
     if args.grad_ckpt and hasattr(model.qwen, "gradient_checkpointing_enable"):
         model.qwen.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
     print(
         f"BiDiFlow-LLM Stage 2 initialized from {args.init_ckpt} "
-        f"(rollout_steps={args.rollout_steps}, batch={args.batch}x{args.grad_accum}, grad_ckpt={args.grad_ckpt}, es_beta={args.es_beta}, env_w={args.env_weight})",
+        f"(rollout_steps={args.rollout_steps}, geo_fb={model.use_geo_feedback}, batch={args.batch}x{args.grad_accum}, grad_ckpt={args.grad_ckpt}, es_beta={args.es_beta}, env_w={args.env_weight})",
         flush=True,
     )
 
@@ -561,7 +564,8 @@ def cmd_stage2(args: argparse.Namespace) -> None:
             ix = val_sub[st : st + 12]
             y, s3, mm, tids, tm, lg, _ = _collate(val, ix, tok, dev)
             _, pm, _ = pack_stride4_patches(y, mm)
-            p_gen = model.sample(tids, tm, lg, pm, steps=args.rollout_steps, cfg_scale=1.5, seed=st)
+            geo_fn_v = make_geo_feedback_fn(codec, scale, fk, mm) if model.use_geo_feedback else None
+            p_gen = model.sample(tids, tm, lg, pm, steps=args.rollout_steps, cfg_scale=1.5, seed=st, geo_fn=geo_fn_v)
             pst = _decode_state(p_gen, y.shape[1], mm)
             gst = _unpack_3d_state(s3)
             dtw_o = articulated_soft_dtw_divergence(pst, gst, mm, gamma=0.12, band=18, handshape_weight=0.30, use_divergence=True)
@@ -610,7 +614,10 @@ def cmd_stage2(args: argparse.Namespace) -> None:
                 lg2 = lg.repeat(2)
                 pm2 = pm.repeat(2, 1)
                 mm2 = mm.repeat(2, 1)
-                p_ab = model.rollout_differentiable(tids2, tm2, lg2, pm2, steps=args.rollout_steps, detach_steps=args.detach_steps)
+                geo_fn_tr = make_geo_feedback_fn(codec, scale, fk, mm2) if model.use_geo_feedback else None
+                p_ab = model.rollout_differentiable(
+                    tids2, tm2, lg2, pm2, steps=args.rollout_steps, detach_steps=args.detach_steps, geo_fn=geo_fn_tr
+                )
                 st_ab = _decode_state(p_ab, sl, mm2)
                 gst2 = {k: v.repeat(2, *([1] * (v.ndim - 1))) for k, v in gst.items()}
 
@@ -734,7 +741,8 @@ def cmd_eval_val(args: argparse.Namespace) -> None:
                 g = torch.Generator(device=dev).manual_seed(stable_sample_seed(f"{src}:{val['name'][idx_i]}", 0, draw_idx))
                 noises.append(sample_smooth_gp_noise((1, pln, PATCH_DIM), device=dev, ell=model.gp_ell, generator=g)[0])
             noise = pad_sequence(noises, batch_first=True).to(dev)
-            p_gen = model.sample(tids, tmask, lg, pmask, steps=args.steps_ode, cfg_scale=args.cfg_scale, noise=noise)
+            geo_fn_ev = make_geo_feedback_fn(codec, scale, fk, mmask) if model.use_geo_feedback else None
+            p_gen = model.sample(tids, tmask, lg, pmask, steps=args.steps_ode, cfg_scale=args.cfg_scale, noise=noise, geo_fn=geo_fn_ev)
             y_gen = unpack_stride4_patches(p_gen, int(tok_lens.max())) * mmask.float().unsqueeze(-1)
             poses = codec.decode(scale.inverse(y_gen, mmask), mmask).float().cpu().numpy()
             for row, nf in zip(poses, frames.tolist(), strict=True):
@@ -840,6 +848,7 @@ def main() -> None:
     p_s2.add_argument("--env-weight", type=float, default=0.16)
     p_s2.add_argument("--flow-weight", type=float, default=0.35)
     p_s2.add_argument("--handshape-weight", type=float, default=0.30)
+    p_s2.add_argument("--enable-geo-feedback", action="store_true")
     p_s2.add_argument("--uncond-drop", type=float, default=0.12)
 
     p2 = sub.add_parser("eval-val")

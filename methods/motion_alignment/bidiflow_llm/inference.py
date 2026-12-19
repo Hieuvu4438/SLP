@@ -16,9 +16,39 @@ from torch.nn.utils.rnn import pad_sequence
 from ..a4_latent_flow.flow import LatentStandardizer, stable_sample_seed
 from ..core.codec import build_codec
 from ..core.data import lang_to_id
+from ..core.geometry import DifferentiableSMPLXFK
 from ..core.optim import atomic_torch_save
+from ..kineflow_llm.kinematic_flow import extract_proprioceptive_3d
 from ..kineflow_llm.qwen_backbone import DEFAULT_QWEN_PATH, Qwen3TokenizerAdapter
-from .model import PATCH_DIM, BiDiFlowLLM, sample_smooth_gp_noise, unpack_stride4_patches
+from .model import (
+    PATCH_DIM,
+    BiDiFlowLLM,
+    pack_stride4_patches,
+    sample_smooth_gp_noise,
+    unpack_stride4_patches,
+)
+
+
+def make_geo_feedback_fn(codec, scale: LatentStandardizer, fk: DifferentiableSMPLXFK, mmask: torch.Tensor):
+    """Build MoGeFi-style closed-loop 3D Proprioceptive Geometric Feedback extractor [B, M, 300] from x1 patches."""
+    sl = int(mmask.shape[1])
+
+    @torch.no_grad()
+    def _geo_fn(x1_patches: torch.Tensor) -> torch.Tensor:
+        y_hat = unpack_stride4_patches(x1_patches.float(), sl) * mmask.float().unsqueeze(-1)
+        pose_s = codec.decode(scale.inverse(y_hat, mmask), mmask).float()[:, 0::2]
+        bsz = pose_s.shape[0]
+        j76, lh21, rh21 = fk.forward_sparse(pose_s.reshape(-1, 133), chunk=1024)
+        prop = extract_proprioceptive_3d(
+            j76.view(bsz, sl, 76, 3),
+            lh21.view(bsz, sl, 21, 3),
+            rh21.view(bsz, sl, 21, 3),
+            mmask,
+        )  # [B, sl, 150]
+        geo_patches, _, _ = pack_stride4_patches(prop, mmask)  # [B, M, 300]
+        return geo_patches
+
+    return _geo_fn
 
 
 def pack_bidiflow_checkpoint(
@@ -83,6 +113,7 @@ class BiDiFlowSigner:
         self.model = BiDiFlowLLM(self.qwen_path, **bf["model_cfg"]).to(self.device).eval()
         self.model.load_trainable_state_dict(bf["model"])
         self.model.requires_grad_(False)
+        self.fk = DifferentiableSMPLXFK().to(self.device).eval() if self.model.use_geo_feedback else None
 
     @torch.no_grad()
     def generate(
@@ -136,6 +167,7 @@ class BiDiFlowSigner:
                 )
             noise = pad_sequence(noises, batch_first=True).to(self.device)
 
+            geo_fn = make_geo_feedback_fn(self.codec, self.scale, self.fk, mmask) if self.fk is not None else None
             p_gen = self.model.sample(
                 tids,
                 tmask,
@@ -145,6 +177,7 @@ class BiDiFlowSigner:
                 cfg_scale=w_cfg,
                 cfg_interval=(float(lo_t), float(hi_t)),
                 noise=noise,
+                geo_fn=geo_fn,
             )
             y_gen = unpack_stride4_patches(p_gen, int(tok_lens.max())) * mmask.float().unsqueeze(-1)
             poses = self.codec.decode(self.scale.inverse(y_gen, mmask), mmask).float().cpu().numpy()

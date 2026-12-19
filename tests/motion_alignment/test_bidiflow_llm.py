@@ -73,3 +73,19 @@ def test_smooth_gp_prior_and_bidiflow_padding_invariance_and_sampling():
     y_tr.square().mean().backward()
     lora_grads = [p.grad.abs().sum().item() for n, p in model.named_parameters() if ".lora_" in n and p.grad is not None]
     assert lora_grads and max(lora_grads) > 0.0
+
+    # 7. MoGeFi 3D Geometric Feedback adapter: zero-init identity loading from non-geo ckpt + gradient flow
+    model_geo = BiDiFlowLLM(
+        None, lora_r=4, lora_alpha=8.0, lora_dropout=0.0, use_geo_feedback=True, geo_dim=150, qwen_config_override=tiny_qcfg
+    ).eval()
+    model_geo.load_state_dict(model.state_dict(), strict=False)
+    model_geo.load_trainable_state_dict(sd, allow_new_geo=True)
+    dummy_geo = lambda x1: torch.ones(x1.shape[0], x1.shape[1], 300)  # noqa: E731
+    y_geo0 = model_geo.sample(tids, tmask, lang, pm, steps=4, cfg_scale=1.0, noise=eps, geo_fn=dummy_geo)
+    assert torch.allclose(y_geo0, y_samp, atol=1e-5)  # exact identity at zero-init!
+
+    model_geo.train()
+    y_geo_tr = model_geo.rollout_differentiable(tids, tmask, lang, pm, steps=4, noise=eps, geo_fn=dummy_geo)
+    y_geo_tr.square().mean().backward()
+    geo_grads = [p.grad.abs().sum().item() for p in model_geo.geo_in.parameters() if p.grad is not None]
+    assert geo_grads and max(geo_grads) > 0.0

@@ -18,6 +18,8 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
+from typing import Callable
+
 import torch
 import torch.nn.functional as F
 from torch import Tensor, nn
@@ -97,10 +99,14 @@ class BiDiFlowLLM(nn.Module):
         lora_dropout: float = 0.05,
         num_langs: int = 3,
         gp_ell: float = 1.15,
+        use_geo_feedback: bool = False,
+        geo_dim: int = 150,
         qwen_config_override: dict | None = None,
     ):
         super().__init__()
         self.gp_ell = float(gp_ell)
+        self.use_geo_feedback = bool(use_geo_feedback)
+        self.geo_dim = int(geo_dim)
         if qwen_config_override is not None:
             self.qwen = Qwen3Model(Qwen3Config(**qwen_config_override))
         else:
@@ -133,6 +139,19 @@ class BiDiFlowLLM(nn.Module):
             nn.SiLU(),
             nn.Linear(dim, dim),
         )
+        # Optional MoGeFi-style closed-loop 3D Proprioceptive Geometric Feedback adapter (strictly zero-init!)
+        if self.use_geo_feedback:
+            g_patch_dim = PATCH_TOKENS * self.geo_dim
+            self.geo_in = nn.Sequential(
+                nn.LayerNorm(g_patch_dim),
+                nn.Linear(g_patch_dim, dim),
+                nn.SiLU(),
+                nn.Linear(dim, dim),
+            )
+            nn.init.zeros_(self.geo_in[-1].weight)
+            nn.init.zeros_(self.geo_in[-1].bias)
+        else:
+            self.geo_in = None
         # AdaLN-style lightweight output head projecting Qwen3 hidden states back to clean x1 patch [192]
         self.out_norm = nn.LayerNorm(dim)
         self.out_time = nn.Sequential(nn.Linear(64, dim), nn.SiLU(), nn.Linear(dim, dim * 2))
@@ -161,9 +180,14 @@ class BiDiFlowLLM(nn.Module):
             if not (k.startswith("qwen.") and ".lora_" not in k)
         }
 
-    def load_trainable_state_dict(self, state: dict[str, Tensor]) -> None:
+    def load_trainable_state_dict(self, state: dict[str, Tensor], *, allow_new_geo: bool = False) -> None:
         missing, unexpected = self.load_state_dict(state, strict=False)
-        bad = [k for k in missing if not (k.startswith("qwen.") and ".lora_" not in k)]
+        bad = [
+            k
+            for k in missing
+            if not (k.startswith("qwen.") and ".lora_" not in k)
+            and not (allow_new_geo and k.startswith("geo_in."))
+        ]
         if unexpected or bad:
             raise ValueError(f"BiDiFlowLLM state mismatch: unexpected={unexpected[:5]}, missing={bad[:5]}")
 
@@ -197,13 +221,15 @@ class BiDiFlowLLM(nn.Module):
         patch_mask: Tensor,
         *,
         drop_text_mask: Tensor | None = None,
+        geo_patch: Tensor | None = None,
     ) -> dict[str, Tensor]:
-        """Joint 28-layer bidirectional pass over [Text | SEP | Motion_t] -> clean patch prediction x1_hat [B, M, 192].
+        """Joint 28-layer bidirectional pass over [Text | SEP | Motion_t (+ 3D Geo Feedback)] -> x1_hat [B, M, 192].
 
         Args:
             y_t:       [B, M, 192] noisy continuous stride-4 motion patches
             t_patch:   [B, M] per-patch flow progress in [0, 1] (0=GP prior, 1=clean)
             patch_mask:[B, M] bool valid patch mask
+            geo_patch: Optional [B, M, 2*geo_dim] 3D proprioceptive geometric feedback from previous ODE step
         """
         bsz, m_len, _ = y_t.shape
         dev = y_t.device
@@ -219,7 +245,10 @@ class BiDiFlowLLM(nn.Module):
         m_lens = pm.float().sum(dim=1, keepdim=True).clamp_min(1.0)
         phi = ((torch.arange(m_len, device=dev, dtype=torch.float32)[None] + 0.5) / m_lens).clamp(0.0, 1.0)
         p_emb = _timestep_embed(phi.reshape(-1), 16).view(bsz, m_len, 16)
-        mot_emb = self.motion_in(torch.cat([y_t.float(), t_emb, p_emb], dim=-1)) * pm.float().unsqueeze(-1)
+        mot_emb = self.motion_in(torch.cat([y_t.float(), t_emb, p_emb], dim=-1))
+        if self.geo_in is not None and geo_patch is not None:
+            mot_emb = mot_emb + self.geo_in(geo_patch.float())
+        mot_emb = mot_emb * pm.float().unsqueeze(-1)
 
         # Pack [valid_text_i, sep_i, valid_motion_i] contiguously so RoPE is 100% padding-invariant!
         seqs, mot_starts, lens = [], [], []
@@ -264,8 +293,9 @@ class BiDiFlowLLM(nn.Module):
         steps: int = 4,
         noise: Tensor | None = None,
         detach_steps: int = 0,
+        geo_fn: Callable[[Tensor], Tensor] | None = None,
     ) -> Tensor:
-        """Differentiable K-step Smooth-GP ODE rollout (cfg=1.0) for end-to-end 3D Energy-Score Soft-DTW training."""
+        """Differentiable K-step Smooth-GP ODE rollout (cfg=1.0) with optional MoGeFi 3D Geometric Feedback."""
         bsz, m_len = patch_mask.shape
         dev = patch_mask.device
         pm = patch_mask.to(torch.bool)
@@ -277,20 +307,24 @@ class BiDiFlowLLM(nn.Module):
             y = noise.float() * pmf
 
         grid = torch.linspace(0.0, 1.0, int(steps) + 1, device=dev, dtype=torch.float32)
+        geo_patch: Tensor | None = None
         for k in range(int(steps)):
             t_scalar = float(grid[k].item())
             dt = float((grid[k + 1] - grid[k]).item())
             t_mat = torch.full((bsz, m_len), t_scalar, device=dev, dtype=torch.float32)
             if k < int(detach_steps):
                 with torch.no_grad():
-                    x1 = self.forward_flow(text_ids, text_mask, lang_ids, y, t_mat, pm)["x1_hat"]
+                    x1 = self.forward_flow(text_ids, text_mask, lang_ids, y, t_mat, pm, geo_patch=geo_patch)["x1_hat"]
             else:
-                x1 = self.forward_flow(text_ids, text_mask, lang_ids, y, t_mat, pm)["x1_hat"]
+                x1 = self.forward_flow(text_ids, text_mask, lang_ids, y, t_mat, pm, geo_patch=geo_patch)["x1_hat"]
             if k == int(steps) - 1:
                 y = x1 * pmf
             else:
                 denom = max(1.0 - t_scalar, 1e-4)
                 y = (y + dt * (x1 - y) / denom) * pmf
+                if self.geo_in is not None and geo_fn is not None:
+                    with torch.no_grad():
+                        geo_patch = geo_fn(x1.detach())
         return y
 
     @torch.no_grad()
@@ -306,8 +340,9 @@ class BiDiFlowLLM(nn.Module):
         cfg_interval: tuple[float, float] = (0.10, 0.90),
         noise: Tensor | None = None,
         seed: int = 0,
+        geo_fn: Callable[[Tensor], Tensor] | None = None,
     ) -> Tensor:
-        """K-step Bidirectional Clean-Sample Flow sampling from Smooth GP Prior with Limited-Interval CFG."""
+        """K-step Bidirectional Clean-Sample Flow sampling from Smooth GP Prior with Limited-Interval CFG + optional 3D Geo Feedback."""
         bsz, m_len = patch_mask.shape
         dev = patch_mask.device
         pm = patch_mask.to(torch.bool)
@@ -323,15 +358,18 @@ class BiDiFlowLLM(nn.Module):
         w = float(cfg_scale)
         lo_t, hi_t = float(cfg_interval[0]), float(cfg_interval[1])
         null_drop = torch.ones(bsz, dtype=torch.bool, device=dev)
+        geo_patch: Tensor | None = None
 
         for k in range(int(steps)):
             t_scalar = float(grid[k].item())
             dt = float((grid[k + 1] - grid[k]).item())
             t_mat = torch.full((bsz, m_len), t_scalar, device=dev, dtype=torch.float32)
 
-            x1_c = self.forward_flow(text_ids, text_mask, lang_ids, y, t_mat, pm)["x1_hat"]
+            x1_c = self.forward_flow(text_ids, text_mask, lang_ids, y, t_mat, pm, geo_patch=geo_patch)["x1_hat"]
             if w != 1.0 and lo_t <= t_scalar <= hi_t:
-                x1_u = self.forward_flow(text_ids, text_mask, lang_ids, y, t_mat, pm, drop_text_mask=null_drop)["x1_hat"]
+                x1_u = self.forward_flow(
+                    text_ids, text_mask, lang_ids, y, t_mat, pm, drop_text_mask=null_drop, geo_patch=geo_patch
+                )["x1_hat"]
                 x1 = (x1_u + w * (x1_c - x1_u)) * pmf
             else:
                 x1 = x1_c
@@ -341,4 +379,6 @@ class BiDiFlowLLM(nn.Module):
             else:
                 denom = max(1.0 - t_scalar, 1e-4)
                 y = (y + dt * (x1 - y) / denom) * pmf
+                if self.geo_in is not None and geo_fn is not None:
+                    geo_patch = geo_fn(x1)
         return y
