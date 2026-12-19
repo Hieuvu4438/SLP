@@ -60,3 +60,16 @@ def test_smooth_gp_prior_and_bidiflow_padding_invariance_and_sampling():
     y_gen = model.sample(tids, tmask, lang, pm, steps=6, cfg_scale=1.75, seed=7)
     assert y_gen.shape == (2, 6, PATCH_DIM) and torch.isfinite(y_gen).all()
     assert y_gen[0, 4:].abs().sum().item() == 0.0
+
+    # 6. Differentiable rollout matches cfg=1.0 sample bit-for-bit AND backprops with gradient checkpointing
+    eps = sample_smooth_gp_noise((2, 6, PATCH_DIM), device="cpu", ell=1.15)
+    y_samp = model.sample(tids, tmask, lang, pm, steps=4, cfg_scale=1.0, noise=eps)
+    y_diff = model.rollout_differentiable(tids, tmask, lang, pm, steps=4, noise=eps)
+    assert torch.allclose(y_samp, y_diff, atol=1e-5)
+
+    model.train()
+    model.qwen.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+    y_tr = model.rollout_differentiable(tids, tmask, lang, pm, steps=4, noise=eps)
+    y_tr.square().mean().backward()
+    lora_grads = [p.grad.abs().sum().item() for n, p in model.named_parameters() if ".lora_" in n and p.grad is not None]
+    assert lora_grads and max(lora_grads) > 0.0

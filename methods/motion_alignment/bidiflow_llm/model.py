@@ -254,6 +254,45 @@ class BiDiFlowLLM(nn.Module):
         x1_hat = self.out_head(h_mod) * pm.float().unsqueeze(-1)
         return {"x1_hat": x1_hat, "h_mot": h_mot}
 
+    def rollout_differentiable(
+        self,
+        text_ids: Tensor,
+        text_mask: Tensor,
+        lang_ids: Tensor,
+        patch_mask: Tensor,
+        *,
+        steps: int = 4,
+        noise: Tensor | None = None,
+        detach_steps: int = 0,
+    ) -> Tensor:
+        """Differentiable K-step Smooth-GP ODE rollout (cfg=1.0) for end-to-end 3D Energy-Score Soft-DTW training."""
+        bsz, m_len = patch_mask.shape
+        dev = patch_mask.device
+        pm = patch_mask.to(torch.bool)
+        pmf = pm.float().unsqueeze(-1)
+
+        if noise is None:
+            y = sample_smooth_gp_noise((bsz, m_len, PATCH_DIM), device=dev, ell=self.gp_ell) * pmf
+        else:
+            y = noise.float() * pmf
+
+        grid = torch.linspace(0.0, 1.0, int(steps) + 1, device=dev, dtype=torch.float32)
+        for k in range(int(steps)):
+            t_scalar = float(grid[k].item())
+            dt = float((grid[k + 1] - grid[k]).item())
+            t_mat = torch.full((bsz, m_len), t_scalar, device=dev, dtype=torch.float32)
+            if k < int(detach_steps):
+                with torch.no_grad():
+                    x1 = self.forward_flow(text_ids, text_mask, lang_ids, y, t_mat, pm)["x1_hat"]
+            else:
+                x1 = self.forward_flow(text_ids, text_mask, lang_ids, y, t_mat, pm)["x1_hat"]
+            if k == int(steps) - 1:
+                y = x1 * pmf
+            else:
+                denom = max(1.0 - t_scalar, 1e-4)
+                y = (y + dt * (x1 - y) / denom) * pmf
+        return y
+
     @torch.no_grad()
     def sample(
         self,
