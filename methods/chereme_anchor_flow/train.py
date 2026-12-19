@@ -539,10 +539,15 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                         + 0.04 * ((da * s2f).sum(dim=1) / den).mean()
                     )
 
-                # 4. Calibrated Non-Regressive Duration loss once per optimizer step (zero wasted microbatch passes!)
+                # 4. Calibrated Non-Regressive Duration loss on an UNBUCKETED random batch (true variance across short/med/long!)
                 if acc_i == 0:
-                    dur_out = llm.predict_duration(tids, tm, lg)
-                    l_dur = llm.duration_field.compute_loss(dur_out, yl, tm)
+                    dur_ix = rng.integers(len(lens_map[c]), size=min(48, len(lens_map[c]))).tolist()
+                    dur_texts = [trains[c]["texts"][i] for i in dur_ix]
+                    dur_tids, dur_tm = tok.encode_batch(dur_texts, device=dev)
+                    dur_lg = torch.tensor([trains[c]["lang"][i] for i in dur_ix], dtype=torch.long, device=dev)
+                    dur_yl = torch.tensor([len(trains[c]["y"][i]) for i in dur_ix], dtype=torch.long, device=dev)
+                    dur_out = llm.predict_duration(dur_tids, dur_tm, dur_lg)
+                    l_dur = llm.duration_field.compute_loss(dur_out, dur_yl, dur_tm)
                 else:
                     l_dur = l_x1.new_zeros(())
 
@@ -962,8 +967,13 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
                 need_w = (1.0 - 0.5 * t_mat) * pmf
                 l_flow = (((x1_h - y).square() * part_w[None, None, :]).mean(dim=-1) * need_w).sum() / need_w.sum().clamp_min(1.0)
 
-                # 4. Calibrated Duration Anchor
-                l_dur = llm.duration_field.compute_loss(llm.predict_duration(tids, tm, lg), yl, tm)
+                # 4. Calibrated Duration Anchor on an UNBUCKETED random batch (prevents bucket std collapse!)
+                dur_ix = rng.integers(len(lens), size=min(48, len(lens))).tolist()
+                dur_texts = [train["texts"][i] for i in dur_ix]
+                dur_tids, dur_tm = tok.encode_batch(dur_texts, device=dev)
+                dur_lg = torch.tensor([train["lang"][i] for i in dur_ix], dtype=torch.long, device=dev)
+                dur_yl = torch.tensor([len(train["y"][i]) for i in dur_ix], dtype=torch.long, device=dev)
+                l_dur = llm.duration_field.compute_loss(llm.predict_duration(dur_tids, dur_tm, dur_lg), dur_yl, dur_tm)
 
                 total = (
                     l_dtw

@@ -30,14 +30,16 @@ from transformers import AutoTokenizer, Qwen3Config, Qwen3Model
 
 DEFAULT_QWEN_PATH = "third_party/MaDiS/deps/Qwen3-0.6B-Base-en-zh-de"
 
-# 6-step Soft-Re-Anchored Coarse-to-Fine Schedule: rows are steps 0..6, cols are (anchor m%4==0, mid m%4==2, fine m%2==1)
+# 6-step Text-First Gentle Anchor-Led Coarse-to-Fine Schedule:
+# Step 0 is 100% text-grounded; steps 1-4 gently lead coarse sign anchors ahead of mid/fine patches
+# without creating a clean-neighbor text-bypass shortcut during training!
 STAGGERED_SCHEDULE_6: tuple[tuple[float, float, float], ...] = (
     (0.00, 0.00, 0.00),
-    (0.45, 0.20, 0.10),
-    (0.85, 0.50, 0.30),
-    (0.92, 0.80, 0.60),
-    (0.96, 0.95, 0.85),
-    (0.98, 0.98, 0.95),
+    (0.35, 0.22, 0.16),
+    (0.65, 0.48, 0.36),
+    (0.85, 0.74, 0.64),
+    (0.95, 0.90, 0.85),
+    (0.98, 0.97, 0.95),
     (1.00, 1.00, 1.00),
 )
 
@@ -97,39 +99,33 @@ def sample_staggered_training_times(
     *,
     uniform_only: bool = False,
 ) -> Tensor:
-    """Sample per-token training progress t_mat [B, M] in [0, 0.98] aligned with Staggered ACF inference.
+    """Sample per-token training progress t_mat [B, M] in [0, 0.96] with ZERO clean-neighbor text-bypass!
 
     Mixes:
-      - 55% staggered coarse-to-fine progress curve (interpolating STAGGERED_SCHEDULE_6 + small jitter)
-      - 25% exact t = 0.0 pure text-only grounding (zero motion-context shortcut!)
-      - 20% independent per-token Diffusion Forcing U(0, 0.96) (supports arbitrary anchor masks & CA-GET)
+      - 40% exact t = 0.0 pure text-only grounding (forces 100% text reading across all 28 Qwen3 layers!)
+      - 40% uniform clip-level flow t ~ U(0, 0.96) (equal noise across all tokens -> zero neighbor copy!)
+      - 20% gentle anchor-led staggered flow (t_anchor=t, t_mid=0.75*t, t_fine=0.58*t, t ~ U(0, 0.88))
     """
     if uniform_only:
         t_u = torch.rand((bsz, 1), device=device) * 0.96
-        zero = torch.rand((bsz, 1), device=device) < 0.25
+        zero = torch.rand((bsz, 1), device=device) < 0.35
         return torch.where(zero, torch.zeros_like(t_u), t_u).expand(bsz, m_len)
 
-    sched = torch.tensor(STAGGERED_SCHEDULE_6, device=device, dtype=torch.float32)  # [7, 3]
-    scales = token_scale_ids(m_len, device)  # [M]
-    n_seg = sched.shape[0] - 1
+    scales = token_scale_ids(m_len, device)  # [M] in {0, 1, 2}
+    scale_mult = torch.tensor([1.0, 0.75, 0.58], device=device, dtype=torch.float32)
 
-    # 1. Staggered curve samples
-    u = torch.rand((bsz,), device=device) * (n_seg - 0.15)  # avoid exact 1.0 everywhere
-    idx0 = u.floor().long().clamp(0, n_seg - 1)
-    frac = (u - idx0.float()).unsqueeze(-1)  # [B, 1]
-    t_scale = sched[idx0] * (1.0 - frac) + sched[idx0 + 1] * frac  # [B, 3]
-    t_stag = t_scale[:, scales]  # [B, M]
-    t_stag = (t_stag + (torch.rand_like(t_stag) - 0.5) * 0.08).clamp(0.0, 0.98)
-
-    # 2. Pure t = 0.0 text-only grounding
+    # 1. Pure t = 0.0 text-only grounding (40%)
     t_zero = torch.zeros((bsz, m_len), device=device, dtype=torch.float32)
 
-    # 3. Independent per-token Diffusion Forcing
-    t_df = torch.rand((bsz, m_len), device=device, dtype=torch.float32) * 0.96
+    # 2. Uniform clip-level flow (40%)
+    t_unif = (torch.rand((bsz, 1), device=device) * 0.96).expand(bsz, m_len)
+
+    # 3. Gentle anchor-led staggered flow (20%)
+    t_base = torch.rand((bsz, 1), device=device) * 0.88
+    t_stag = (t_base * scale_mult[scales].unsqueeze(0)).clamp(0.0, 0.96)
 
     mode = torch.rand((bsz, 1), device=device)
-    t_mat = torch.where(mode < 0.55, t_stag, torch.where(mode < 0.80, t_zero, t_df))
-    return t_mat
+    return torch.where(mode < 0.40, t_zero, torch.where(mode < 0.80, t_unif, t_stag))
 
 
 def build_bidirectional_4d_mask(valid_mask: Tensor, dtype: torch.dtype) -> Tensor:
@@ -319,6 +315,9 @@ class CheremeAnchorFlowLLM(nn.Module):
         super().__init__()
         self.latent_dim = int(latent_dim)
         self.train_mode = str(train_mode)
+        self.lora_r = int(lora_r)
+        self.lora_alpha = float(lora_alpha)
+        self.lora_dropout = float(lora_dropout)
         self.gp_ell = float(gp_ell)
 
         if qwen_config_override is not None:
@@ -392,6 +391,9 @@ class CheremeAnchorFlowLLM(nn.Module):
         return {
             "latent_dim": self.latent_dim,
             "train_mode": self.train_mode,
+            "lora_r": self.lora_r,
+            "lora_alpha": self.lora_alpha,
+            "lora_dropout": self.lora_dropout,
             "gp_ell": self.gp_ell,
         }
 
@@ -404,7 +406,7 @@ class CheremeAnchorFlowLLM(nn.Module):
             if self.train_mode == "full_transformer" and k == "qwen.embed_tokens.weight":
                 continue
             t = v.detach().cpu()
-            if bf16_backbone and k.startswith("qwen.") and t.is_floating_point():
+            if bf16_backbone and self.train_mode != "lora" and k.startswith("qwen.") and t.is_floating_point():
                 t = t.to(torch.bfloat16)
             else:
                 t = t.clone()
