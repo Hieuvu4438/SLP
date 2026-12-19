@@ -12,9 +12,11 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 import json
 import subprocess
 import time
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -49,6 +51,8 @@ from methods.motion_alignment.unipropflow import (
 )
 from slp.data.sign_smplx import load_sign_smplx_split
 from slp.evaluation import evaluate
+from slp.evaluation.metrics import cluster_bootstrap_ci, soke_protocol_scores
+from slp.utils.git import git_info
 from slp.utils.seed import set_seed
 
 CORPORA = {
@@ -471,6 +475,151 @@ def cmd_eval_lora(args: argparse.Namespace) -> None:
     print(f"[{tag}] " + json.dumps(scores, indent=2), flush=True)
 
 
+@torch.no_grad()
+def cmd_eval_test(args: argparse.Namespace) -> None:
+    """Official frozen test evaluation for LexiPropFlow + mBART-LoRA (logged to results/test_access_log.jsonl)."""
+    torch.set_num_threads(3)
+    dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    set_seed(0, True)
+    ws = Path("/home/haipd/SLP")
+    git = git_info()
+
+    uc = torch.load(args.codec_pt, map_location="cpu", weights_only=True)
+    ck = torch.load(args.ckpt, map_location="cpu", weights_only=True)
+    cfg = yaml.safe_load(Path(CORPORA[args.corpus]).read_text())
+    sp = load_sign_smplx_split(cfg, "test")
+    ids = [it["name"] for it in sp.inputs]
+    texts_all = [it["text"] for it in sp.inputs]
+    targets = [sp.targets[i] for i in range(len(sp.inputs))]
+
+    codec = build_codec(uc["codec_cfg"]).to(dev).eval()
+    codec.load_state_dict(uc["codec"], strict=True)
+    scale = LatentStandardizer(dim=int(codec.latent_dim)).to(dev)
+    scale.load_state_dict(uc["standardizer"], strict=True)
+    fk = DifferentiableSMPLXFK().to(dev).eval()
+
+    tc = uc["text_cfg"]
+    text_enc = FrozenTextEncoder(
+        backend=tc["backend"],
+        pretrained=tc.get("pretrained", "facebook/mbart-large-cc25"),
+        revision=tc.get("revision"),
+        max_tokens=int(tc.get("max_tokens", 288)),
+        languages=tuple(tc.get("languages", ("de_DE", "zh_CN", "en_XX"))),
+    ).to(dev)
+    assert text_enc.encoder is not None
+    lcfg = ck["mbart_lora_cfg"]
+    inject_mbart_top_lora(text_enc.encoder, start_layer=lcfg["start_layer"], r=lcfg["r"], alpha=lcfg["alpha"])
+    text_enc.encoder.load_state_dict(ck["mbart_lora"], strict=False)
+    text_enc.encoder.eval()
+
+    tr = LexiPropFlowTransducer(**ck["arch"]).to(dev).eval()
+    tr.load_state_dict(ck["transducer"], strict=True)
+    fl = ArticulatedKinematicFlowHead(**ck["flow_arch"]).to(dev).eval()
+    fl.load_state_dict(ck["flow_head"], strict=True)
+
+    from methods.motion_alignment.core.data import lang_to_id
+
+    def _run_draw(draw_idx: int) -> list[np.ndarray]:
+        preds: list[np.ndarray] = []
+        for st in range(0, len(sp.inputs), 32):
+            chunk = sp.inputs[st : st + 32]
+            texts = [str(it["text"]) for it in chunk]
+            lg = torch.tensor([lang_to_id(it.get("lang"), it.get("src")) for it in chunk], dtype=torch.long, device=dev)
+            txt, tmask = mbart_encode_differentiable(text_enc, texts, lg, dev)
+            h_t, _ = tr.encode_text(txt, tmask, lg)
+            frames, psi = tr.duration_field.predict_frames(h_t, tmask, lg, stride=int(codec.stride))
+            tok_lens = (frames // int(codec.stride)).clamp_min(2)
+            mmask = torch.arange(int(tok_lens.max()), device=dev)[None] < tok_lens[:, None]
+            out = tr.decode_states(h_t, tmask, lg, mmask, text_phase=psi)
+
+            z_u = mu_u = None
+            if float(args.cfg_scale) != 1.0:
+                ntxt, nmask = make_null_text(txt, tmask)
+                h_u, dur_u = tr.encode_text(ntxt, nmask, lg)
+                st_u = tr.decode_states(h_u, nmask, lg, mmask, text_phase=dur_u["psi"])
+                z_u, mu_u = st_u["z_kin"], st_u["mu_anchor"]
+
+            noises = []
+            for it, ln in zip(chunk, tok_lens.tolist(), strict=True):
+                g = torch.Generator().manual_seed(stable_sample_seed(f"{it.get('src', args.corpus)}:{it['name']}", 0, draw_idx))
+                noises.append(torch.randn(ln, 96, generator=g))
+            noise = pad_sequence(noises, batch_first=True).to(dev)
+            y = sample_rollout_cfg(
+                fl, out["z_kin"], out["mu_anchor"], mmask,
+                z_uncond=z_u, mu_uncond=mu_u, cfg_scale=float(args.cfg_scale),
+                noise=noise, steps=4, sigma_body=args.sigma_body, sigma_hand=args.sigma_hand,
+                codec=codec, scale=scale, fk=fk, use_feedback=True, detach_feedback=True,
+            )
+            poses = codec.decode(scale.inverse(y, mmask), mmask).float().cpu().numpy()
+            for row, nf in zip(poses, frames.tolist(), strict=True):
+                preds.append(np.ascontiguousarray(row[:nf], dtype=np.float32))
+        return preds
+
+    preds = _run_draw(0)
+    preds_d2 = _run_draw(1)
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    pred_dir = args.out_dir / "run"
+    pred_dir.mkdir(exist_ok=True)
+    npz_path = pred_dir / "predictions.npz"
+    np.savez(npz_path, **dict(zip(ids, preds, strict=True)))
+
+    scores = evaluate(
+        preds, targets,
+        [
+            "soke_dtw_jpe_hand", "soke_dtw_jpe_body", "soke_dtw_jpe_all",
+            "soke_dtw_pa_jpe_hand", "soke_dtw_pa_jpe_body", "soke_dtw_pa_jpe_body_ua",
+            "soke_speed_ratio_hand", "soke_speed_ratio_body", "soke_accel_ratio_hand", "soke_accel_ratio_body",
+        ],
+    )
+    gt_f = np.asarray([len(t) for t in targets], dtype=np.float64)
+    pr_f = np.asarray([len(p) for p in preds], dtype=np.float64)
+    scores["dur_mae_frames"] = float(np.abs(pr_f - gt_f).mean())
+    scores["dur_len_ratio"] = float(pr_f.mean() / gt_f.mean())
+    scores.update(compute_realism_audit(preds, targets, fk, preds_draw2=preds_d2, device=dev))
+
+    per = soke_protocol_scores(preds, targets)
+    per_arrays = {"body": per["jpe_body"], "hand": 0.5 * (per["jpe_lhand"] + per["jpe_rhand"]), "all": per["jpe_all"]}
+    np.savez(pred_dir / "per_clip.npz", **per_arrays, lengths=list(map(len, preds)))
+
+    manifest = {"corpus": args.corpus, "split": "test", "ids": ids, "texts": texts_all, "runs": {"lexi_lora": str(pred_dir.resolve())}}
+    (args.out_dir / "manifest.json").write_text(json.dumps(manifest))
+    subprocess.run(
+        [str(ws / "third_party/MaDiS/.venv/bin/python"), str(ws / "configs/experiments/motion_alignment/eval_frozen.py"), "--score-archives", "--workspace", str(ws), "--out", str(args.out_dir.resolve())],
+        check=True, stdout=(args.out_dir / "siclip.log").open("w"), stderr=subprocess.STDOUT,
+    )
+    clip_res = json.loads((args.out_dir / "siclip.json").read_text())
+    scores.update(clip_res["scores"]["lexi_lora"]["recall"])
+    per_arrays["R@1"] = 100.0 * (np.asarray(clip_res["scores"]["lexi_lora"]["ranks_zero_based"]) == 0)
+
+    clusters = [t.strip() for t in texts_all]
+    batch_groups = np.arange(len(ids)) // int(clip_res["batch_size"])
+    paired_vs = {}
+    if args.lexi_base_dir is not None and (args.lexi_base_dir / "run/per_clip.npz").is_file():
+        b_per = np.load(args.lexi_base_dir / "run/per_clip.npz")
+        b_clip = json.loads((args.lexi_base_dir / "siclip.json").read_text())["scores"]["lexipropflow"]
+        b_r1 = 100.0 * (np.asarray(b_clip["ranks_zero_based"]) == 0)
+        paired_vs["lexipropflow_frozen_mbart"] = {
+            "body": cluster_bootstrap_ci(per_arrays["body"] - b_per["body"], clusters, n_boot=10000)[:3],
+            "hand": cluster_bootstrap_ci(per_arrays["hand"] - b_per["hand"], clusters, n_boot=10000)[:3],
+            "all": cluster_bootstrap_ci(per_arrays["all"] - b_per["all"], clusters, n_boot=10000)[:3],
+            "R@1": cluster_bootstrap_ci(per_arrays["R@1"] - b_r1, batch_groups, n_boot=10000)[:3],
+        }
+
+    with args.ckpt.open("rb") as f:
+        sha = hashlib.file_digest(f, "sha256").hexdigest()
+    with (ws / "results/test_access_log.jsonl").open("a") as f:
+        f.write(json.dumps({
+            "time": datetime.now().isoformat(timespec="seconds"), "event": "evaluated",
+            "method": "motion_alignment", "submethod": "lexipropflow_mbart_lora",
+            "data": f"{args.corpus}_smplx", "seed": 0, "commit": git["commit"],
+            "experiment": f"{args.corpus}_frozen_lexipropflow_mbart_lora_test",
+            "run_dir": str(args.out_dir), "checkpoint_sha256": sha, "n": len(ids), "metrics": scores,
+        }) + "\n")
+    summary = {"corpus": args.corpus, "split": "test", "n": len(ids), "metrics": scores, "paired_delta_ci95_vs": paired_vs}
+    (args.out_dir / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+    print(json.dumps(summary, indent=2), flush=True)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -504,11 +653,23 @@ def main() -> None:
     p2.add_argument("--cfg-scale", type=float, default=1.0)
     p2.add_argument("--tag", required=True)
 
+    p3 = sub.add_parser("eval-test")
+    p3.add_argument("out_dir", type=Path)
+    p3.add_argument("codec_pt", type=Path)
+    p3.add_argument("ckpt", type=Path)
+    p3.add_argument("--corpus", choices=list(CORPORA), required=True)
+    p3.add_argument("--sigma-body", type=float, default=0.28)
+    p3.add_argument("--sigma-hand", type=float, default=0.55)
+    p3.add_argument("--cfg-scale", type=float, default=1.0)
+    p3.add_argument("--lexi-base-dir", type=Path, default=None)
+
     args = ap.parse_args()
     if args.cmd == "finetune-lora":
         cmd_finetune_lora(args)
     elif args.cmd == "eval-lora":
         cmd_eval_lora(args)
+    elif args.cmd == "eval-test":
+        cmd_eval_test(args)
 
 
 if __name__ == "__main__":

@@ -23,6 +23,7 @@ from torch.nn.utils.rnn import pad_sequence
 
 from methods.motion_alignment.a4_latent_flow.flow import LatentStandardizer, stable_sample_seed
 from methods.motion_alignment.articulated_bridge_field.soft_dtw import (
+    articulated_soft_dtw_divergence,
     extract_articulated_3d_state,
     hand_canonical_frame,
 )
@@ -177,15 +178,12 @@ def cmd_train(args: argparse.Namespace) -> None:
         m_len = p_clean.shape[1]
         pmf = pm.float()
 
-        # Sample Bidirectional Continuous Masked Flow times t_patch [B, M] in [0, 1]
-        # 50% uniform LogitNormal flow time + 50% per-patch random Diffusion-Forcing masked time!
-        t_unif = torch.sigmoid(torch.randn(bsz, 1, device=dev) * 0.85) * 0.96
-        t_rand = torch.rand(bsz, m_len, device=dev)
-        # In masked mode: 20% clean anchors (t=1.0), 25% fully masked (t=0.0), 55% partial noise!
-        u_mask = torch.rand(bsz, m_len, device=dev)
-        t_rand = torch.where(u_mask < 0.20, torch.ones_like(t_rand), torch.where(u_mask < 0.45, torch.zeros_like(t_rand), t_rand))
-        use_masked = (torch.rand(bsz, 1, device=dev) < 0.50) if model.training else torch.zeros(bsz, 1, device=dev, dtype=torch.bool)
-        t_patch = torch.where(use_masked, t_rand, t_unif.expand(bsz, m_len))
+        # Pure uniform flow time per clip: 25% exact t=0.0 (forces 28L Qwen3 to read text 100%, ZERO clean-neighbor shortcut!)
+        # + 75% uniform t in [0, 0.96] for sharp multi-modal denoising from Smooth GP Prior!
+        t_u = torch.rand(bsz, 1, device=dev) * 0.96
+        force_zero = (torch.rand(bsz, 1, device=dev) < 0.25) if model.training else torch.zeros(bsz, 1, device=dev, dtype=torch.bool)
+        t_clip = torch.where(force_zero, torch.zeros_like(t_u), t_u)
+        t_patch = t_clip.expand(bsz, m_len)
 
         # Smooth GP prior (unit marginal variance, kills >4 Hz white-noise jitter!)
         eps = sample_smooth_gp_noise((bsz, m_len, PATCH_DIM), device=dev, ell=model.gp_ell)
@@ -245,28 +243,22 @@ def cmd_train(args: argparse.Namespace) -> None:
     @torch.no_grad()
     def _eval_val() -> tuple[float, float]:
         model.eval()
-        vx1 = vfk = 0.0
-        for st in range(0, len(val_sub), 16):
-            ix = val_sub[st : st + 16]
+        vdtw = vdyn = 0.0
+        for st in range(0, len(val_sub), 12):
+            ix = val_sub[st : st + 12]
             y, s3, mm, tids, tm, lg, yl = _collate(val, ix, tok, dev)
-            # Evaluate actual 8-step sampled rollout on val (not just 1-step teacher-forced!)
             _, pm, _ = pack_stride4_patches(y, mm)
             p_gen = model.sample(tids, tm, lg, pm, steps=8, cfg_scale=1.5, seed=st)
             y_gen = unpack_stride4_patches(p_gen, y.shape[1])
-            mf = mm.float()
-            den = mf.sum(dim=1).clamp_min(1.0)
-            x1_e = ((y_gen - y).square().mean(dim=-1) * mf).sum(dim=1) / den
-            vx1 += float(x1_e.mean().item()) * len(ix)
-
             pose_p = codec.decode(scale.inverse(y_gen, mm), mm).float()[:, 0::2]
             j76, lh21, rh21 = fk.forward_sparse(pose_p.reshape(-1, 133), chunk=1024)
             bsz, sl = pose_p.shape[:2]
             pst = extract_articulated_3d_state(j76.view(bsz, sl, 76, 3), lh21.view(bsz, sl, 21, 3), rh21.view(bsz, sl, 21, 3))
             gst = _unpack_3d_state(s3)
-            e_b = (((pst["body"] - gst["body"]).square().sum(-1) + 1e-10).sqrt().mean(-1) / 0.12 * mf).sum(1) / den
-            e_w = (((pst["wrist"] - gst["wrist"]).square().sum(-1) + 1e-10).sqrt().mean(-1) / 0.12 * mf).sum(1) / den
-            vfk += float((0.5 * e_b + 0.5 * e_w).mean().item()) * len(ix)
-        return vx1 / len(val_sub), vfk / len(val_sub)
+            dtw_o = articulated_soft_dtw_divergence(pst, gst, mm, gamma=0.12, band=18, handshape_weight=0.25, use_divergence=True)
+            vdtw += float(dtw_o["soft_dtw"].item()) * len(ix)
+            vdyn += float(dtw_o["dynamics"].item()) * len(ix)
+        return vdtw / len(val_sub), vdyn / len(val_sub)
 
     best_val = float("inf")
     best_step = 0
@@ -281,7 +273,7 @@ def cmd_train(args: argparse.Namespace) -> None:
         opt.zero_grad(set_to_none=True)
 
         tx1 = tfk = 0.0
-        do_fk = (step >= 200) and (step % int(args.fk_every) == 0)
+        do_fk = (step >= 200) and ((step + 1) % int(args.fk_every) == 0)
         do_dur = step % 4 == 0
         for _ in range(accum):
             cands = rng.integers(len(lengths), size=args.batch * 8)
@@ -298,9 +290,9 @@ def cmd_train(args: argparse.Namespace) -> None:
         torch.nn.utils.clip_grad_norm_(trainable, 1.0)
         opt.step()
 
-        if step == 0 or (step + 1) % args.interval == 0 or step + 1 == args.steps:
-            vx1, vfk = _eval_val()
-            vscore = 0.4 * vx1 + vfk
+        if (step + 1) % args.interval == 0 or step + 1 == args.steps:
+            vdtw, vdyn = _eval_val()
+            vscore = vdtw + 0.35 * vdyn
             if vscore < best_val:
                 best_val = vscore
                 best_step = step + 1
@@ -317,7 +309,7 @@ def cmd_train(args: argparse.Namespace) -> None:
                 )
             print(
                 f"bidiflow step={step+1:5d} tr_x1={tx1:.4f} tr_fk={tfk:.4f} "
-                f"| val_roll_x1={vx1:.4f} val_roll_3d={vfk:.4f} best={best_val:.4f}@{best_step} ({time.monotonic()-t0:.1f}s)",
+                f"| val_sdtw={vdtw:.4f} val_dyn={vdyn:.4f} best={best_val:.4f}@{best_step} ({time.monotonic()-t0:.1f}s)",
                 flush=True,
             )
 
