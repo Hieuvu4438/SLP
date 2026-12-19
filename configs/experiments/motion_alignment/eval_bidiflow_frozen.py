@@ -253,7 +253,8 @@ def main() -> None:
     ]:
         if pdir is not None and (pdir / "run/per_clip.npz").is_file():
             p_per = np.load(pdir / "run/per_clip.npz")
-            p_clip = json.loads((pdir / "siclip.json").read_text())["scores"][run_key]
+            p_scores = json.loads((pdir / "siclip.json").read_text())["scores"]
+            p_clip = p_scores[run_key] if run_key in p_scores else next(iter(p_scores.values()))
             p_r1 = 100.0 * (np.asarray(p_clip["ranks_zero_based"]) == 0)
             paired_vs[label] = {
                 "body": cluster_bootstrap_ci(per_arrays["body"] - p_per["body"], clusters, n_boot=10000)[:3],
