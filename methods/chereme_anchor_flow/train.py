@@ -447,10 +447,11 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
             for st in range(0, len(val_subs[c]), 16):
                 ix = val_subs[c][st : st + 16]
                 y, s3, pm, s2m, tids, tm, lg, _, _ = _collate_cache(vals[c], ix, tok, dev)
-                y_gen = llm.sample(tids, tm, lg, pm, steps=6, cfg_scale=1.25, seed=st, uniform=args.uniform_only)
-                dec = codec.decode(scale.inverse(y_gen, pm), pm, fk)
-                pr_r = dec.rot41[:, 0::2]
-                pr_e = dec.expr[:, 0::2]
+                with torch.amp.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=(dev.type == "cuda")):
+                    y_gen = llm.sample(tids, tm, lg, pm, steps=6, cfg_scale=1.25, seed=st, uniform=args.uniform_only)
+                    dec = codec.decode(scale.inverse(y_gen, pm), pm, fk)
+                pr_r = dec.rot41.float()[:, 0::2]
+                pr_e = dec.expr.float()[:, 0::2]
                 bsz, sl = pr_r.shape[:2]
                 j76, lh21, rh21 = fk.forward_from_rotmats(pr_r.reshape(-1, 41, 3, 3), pr_e.reshape(-1, 10), chunk=2048)
                 pst = extract_chereme_state(j76.view(bsz, sl, 76, 3), lh21.view(bsz, sl, 21, 3), rh21.view(bsz, sl, 21, 3), face_norm=dec.pose_133[:, 0::2, 120:133], frame_mask=s2m)
@@ -870,7 +871,8 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
         for st in range(0, len(val_sub), 12):
             ix = val_sub[st : st + 12]
             y, s3, pm, s2m, tids, tm, lg, _, _ = _collate_cache(val, ix, tok, dev)
-            y_gen = llm.sample(tids, tm, lg, pm, steps=int(args.rollout_steps), cfg_scale=1.25, seed=st, uniform=uniform)
+            with torch.amp.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=(dev.type == "cuda")):
+                y_gen = llm.sample(tids, tm, lg, pm, steps=int(args.rollout_steps), cfg_scale=1.25, seed=st, uniform=uniform)
             pst = _decode_s2(y_gen, pm, s2m)
             gst = unpack_chereme_state(s3)
             dtw_o = chereme_bound_soft_dtw_divergence(pst, gst, s2m, gamma=0.12, band=18, hold_boost=float(args.hold_boost))
@@ -1044,16 +1046,17 @@ def cmd_eval_val(args: argparse.Namespace) -> None:
             ix = list(range(st, min(len(ids), st + 32)))
             tids, tmask = tok.encode_batch([texts[i] for i in ix], device=dev)
             lg = torch.full((len(ix),), lang_id, dtype=torch.long, device=dev)
-            dur_out = llm.predict_duration(tids, tmask, lg)
-            units = torch.round(dur_out["total_units"]).long().clamp(10, 100)
-            pmask = torch.arange(int(units.max().item()), device=dev)[None] < units[:, None]
-            noises = []
-            for idx_i, u_i in zip(ix, units.tolist(), strict=True):
-                g = torch.Generator(device=dev).manual_seed(stable_seed(f"{args.corpus}:{ids[idx_i]}", 0, draw_idx))
-                noises.append(sample_smooth_gp_noise((1, u_i, llm.latent_dim), device=dev, ell=llm.gp_ell, generator=g)[0])
-            noise = pad_sequence(noises, batch_first=True).to(dev)
-            y_gen = llm.sample(tids, tmask, lg, pmask, steps=int(args.steps_ode), cfg_scale=float(args.cfg_scale), noise=noise, uniform=uniform)
-            dec = codec.decode(scale.inverse(y_gen, pmask), pmask, fk)
+            with torch.amp.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=(dev.type == "cuda")):
+                dur_out = llm.predict_duration(tids, tmask, lg)
+                units = torch.round(dur_out["total_units"]).long().clamp(10, 100)
+                pmask = torch.arange(int(units.max().item()), device=dev)[None] < units[:, None]
+                noises = []
+                for idx_i, u_i in zip(ix, units.tolist(), strict=True):
+                    g = torch.Generator(device=dev).manual_seed(stable_seed(f"{args.corpus}:{ids[idx_i]}", 0, draw_idx))
+                    noises.append(sample_smooth_gp_noise((1, u_i, llm.latent_dim), device=dev, ell=llm.gp_ell, generator=g)[0])
+                noise = pad_sequence(noises, batch_first=True).to(dev)
+                y_gen = llm.sample(tids, tmask, lg, pmask, steps=int(args.steps_ode), cfg_scale=float(args.cfg_scale), noise=noise, uniform=uniform)
+                dec = codec.decode(scale.inverse(y_gen, pmask), pmask, fk)
             p_np = dec.pose_133.float().cpu().numpy()
             for row, u_i in zip(p_np, units.tolist(), strict=True):
                 preds.append(row[: u_i * codec.stride].copy())

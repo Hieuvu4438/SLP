@@ -335,10 +335,13 @@ class CheremeAnchorFlowLLM(nn.Module):
         if self.train_mode == "lora":
             inject_lora(self.qwen, r=int(lora_r), alpha=float(lora_alpha), dropout=float(lora_dropout))
         elif self.train_mode == "full_transformer":
-            # Full 28-layer transformer trainable; keep embed_tokens frozen to preserve multilingual lexical priors!
+            # Full 28-layer transformer trainable in FP32 master precision (autocast runs BF16 compute!);
+            # keep embed_tokens frozen to preserve multilingual lexical priors!
+            self.qwen.float()
             self.qwen.requires_grad_(True)
             self.qwen.embed_tokens.requires_grad_(False)
         elif self.train_mode == "full_all":
+            self.qwen.float()
             self.qwen.requires_grad_(True)
         else:
             raise ValueError(f"Unknown train_mode: {train_mode!r}")
@@ -421,7 +424,10 @@ class CheremeAnchorFlowLLM(nn.Module):
             raise ValueError(f"State mismatch: unexpected={unexpected[:5]}, missing={bad_missing[:5]}")
 
     def _run_bidir_qwen(self, inp_embeds: Tensor, valid_mask: Tensor) -> Tensor:
-        q_dtype = self.qwen.embed_tokens.weight.dtype
+        if torch.is_autocast_enabled() and inp_embeds.device.type == "cuda":
+            q_dtype = torch.get_autocast_dtype("cuda")
+        else:
+            q_dtype = self.qwen.embed_tokens.weight.dtype
         pos_ids = (valid_mask.long().cumsum(dim=1) - 1).clamp_min(0)
         attn_4d = build_bidirectional_4d_mask(valid_mask, dtype=q_dtype)
         out = self.qwen(

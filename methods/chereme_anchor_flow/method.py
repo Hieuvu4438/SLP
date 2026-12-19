@@ -87,26 +87,26 @@ class CAFSignInferenceBundle:
             lg = torch.tensor([_resolve_lang(x) for x in chunk], dtype=torch.long, device=self.device)
             tids, tmask = self.tok.encode_batch(texts, device=self.device)
 
-            units = self.llm.duration_field.predict_units(
-                self.llm._run_bidir_qwen(self.llm.qwen.embed_tokens(tids).float(), tmask), tmask, lg
-            )
-            max_m = int(units.max().item())
-            pmask = torch.arange(max_m, device=self.device)[None] < units[:, None]
+            with torch.amp.autocast(device_type=self.device.type, dtype=torch.bfloat16, enabled=(self.device.type == "cuda")):
+                dur_out = self.llm.predict_duration(tids, tmask, lg)
+                units = torch.round(dur_out["total_units"]).long().clamp(10, 100)
+                max_m = int(units.max().item())
+                pmask = torch.arange(max_m, device=self.device)[None] < units[:, None]
 
-            noises = []
-            for nm, sr, u_i in zip(names, srcs, units.tolist(), strict=True):
-                g = torch.Generator(device=self.device).manual_seed(stable_seed(f"{sr}:{nm}", seed, draw))
-                noises.append(
-                    sample_smooth_gp_noise((1, u_i, self.llm.latent_dim), device=self.device, ell=self.llm.gp_ell, generator=g)[0]
+                noises = []
+                for nm, sr, u_i in zip(names, srcs, units.tolist(), strict=True):
+                    g = torch.Generator(device=self.device).manual_seed(stable_seed(f"{sr}:{nm}", seed, draw))
+                    noises.append(
+                        sample_smooth_gp_noise((1, u_i, self.llm.latent_dim), device=self.device, ell=self.llm.gp_ell, generator=g)[0]
+                    )
+                noise = pad_sequence(noises, batch_first=True).to(self.device)
+                y_gen = self.llm.sample(
+                    tids, tmask, lg, pmask,
+                    steps=steps, cfg_scale=cfg, cfg_interval=self.cfg_interval,
+                    noise=noise, uniform=self.uniform,
                 )
-            noise = pad_sequence(noises, batch_first=True).to(self.device)
-            y_gen = self.llm.sample(
-                tids, tmask, lg, pmask,
-                steps=steps, cfg_scale=cfg, cfg_interval=self.cfg_interval,
-                noise=noise, uniform=self.uniform,
-            )
-            z_raw = self.scale.inverse(y_gen, pmask)
-            dec = self.codec.decode(z_raw, pmask, self.fk)
+                z_raw = self.scale.inverse(y_gen, pmask)
+                dec = self.codec.decode(z_raw, pmask, self.fk)
             poses = dec.pose_133.float().cpu().numpy()
             for row, u_i in zip(poses, units.tolist(), strict=True):
                 preds.append(row[: u_i * self.codec.stride].copy())
