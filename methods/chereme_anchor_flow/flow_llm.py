@@ -194,7 +194,6 @@ def sample_staggered_training_times(
 
 def build_bidirectional_4d_mask(valid_mask: Tensor, dtype: torch.dtype) -> Tensor:
     """Explicit 4D additive bidirectional mask [B, 1, L, L] with safe fallback for padded query rows."""
-    bsz, sl = valid_mask.shape
     m = valid_mask.to(torch.bool)
     neg = torch.finfo(dtype).min
     allow = m[:, None, :, None] & m[:, None, None, :]
@@ -204,6 +203,80 @@ def build_bidirectional_4d_mask(valid_mask: Tensor, dtype: torch.dtype) -> Tenso
         allow = allow.clone()
         allow[:, :, :, 0] = allow[:, :, :, 0] | pad_q[:, None, :]
     return torch.where(allow, torch.zeros((), device=valid_mask.device, dtype=dtype), torch.full((), neg, device=valid_mask.device, dtype=dtype))
+
+
+def build_mot_prefix_4d_mask(valid_mask: Tensor, mot_mask: Tensor | None, dtype: torch.dtype) -> Tensor:
+    """Modality-Decoupled Prefix-MoT 4D mask [B, 1, L, L] (Pi-0 / Transfusion style for causal Qwen3-0.6B):
+
+      - Text tokens attend CAUSALLY strictly to Text tokens (100% exact Qwen3-0.6B pretraining distribution;
+        zero noisy continuous motion bleed into frozen linguistic representations!).
+      - SEP + Motion tokens attend BIDIRECTIONALLY to ALL valid Text, SEP, and Motion tokens!
+    """
+    m = valid_mask.to(torch.bool)
+    sl = m.shape[1]
+    dev = m.device
+    neg = torch.finfo(dtype).min
+    pos = torch.arange(sl, device=dev)
+    causal = pos[None, None, None, :] <= pos[None, None, :, None]  # [1, 1, L, L]
+    if mot_mask is None:
+        allow = m[:, None, :, None] & m[:, None, None, :] & causal
+    else:
+        mm = mot_mask.to(torch.bool) & m
+        tm = m & (~mm)
+        text_to_text = tm[:, None, :, None] & tm[:, None, None, :] & causal
+        mot_to_all = mm[:, None, :, None] & m[:, None, None, :]
+        allow = text_to_text | mot_to_all
+    pad_q = ~m
+    if pad_q.any():
+        allow = allow.clone()
+        allow[:, :, :, 0] = allow[:, :, :, 0] | pad_q[:, None, :]
+    return torch.where(allow, torch.zeros((), device=dev, dtype=dtype), torch.full((), neg, device=dev, dtype=dtype))
+
+
+class MoTLoRALinear(nn.Module):
+    """Modality-Decoupled Mixture-of-Transformers LoRA: strictly zero delta on Text tokens,
+    high-rank trainable Motion Expert exclusively on SEP+Motion tokens!"""
+
+    def __init__(self, base: nn.Linear, ctx: dict, r: int = 128, alpha: float = 256.0, dropout: float = 0.05):
+        super().__init__()
+        self.base = base
+        self.base.weight.requires_grad_(False)
+        if self.base.bias is not None:
+            self.base.bias.requires_grad_(False)
+        self.ctx = ctx
+        self.r = int(r)
+        self.scale = float(alpha) / max(1, self.r)
+        self.drop = nn.Dropout(float(dropout))
+        self.lora_a = nn.Linear(base.in_features, self.r, bias=False)
+        self.lora_b = nn.Linear(self.r, base.out_features, bias=False)
+        nn.init.kaiming_uniform_(self.lora_a.weight, a=math.sqrt(5))
+        nn.init.zeros_(self.lora_b.weight)
+
+    def forward(self, x: Tensor) -> Tensor:
+        out = self.base(x)
+        m = self.ctx.get("mot_mask")
+        if m is None:
+            return out
+        delta = self.lora_b(self.lora_a(self.drop(x).to(self.lora_a.weight.dtype))) * self.scale
+        return out + delta.to(out.dtype) * m.to(device=out.device, dtype=out.dtype)
+
+
+def inject_mot_lora(
+    model: nn.Module,
+    ctx: dict,
+    *,
+    r: int = 128,
+    alpha: float = 256.0,
+    dropout: float = 0.05,
+    targets: tuple[str, ...] = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"),
+) -> None:
+    """Freeze ALL base Qwen3 weights + RMSNorms (0% text corruption!) and attach Motion-Only Expert adapters."""
+    for p in model.parameters():
+        p.requires_grad_(False)
+    for mod in list(model.modules()):
+        for child_name, child in list(mod.named_children()):
+            if child_name in targets and isinstance(child, nn.Linear):
+                setattr(mod, child_name, MoTLoRALinear(child, ctx, r=r, alpha=alpha, dropout=dropout))
 
 
 class LoRALinear(nn.Module):
@@ -431,8 +504,11 @@ class CheremeAnchorFlowLLM(nn.Module):
                 trust_remote_code=False,
             )
 
+        self._mot_ctx: dict[str, Tensor | None] = {"mot_mask": None}
         if self.train_mode == "lora":
             inject_lora(self.qwen, r=int(lora_r), alpha=float(lora_alpha), dropout=float(lora_dropout))
+        elif self.train_mode == "mot_lora":
+            inject_mot_lora(self.qwen, self._mot_ctx, r=int(lora_r), alpha=float(lora_alpha), dropout=float(lora_dropout))
         elif self.train_mode == "full_transformer":
             # Full 28-layer transformer trainable in FP32 master precision (autocast runs BF16 compute!);
             # keep embed_tokens frozen to preserve multilingual lexical priors!
@@ -538,15 +614,17 @@ class CheremeAnchorFlowLLM(nn.Module):
         }
 
     def save_state_dict(self, *, bf16_backbone: bool = True) -> dict[str, Tensor]:
-        """Compact state dict: excludes frozen base weights (e.g. embed_tokens or frozen LoRA bases)."""
+        """Compact state dict: excludes frozen base weights (e.g. embed_tokens or frozen LoRA/MoT bases)."""
         out = {}
         for k, v in self.state_dict().items():
             if self.train_mode == "lora" and k.startswith("qwen.") and ".lora_" not in k and "norm" not in k.lower():
                 continue
+            if self.train_mode == "mot_lora" and k.startswith("qwen.") and ".lora_" not in k:
+                continue
             if self.train_mode == "full_transformer" and k == "qwen.embed_tokens.weight":
                 continue
             t = v.detach().cpu()
-            if bf16_backbone and self.train_mode != "lora" and k.startswith("qwen.") and t.is_floating_point():
+            if bf16_backbone and self.train_mode not in ("lora", "mot_lora") and k.startswith("qwen.") and t.is_floating_point():
                 t = t.to(torch.bfloat16)
             else:
                 t = t.clone()
@@ -559,19 +637,25 @@ class CheremeAnchorFlowLLM(nn.Module):
         for k in missing:
             if self.train_mode == "lora" and k.startswith("qwen.") and ".lora_" not in k and "norm" not in k.lower():
                 continue
+            if self.train_mode == "mot_lora" and k.startswith("qwen.") and ".lora_" not in k:
+                continue
             if self.train_mode == "full_transformer" and k == "qwen.embed_tokens.weight":
                 continue
             bad_missing.append(k)
         if unexpected or bad_missing:
             raise ValueError(f"State mismatch: unexpected={unexpected[:5]}, missing={bad_missing[:5]}")
 
-    def _run_bidir_qwen(self, inp_embeds: Tensor, valid_mask: Tensor) -> Tensor:
+    def _run_bidir_qwen(self, inp_embeds: Tensor, valid_mask: Tensor, mot_mask: Tensor | None = None) -> Tensor:
         if torch.is_autocast_enabled() and inp_embeds.device.type == "cuda":
             q_dtype = torch.get_autocast_dtype("cuda")
         else:
             q_dtype = self.qwen.embed_tokens.weight.dtype
         pos_ids = (valid_mask.long().cumsum(dim=1) - 1).clamp_min(0)
-        attn_4d = build_bidirectional_4d_mask(valid_mask, dtype=q_dtype)
+        if self.train_mode == "mot_lora":
+            self._mot_ctx["mot_mask"] = None if mot_mask is None else mot_mask.to(torch.bool).unsqueeze(-1)
+            attn_4d = build_mot_prefix_4d_mask(valid_mask, mot_mask, dtype=q_dtype)
+        else:
+            attn_4d = build_bidirectional_4d_mask(valid_mask, dtype=q_dtype)
         out = self.qwen(
             inputs_embeds=inp_embeds.to(q_dtype),
             attention_mask=attn_4d,
@@ -583,7 +667,12 @@ class CheremeAnchorFlowLLM(nn.Module):
     def predict_duration(self, text_ids: Tensor, text_mask: Tensor, lang_ids: Tensor) -> dict[str, Tensor]:
         tm = text_mask.to(torch.bool)
         txt_e = self.qwen.embed_tokens(text_ids).float()
-        h_t = self._run_bidir_qwen(txt_e, tm)
+        if self.train_mode == "mot_lora":
+            # Strictly frozen pretrained causal Qwen3 text encoding -> zero duration memorization!
+            with torch.no_grad():
+                h_t = self._run_bidir_qwen(txt_e, tm, mot_mask=None)
+        else:
+            h_t = self._run_bidir_qwen(txt_e, tm)
         return self.duration_field(h_t, tm, lang_ids)
 
     def forward_flow(
@@ -645,12 +734,14 @@ class CheremeAnchorFlowLLM(nn.Module):
         max_tot = max(lens)
         inp = txt_emb.new_zeros((bsz, max_tot, self.dim))
         vmask = torch.zeros((bsz, max_tot), dtype=torch.bool, device=dev)
+        mot_mask = torch.zeros((bsz, max_tot), dtype=torch.bool, device=dev)
         for i, seq_i in enumerate(seqs):
             ln = seq_i.shape[0]
             inp[i, :ln] = seq_i
             vmask[i, :ln] = True
+            mot_mask[i, mot_starts[i] - 1 : ln] = True  # SEP + Motion tokens -> Motion Expert!
 
-        h_all = self._run_bidir_qwen(inp, vmask)
+        h_all = self._run_bidir_qwen(inp, vmask, mot_mask=mot_mask)
         h_mot = h_all.new_zeros((bsz, m_len, self.dim))
         for i in range(bsz):
             m_i = int(pm[i].sum().item())

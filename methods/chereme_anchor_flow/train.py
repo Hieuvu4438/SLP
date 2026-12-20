@@ -1078,6 +1078,11 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
                     m_emb_a = reader.encode_motion(f3_a, s2m)
                     l_sem = reader.contrastive_loss(t_emb, tm, m_emb_a, s2m, _text_hash_tensor(texts, dev))["loss"]
 
+                # Backward rollout losses first so peak VRAM stays low and MoT mot_mask shapes are 100% grad-ckpt safe!
+                loss_roll = l_dtw + l_rep + float(args.env_weight) * l_env + float(args.sem_weight) * l_sem
+            (loss_roll / accum).backward()
+
+            with torch.amp.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=(dev.type == "cuda")):
                 # 3. Staggered Flow + CFG Anchor (preserves Smooth-GP field & CFG capability!)
                 is_v = llm.pred_type == "v"
                 t_mat = sample_staggered_training_times(bsz, m_len, dev, uniform_only=uniform, logit_normal=is_v)
@@ -1100,16 +1105,9 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
                 dur_yl = torch.tensor([len(train["y"][i]) for i in dur_ix], dtype=torch.long, device=dev)
                 l_dur = llm.duration_field.compute_loss(llm.predict_duration(dur_tids, dur_tm, dur_lg), dur_yl, dur_tm)
 
-                total = (
-                    l_dtw
-                    + l_rep
-                    + float(args.env_weight) * l_env
-                    + float(args.sem_weight) * l_sem
-                    + float(args.flow_weight) * l_flow
-                    + 0.25 * l_dur
-                )
+                loss_aux = float(args.flow_weight) * l_flow + 0.25 * l_dur
 
-            (total / accum).backward()
+            (loss_aux / accum).backward()
             tdtw += float(l_dtw.item()) / accum
             trep += float(l_rep.item()) / accum
             tenv += float(l_env.item()) / accum
@@ -1278,7 +1276,7 @@ def main() -> None:
     p2.add_argument("--out-name", default="caf_s2_multi")
     p2.add_argument("--corpora", default="phoenix,csl,how2sign")
     p2.add_argument("--init-ckpt", type=Path, default=None)
-    p2.add_argument("--train-mode", choices=["full_transformer", "lora", "full_all"], default="full_transformer")
+    p2.add_argument("--train-mode", choices=["full_transformer", "lora", "mot_lora", "full_all"], default="full_transformer")
     p2.add_argument("--lora-r", type=int, default=64)
     p2.add_argument("--steps", type=int, default=30000)
     p2.add_argument("--batch", type=int, default=16)

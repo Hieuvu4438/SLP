@@ -293,3 +293,46 @@ def test_velocity_prediction_rectified_flow_cfg_and_rollout():
         s2 = llm.sample(tids, tmask, lg, pm, steps=8, cfg_scale=2.5, noise=noise)
     assert torch.isfinite(s1).all() and torch.isfinite(s2).all()
     assert (s1 - s2).abs().max().item() > 1e-4
+
+
+def test_mot_lora_strict_frozen_text_invariance_and_grad_ckpt():
+    torch.manual_seed(19)
+    llm = CheremeAnchorFlowLLM(
+        None, latent_dim=32, train_mode="mot_lora", lora_r=8, lora_alpha=16.0, lora_dropout=0.0, qwen_config_override=_tiny_qwen_cfg()
+    )
+    # Perturb Motion-Expert lora_b weights substantially -> Text tokens MUST remain bit-exact invariant!
+    for n, p in llm.named_parameters():
+        if "lora_b" in n:
+            torch.nn.init.normal_(p, std=0.25)
+    llm.eval()
+
+    tids = torch.randint(1, 100, (2, 6))
+    tmask = torch.ones(2, 6, dtype=torch.bool)
+    lg = torch.tensor([0, 2])
+    pm = torch.ones(2, 4, dtype=torch.bool)
+
+    with torch.no_grad():
+        # Run text-only vs joint [Text | SEP | random huge noise] -> Text hidden states MUST be identical!
+        txt_e = llm.qwen.embed_tokens(tids).float()
+        h_text_only = llm._run_bidir_qwen(txt_e, tmask, mot_mask=None)
+        huge_mot = torch.randn(2, 5, llm.dim) * 100.0
+        inp = torch.cat([txt_e, huge_mot], dim=1)
+        vmask = torch.ones(2, 11, dtype=torch.bool)
+        mmask = torch.cat([torch.zeros(2, 6, dtype=torch.bool), torch.ones(2, 5, dtype=torch.bool)], dim=1)
+        h_joint = llm._run_bidir_qwen(inp, vmask, mot_mask=mmask)
+    assert (h_text_only - h_joint[:, :6]).abs().max().item() < 1e-5
+
+    # Verify save/load roundtrip & grad-ckpt backward with zero grads on base Qwen3 weights/norms
+    sd = llm.save_state_dict()
+    assert not any(k.startswith("qwen.") and ".lora_" not in k for k in sd)
+    llm2 = CheremeAnchorFlowLLM(
+        None, latent_dim=32, train_mode="mot_lora", lora_r=8, lora_alpha=16.0, lora_dropout=0.0, qwen_config_override=_tiny_qwen_cfg()
+    )
+    llm2.load_saved_state_dict(sd)
+    llm2.qwen.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+    llm2.train()
+    y_roll = llm2.rollout_differentiable(tids, tmask, lg, pm, steps=3, detach_steps=1)
+    y_roll.square().mean().backward()
+    has_lora_grad = any(p.grad is not None and p.grad.abs().sum().item() > 0 for n, p in llm2.named_parameters() if ".lora_" in n)
+    has_base_grad = any(p.grad is not None and p.grad.abs().sum().item() > 0 for n, p in llm2.named_parameters() if n.startswith("qwen.") and ".lora_" not in n)
+    assert has_lora_grad and not has_base_grad
