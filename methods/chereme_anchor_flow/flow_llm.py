@@ -150,14 +150,26 @@ def sample_staggered_training_times(
     device: torch.device,
     *,
     uniform_only: bool = False,
+    logit_normal: bool = False,
 ) -> Tensor:
-    """Sample per-token training progress t_mat [B, M] in [0, 0.96] with ZERO clean-neighbor text-bypass!
+    """Sample per-token training progress t_mat [B, M] with ZERO clean-neighbor text-bypass.
 
-    Mixes:
-      - 40% exact t = 0.0 pure text-only grounding (forces 100% text reading across all 28 Qwen3 layers!)
-      - 40% uniform clip-level flow t ~ U(0, 0.96) (equal noise across all tokens -> zero neighbor copy!)
-      - 20% gentle anchor-led staggered flow (t_anchor=t, t_mid=0.75*t, t_fine=0.58*t, t ~ U(0, 0.88))
+    When `logit_normal=True` (True Velocity-Matching Rectified Flow, SD3/Flux style):
+      - Base time t ~ sigmoid(N(0, 1)) clamped to [0.005, 0.995] (NO t=0 mean-collapse spike!)
+      - 65% uniform clip-level flow + 35% gentle anchor-led staggering (+0.12 anchor, 0 mid, -0.08 fine).
+    When `logit_normal=False` (legacy x1-prediction):
+      - 40% t=0.0 + 40% uniform U(0, 0.96) + 20% gentle anchor-led staggered flow.
     """
+    if logit_normal:
+        t_base = torch.sigmoid(torch.randn((bsz, 1), device=device, dtype=torch.float32)).clamp(0.005, 0.995)
+        if uniform_only:
+            return t_base.expand(bsz, m_len)
+        scales = token_scale_ids(m_len, device)
+        offs = torch.tensor([0.12, 0.0, -0.08], device=device, dtype=torch.float32)
+        t_stag = (t_base + offs[scales].unsqueeze(0)).clamp(0.005, 0.995)
+        use_stag = torch.rand((bsz, 1), device=device) < 0.35
+        return torch.where(use_stag, t_stag, t_base.expand(bsz, m_len))
+
     if uniform_only:
         t_u = torch.rand((bsz, 1), device=device) * 0.96
         zero = torch.rand((bsz, 1), device=device) < 0.35
@@ -392,6 +404,7 @@ class CheremeAnchorFlowLLM(nn.Module):
         head_dropout: float = 0.10,
         use_proprio_feedback: bool = False,
         proprio_dim: int = PROPRIO_DIM,
+        pred_type: str = "x1",
         qwen_config_override: dict | None = None,
     ):
         super().__init__()
@@ -403,6 +416,9 @@ class CheremeAnchorFlowLLM(nn.Module):
         self.gp_ell = float(gp_ell)
         self.use_proprio_feedback = bool(use_proprio_feedback)
         self.proprio_dim = int(proprio_dim)
+        if pred_type not in ("x1", "v"):
+            raise ValueError(f"Unknown pred_type: {pred_type!r}")
+        self.pred_type = str(pred_type)
 
         if qwen_config_override is not None:
             self.qwen = Qwen3Model(Qwen3Config(**qwen_config_override))
@@ -501,6 +517,13 @@ class CheremeAnchorFlowLLM(nn.Module):
         self.train_mode = "full_transformer"
         return n_merged
 
+    def switch_to_velocity_prediction(self, *, reset_last_layer: bool = True) -> None:
+        """Convert a loaded x1-prediction checkpoint cleanly into true v-prediction Rectified Flow."""
+        self.pred_type = "v"
+        if reset_last_layer:
+            nn.init.normal_(self.out_head[-1].weight, std=0.02)
+            nn.init.zeros_(self.out_head[-1].bias)
+
     def config_dict(self) -> dict:
         return {
             "latent_dim": self.latent_dim,
@@ -511,6 +534,7 @@ class CheremeAnchorFlowLLM(nn.Module):
             "gp_ell": self.gp_ell,
             "use_proprio_feedback": self.use_proprio_feedback,
             "proprio_dim": self.proprio_dim,
+            "pred_type": self.pred_type,
         }
 
     def save_state_dict(self, *, bf16_backbone: bool = True) -> dict[str, Tensor]:
@@ -635,8 +659,12 @@ class CheremeAnchorFlowLLM(nn.Module):
 
         sc, sh = self.out_mod(torch.cat([t_emb, s_emb], dim=-1)).chunk(2, dim=-1)
         h_mod = self.out_norm(h_mot) * (1.0 + sc) + sh
-        x1_hat = self.out_head(h_mod) * pm.float().unsqueeze(-1)
-        return {"x1_hat": x1_hat, "h_mot": h_mot}
+        raw_out = self.out_head(h_mod) * pm.float().unsqueeze(-1)
+        if self.pred_type == "v":
+            v_hat = raw_out
+            x1_hat = (y_t.float() + (1.0 - t_mat.float()).unsqueeze(-1) * v_hat) * pm.float().unsqueeze(-1)
+            return {"v_hat": v_hat, "x1_hat": x1_hat, "h_mot": h_mot}
+        return {"x1_hat": raw_out, "h_mot": h_mot}
 
     def _schedule_matrix(self, steps: int, device: torch.device, *, uniform: bool = False) -> Tensor:
         if uniform:
@@ -685,16 +713,23 @@ class CheremeAnchorFlowLLM(nn.Module):
             dt = (t_nxt - t_cur).unsqueeze(-1)
             if k < int(detach_steps):
                 with torch.no_grad():
-                    x1 = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, proprio_feat=prop_feat)["x1_hat"]
+                    out_k = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, proprio_feat=prop_feat)
             else:
-                x1 = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, proprio_feat=prop_feat)["x1_hat"]
-            if k == int(steps) - 1:
-                y = x1 * pmf
-            else:
-                if self.prop_in is not None and proprio_fn is not None:
+                out_k = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, proprio_feat=prop_feat)
+            x1 = out_k["x1_hat"]
+            if self.pred_type == "v":
+                v_k = out_k["v_hat"]
+                if k < int(steps) - 1 and self.prop_in is not None and proprio_fn is not None:
                     prop_feat = proprio_fn(x1, pm)
-                denom = (1.0 - t_cur).clamp_min(1e-4).unsqueeze(-1)
-                y = (y + dt * (x1 - y) / denom) * pmf
+                y = (y + dt * v_k) * pmf
+            else:
+                if k == int(steps) - 1:
+                    y = x1 * pmf
+                else:
+                    if self.prop_in is not None and proprio_fn is not None:
+                        prop_feat = proprio_fn(x1, pm)
+                    denom = (1.0 - t_cur).clamp_min(1e-4).unsqueeze(-1)
+                    y = (y + dt * (x1 - y) / denom) * pmf
         return y
 
     @torch.no_grad()
@@ -728,7 +763,9 @@ class CheremeAnchorFlowLLM(nn.Module):
         sched = self._schedule_matrix(steps, dev, uniform=uniform)
         scales = token_scale_ids(m_len, dev)
         w = float(cfg_scale)
-        lo_t, hi_t = float(cfg_interval[0]), float(cfg_interval[1])
+        # For true v-prediction Rectified Flow, enable CFG from t=0.0 so step 0 is strongly text-guided!
+        lo_t = 0.0 if self.pred_type == "v" else float(cfg_interval[0])
+        hi_t = 0.92 if self.pred_type == "v" else float(cfg_interval[1])
         null_drop = torch.ones(bsz, dtype=torch.bool, device=dev)
         prop_feat: Tensor | None = None
 
@@ -738,18 +775,31 @@ class CheremeAnchorFlowLLM(nn.Module):
             dt = (t_nxt - t_cur).unsqueeze(-1)
             t_mean = float(t_cur.mean().item())
 
-            x1_c = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, proprio_feat=prop_feat)["x1_hat"]
-            if w != 1.0 and lo_t <= t_mean <= hi_t:
-                x1_u = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, drop_text_mask=null_drop, proprio_feat=prop_feat)["x1_hat"]
-                x1 = (x1_u + w * (x1_c - x1_u)) * pmf
-            else:
-                x1 = x1_c
-
-            if k == int(steps) - 1:
-                y = x1 * pmf
-            else:
-                if self.prop_in is not None and proprio_fn is not None:
+            out_c = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, proprio_feat=prop_feat)
+            if self.pred_type == "v":
+                v_c = out_c["v_hat"]
+                if w != 1.0 and lo_t <= t_mean <= hi_t:
+                    v_u = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, drop_text_mask=null_drop, proprio_feat=prop_feat)["v_hat"]
+                    v = (v_u + w * (v_c - v_u)) * pmf
+                else:
+                    v = v_c
+                x1 = (y + (1.0 - t_cur).unsqueeze(-1) * v) * pmf
+                if k < int(steps) - 1 and self.prop_in is not None and proprio_fn is not None:
                     prop_feat = proprio_fn(x1, pm)
-                denom = (1.0 - t_cur).clamp_min(1e-4).unsqueeze(-1)
-                y = (y + dt * (x1 - y) / denom) * pmf
+                y = (y + dt * v) * pmf
+            else:
+                x1_c = out_c["x1_hat"]
+                if w != 1.0 and lo_t <= t_mean <= hi_t:
+                    x1_u = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, drop_text_mask=null_drop, proprio_feat=prop_feat)["x1_hat"]
+                    x1 = (x1_u + w * (x1_c - x1_u)) * pmf
+                else:
+                    x1 = x1_c
+
+                if k == int(steps) - 1:
+                    y = x1 * pmf
+                else:
+                    if self.prop_in is not None and proprio_fn is not None:
+                        prop_feat = proprio_fn(x1, pm)
+                    denom = (1.0 - t_cur).clamp_min(1e-4).unsqueeze(-1)
+                    y = (y + dt * (x1 - y) / denom) * pmf
         return y

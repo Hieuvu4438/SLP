@@ -261,3 +261,35 @@ def test_proprio_feedback_zero_init_and_exact_danskin_dtw():
     assert abs(val.item() - ref) < 1e-5
     val.backward()
     assert c.grad is not None and torch.isfinite(c.grad).all() and c.grad.sum().item() > 0
+
+
+def test_velocity_prediction_rectified_flow_cfg_and_rollout():
+    torch.manual_seed(17)
+    llm = CheremeAnchorFlowLLM(
+        None, latent_dim=32, train_mode="full_transformer", pred_type="v", qwen_config_override=_tiny_qwen_cfg()
+    )
+    tids = torch.randint(1, 100, (2, 6))
+    tmask = torch.ones(2, 6, dtype=torch.bool)
+    lg = torch.tensor([0, 2])
+    pm = torch.ones(2, 4, dtype=torch.bool)
+
+    t_mat = sample_staggered_training_times(2, 4, torch.device("cpu"), logit_normal=True)
+    assert (t_mat > 0.0).all() and (t_mat < 1.0).all()
+
+    y_t = torch.randn(2, 4, 32)
+    out = llm.forward_flow(tids, tmask, lg, y_t, t_mat, pm)
+    assert "v_hat" in out and "x1_hat" in out
+    assert torch.allclose(out["x1_hat"], y_t + (1.0 - t_mat.unsqueeze(-1)) * out["v_hat"], atol=1e-5)
+
+    # Differentiable rollout + CFG sampling (must differ for cfg=1.0 vs cfg=2.0 from step 0!)
+    y_roll = llm.rollout_differentiable(tids, tmask, lg, pm, steps=8, detach_steps=4)
+    y_roll.square().mean().backward()
+    assert any(p.grad is not None and p.grad.abs().sum().item() > 0 for p in llm.parameters())
+
+    llm.eval()
+    noise = torch.randn(2, 4, 32)
+    with torch.no_grad():
+        s1 = llm.sample(tids, tmask, lg, pm, steps=8, cfg_scale=1.0, noise=noise)
+        s2 = llm.sample(tids, tmask, lg, pm, steps=8, cfg_scale=2.5, noise=noise)
+    assert torch.isfinite(s1).all() and torch.isfinite(s2).all()
+    assert (s1 - s2).abs().max().item() > 1e-4

@@ -395,6 +395,7 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
     scale.load_state_dict(uc["standardizer"], strict=True)
     tok = Qwen3TokenizerAdapter(DEFAULT_QWEN_PATH, max_length=128)
 
+    switched_v = False
     if args.init_ckpt is not None:
         ck0 = torch.load(args.init_ckpt, map_location="cpu", weights_only=True)
         llm = CheremeAnchorFlowLLM(DEFAULT_QWEN_PATH, **ck0["llm_cfg"]).to(dev)
@@ -405,6 +406,10 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
             print(f"Progressive Unlocking: merged {n_m} LoRA layers into full 440M FP32 Qwen3 from {args.init_ckpt}", flush=True)
         else:
             print(f"Initialized Stage-2 LLM ({llm.train_mode}) from {args.init_ckpt}", flush=True)
+        if args.pred_type == "v" and llm.pred_type != "v":
+            llm.switch_to_velocity_prediction(reset_last_layer=True)
+            switched_v = True
+            print("Switched Stage-2 LLM to True Logit-Normal Velocity-Matching Rectified Flow (pred_type='v')!", flush=True)
     else:
         llm = CheremeAnchorFlowLLM(
             DEFAULT_QWEN_PATH,
@@ -414,6 +419,7 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
             lora_alpha=float(args.lora_r * 2),
             gp_ell=float(args.gp_ell),
             head_dropout=float(args.head_dropout),
+            pred_type=args.pred_type,
         ).to(dev)
     if args.grad_ckpt and hasattr(llm.qwen, "gradient_checkpointing_enable"):
         llm.qwen.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
@@ -472,13 +478,15 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
         bk = _swap_ema(True)
         llm.eval()
         res = {}
+        eval_steps = 16 if llm.pred_type == "v" else 6
+        eval_cfg = 1.5 if llm.pred_type == "v" else 1.25
         for c in names:
-            vdtw = 0.0
+            vdtw = vaw = 0.0
             for st in range(0, len(val_subs[c]), 16):
                 ix = val_subs[c][st : st + 16]
                 y, s3, pm, s2m, tids, tm, lg, _, _ = _collate_cache(vals[c], ix, tok, dev)
                 with torch.amp.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=(dev.type == "cuda")):
-                    y_gen = llm.sample(tids, tm, lg, pm, steps=6, cfg_scale=1.25, seed=st, uniform=args.uniform_only)
+                    y_gen = llm.sample(tids, tm, lg, pm, steps=eval_steps, cfg_scale=eval_cfg, seed=st, uniform=args.uniform_only)
                     dec = codec.decode(scale.inverse(y_gen, pm), pm, fk)
                 pr_r = dec.rot41.float()[:, 0::2]
                 pr_e = dec.expr.float()[:, 0::2]
@@ -488,19 +496,22 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                 pst["activity"] = torch.sigmoid(dec.act_logits[:, 0::2])
                 gst = unpack_chereme_state(s3)
                 dtw_o = chereme_bound_soft_dtw_divergence(pst, gst, s2m, gamma=0.12, band=18, hold_boost=0.45)
+                env_o = full_orientation_envelope_loss(pst, gst, s2m)
                 vdtw += float(dtw_o["soft_dtw"].item()) * len(ix)
+                vaw += float(env_o["amp_wrist"].item()) * len(ix)
             res[c] = vdtw / len(val_subs[c])
+            res[f"{c}_aw"] = vaw / len(val_subs[c])
         res["macro"] = float(np.mean([res[c] for c in names]))
         _swap_ema(False, bk)
         return res
 
     best_val = float("inf")
     best_step = 0
-    if args.init_ckpt is not None:
+    if args.init_ckpt is not None and not switched_v:
         vr0 = _eval_val_multi()
         best_val = vr0["macro"]
         print(
-            f"s2 step=    0 (init) | val({', '.join(f'{k}:{vr0[k]:.3f}' for k in names)}, macro={vr0['macro']:.3f})",
+            f"s2 step=    0 (init) | val({', '.join(f'{k}:{vr0[k]:.3f}(aw={vr0[k+\"_aw\"]:.2f})' for k in names)}, macro={vr0['macro']:.3f})",
             flush=True,
         )
     t0 = time.monotonic()
@@ -527,30 +538,44 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
             pmf = pm.float()
 
             with torch.amp.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=(dev.type == "cuda")):
-                t_mat = sample_staggered_training_times(bsz, m_len, dev, uniform_only=args.uniform_only)
+                is_v = llm.pred_type == "v"
+                t_mat = sample_staggered_training_times(bsz, m_len, dev, uniform_only=args.uniform_only, logit_normal=is_v)
                 eps = sample_smooth_gp_noise((bsz, m_len, dim), device=dev, ell=llm.gp_ell)
                 y_t = ((1.0 - t_mat[:, :, None]) * eps + t_mat[:, :, None] * y) * pmf[:, :, None]
                 drop_m = torch.rand((bsz,), device=dev) < float(args.uncond_drop)
 
-                x1_hat = llm.forward_flow(
+                out_fl = llm.forward_flow(
                     tids, tm, lg, y_t, t_mat, pm,
                     drop_text_mask=drop_m,
                     text_token_drop_p=float(args.text_token_drop),
-                )["x1_hat"]
+                )
+                x1_hat = out_fl["x1_hat"]
 
-                # 1. Clean-target x1 flow MSE (upweight wrist-SE3 & active noisy positions)
-                need_w = (1.0 - 0.5 * t_mat) * pmf
-                l_x1 = (((x1_hat - y).square() * part_w[None, None, :]).mean(dim=-1) * need_w).sum() / need_w.sum().clamp_min(1.0)
-
-                # 2. Temporal latent velocity consistency
-                if m_len > 1:
-                    vm = (pm[:, 1:] & pm[:, :-1]).float()
-                    dv = (((x1_hat[:, 1:] - x1_hat[:, :-1]) - (y[:, 1:] - y[:, :-1])).square() * part_w[None, None, :]).mean(dim=-1)
-                    l_vel = (dv * vm).sum() / vm.sum().clamp_min(1.0)
+                if is_v:
+                    v_hat = out_fl["v_hat"]
+                    v_tgt = y - eps
+                    l_x1 = (((v_hat - v_tgt).square() * part_w[None, None, :]).mean(dim=-1) * pmf).sum() / pmf.sum().clamp_min(1.0)
+                    if m_len > 1:
+                        vm = (pm[:, 1:] & pm[:, :-1]).float()
+                        dv = (((v_hat[:, 1:] - v_hat[:, :-1]) - (v_tgt[:, 1:] - v_tgt[:, :-1])).square() * part_w[None, None, :]).mean(dim=-1)
+                        l_vel = (dv * vm).sum() / vm.sum().clamp_min(1.0)
+                    else:
+                        l_vel = l_x1.new_zeros(())
                 else:
-                    l_vel = l_x1.new_zeros(())
+                    # 1. Clean-target x1 flow MSE (upweight wrist-SE3 & active noisy positions)
+                    need_w = (1.0 - 0.5 * t_mat) * pmf
+                    l_x1 = (((x1_hat - y).square() * part_w[None, None, :]).mean(dim=-1) * need_w).sum() / need_w.sum().clamp_min(1.0)
+
+                    # 2. Temporal latent velocity consistency
+                    if m_len > 1:
+                        vm = (pm[:, 1:] & pm[:, :-1]).float()
+                        dv = (((x1_hat[:, 1:] - x1_hat[:, :-1]) - (y[:, 1:] - y[:, :-1])).square() * part_w[None, None, :]).mean(dim=-1)
+                        l_vel = (dv * vm).sum() / vm.sum().clamp_min(1.0)
+                    else:
+                        l_vel = l_x1.new_zeros(())
 
                 # 3. Exact 3D SMPL-X FK + Full-SO(3) Palm + Landmarks + Canonical Handshape + Face + Activity
+                #    For pred_type="v", weight FK by t^2 so low-t multi-modal noise NEVER pulls toward mean pose!
                 l_fk = l_x1.new_zeros(())
                 if do_fk and acc_i == 0:
                     dec = codec.decode(scale.inverse(x1_hat, pm), pm, fk)
@@ -561,11 +586,16 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                     pst = extract_chereme_state(j76.view(bsz, sl, 76, 3), lh21.view(bsz, sl, 21, 3), rh21.view(bsz, sl, 21, 3), face_norm=dec.pose_133[:, 0::2, 120:133], frame_mask=s2m)
                     gst = unpack_chereme_state(s3)
                     s2f = s2m.float()
-                    den = s2f.sum(dim=1).clamp_min(1.0)
+                    if is_v:
+                        t_s2 = t_mat.repeat_interleave(2, dim=1)[:, :sl]
+                        s2w = s2f * t_s2.square()
+                    else:
+                        s2w = s2f
+                    den = s2w.sum(dim=1).clamp_min(1e-3)
 
                     def _e3(a: Tensor, g: Tensor, sc: float) -> Tensor:
                         d = ((a - g).square().sum(dim=-1) + 1e-10).sqrt().mean(dim=-1) / sc
-                        return ((d * s2f).sum(dim=1) / den).mean()
+                        return ((d * s2w).sum(dim=1) / den).mean()
 
                     dp = ((pst["palm_rot"] - gst["palm_rot"]).square().sum(dim=(-1, -2)) + 1e-8).sqrt().mean(dim=-1) / 0.50
                     df = F.smooth_l1_loss(pst["face"], gst["face"], beta=0.1, reduction="none").mean(dim=-1)
@@ -573,10 +603,10 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                     l_fk = (
                         0.24 * _e3(pst["body"], gst["body"], 0.12)
                         + 0.22 * _e3(pst["landmarks"], gst["landmarks"], 0.12)
-                        + 0.22 * ((dp * s2f).sum(dim=1) / den).mean()
+                        + 0.22 * ((dp * s2w).sum(dim=1) / den).mean()
                         + 0.22 * 0.5 * (_e3(pst["lhand_c"], gst["lhand_c"], 0.035) + _e3(pst["rhand_c"], gst["rhand_c"], 0.035))
-                        + 0.06 * ((df * s2f).sum(dim=1) / den).mean()
-                        + 0.04 * ((da * s2f).sum(dim=1) / den).mean()
+                        + 0.06 * ((df * s2w).sum(dim=1) / den).mean()
+                        + 0.04 * ((da * s2w).sum(dim=1) / den).mean()
                     )
 
                 # 4. Calibrated Non-Regressive Duration loss on an UNBUCKETED random batch (true variance across short/med/long!)
@@ -631,7 +661,7 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                 _swap_ema(False, bk)
             print(
                 f"s2 step={step+1:5d} x1={tx1:.4f} fk={tfk:.4f} dur={tdur:.4f} "
-                f"| val({', '.join(f'{k}:{vr[k]:.3f}' for k in names)}, macro={vr['macro']:.3f}) "
+                f"| val({', '.join(f'{k}:{vr[k]:.3f}(aw={vr[k+\"_aw\"]:.2f})' for k in names)}, macro={vr['macro']:.3f}) "
                 f"best={best_val:.3f}@{best_step} ({time.monotonic()-t0:.1f}s)",
                 flush=True,
             )
@@ -1049,13 +1079,18 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
                     l_sem = reader.contrastive_loss(t_emb, tm, m_emb_a, s2m, _text_hash_tensor(texts, dev))["loss"]
 
                 # 3. Staggered Flow + CFG Anchor (preserves Smooth-GP field & CFG capability!)
-                t_mat = sample_staggered_training_times(bsz, m_len, dev, uniform_only=uniform)
+                is_v = llm.pred_type == "v"
+                t_mat = sample_staggered_training_times(bsz, m_len, dev, uniform_only=uniform, logit_normal=is_v)
                 eps = sample_smooth_gp_noise((bsz, m_len, dim), device=dev, ell=llm.gp_ell)
                 y_t = ((1.0 - t_mat[:, :, None]) * eps + t_mat[:, :, None] * y) * pmf[:, :, None]
                 drop_m = torch.rand((bsz,), device=dev) < float(args.uncond_drop)
-                x1_h = llm.forward_flow(tids, tm, lg, y_t, t_mat, pm, drop_text_mask=drop_m)["x1_hat"]
-                need_w = (1.0 - 0.5 * t_mat) * pmf
-                l_flow = (((x1_h - y).square() * part_w[None, None, :]).mean(dim=-1) * need_w).sum() / need_w.sum().clamp_min(1.0)
+                out_fl = llm.forward_flow(tids, tm, lg, y_t, t_mat, pm, drop_text_mask=drop_m)
+                if is_v:
+                    l_flow = (((out_fl["v_hat"] - (y - eps)).square() * part_w[None, None, :]).mean(dim=-1) * pmf).sum() / pmf.sum().clamp_min(1.0)
+                else:
+                    x1_h = out_fl["x1_hat"]
+                    need_w = (1.0 - 0.5 * t_mat) * pmf
+                    l_flow = (((x1_h - y).square() * part_w[None, None, :]).mean(dim=-1) * need_w).sum() / need_w.sum().clamp_min(1.0)
 
                 # 4. Calibrated Duration Anchor on an UNBUCKETED random batch (prevents bucket std collapse!)
                 dur_ix = rng.integers(len(lens), size=min(48, len(lens))).tolist()
@@ -1259,6 +1294,7 @@ def main() -> None:
     p2.add_argument("--fk-weight", type=float, default=0.45)
     p2.add_argument("--fk-every", type=int, default=2)
     p2.add_argument("--speed-aug", type=float, default=0.0)
+    p2.add_argument("--pred-type", choices=["x1", "v"], default="x1")
     p2.add_argument("--uniform-only", action="store_true")
     p2.add_argument("--unlock-full", action="store_true")
     p2.add_argument("--grad-ckpt", action="store_true")
