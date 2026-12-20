@@ -327,8 +327,9 @@ def chereme_bound_soft_dtw_divergence(
     part_aux_weight: float = 0.30,
     body_aux_share: float = 0.50,
     body_coupled_boost: float = 1.0,
+    idle_arm_weight: float = 0.0,
 ) -> dict[str, Tensor]:
-    """Single-Path Chereme-Bound Soft-DTW Divergence + Hold-Nucleus Salience + Full-SO(3) Palm + Face.
+    """Single-Path Chereme-Bound Soft-DTW Divergence + Hold-Nucleus Salience + Full-SO(3) Palm + Face + Idle-Arm Anchor.
 
     Synchronizes Body, 7 Body-Landmarks, Full 3x3 SO(3) Palm Orientation, Canonical Finger Handshape,
     Facial Expression/Jaw, and Hand Activity on ONE shared warping path so articulators MUST bind on
@@ -362,6 +363,18 @@ def chereme_bound_soft_dtw_divergence(
     c_xx, cb_xx, ch_xx = _pair_mats(pred_st, pred_st)
     with torch.no_grad():
         c_yy, cb_yy, ch_yy = _pair_mats(gt_st, gt_st)
+
+    # Resting-Arm Gravity Calibration: when a hand is idle/resting in GT (activity < 0.30),
+    # explicitly penalize floating idle elbow+wrist elevation (body indices 3,5=L elbow/wrist; 4,6=R elbow/wrist)!
+    if idle_arm_weight > 0.0:
+        gt_act = gt_st["activity"].float()  # [B, S, 2]
+        idle_l = (1.0 - gt_act[..., 0]).clamp(0.0, 1.0)  # [B, S]
+        idle_r = (1.0 - gt_act[..., 1]).clamp(0.0, 1.0)
+        el_l = _pairwise_l2(pred_st["body"][..., [3, 5], :].float(), gt_st["body"][..., [3, 5], :].float()) / 0.10
+        el_r = _pairwise_l2(pred_st["body"][..., [4, 6], :].float(), gt_st["body"][..., [4, 6], :].float()) / 0.10
+        c_idle = el_l * idle_l.unsqueeze(1) + el_r * idle_r.unsqueeze(1)  # [B, S, S]
+        c_xy = c_xy + float(idle_arm_weight) * c_idle
+        cb_xy = cb_xy + float(idle_arm_weight) * c_idle
 
     # Apply gentle Hold-Nucleus salience weighting to the target column of c_xy (mean-normalized per clip!)
     if hold_boost > 0.0:

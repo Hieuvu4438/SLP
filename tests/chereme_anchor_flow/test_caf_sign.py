@@ -160,7 +160,7 @@ def test_staggered_flow_llm_caget_and_stage4_objectives():
         gj, gl, gr = fk.forward_soke(x[:, 0::2])
         gst = extract_chereme_state(gj, gl, gr, face_norm=x[:, 0::2, 120:133], frame_mask=s2m)
 
-    dtw_o = chereme_bound_soft_dtw_divergence(pst, gst, s2m, band=4)
+    dtw_o = chereme_bound_soft_dtw_divergence(pst, gst, s2m, band=4, idle_arm_weight=0.20)
     env_o = full_orientation_envelope_loss(pst, gst, s2m)
     rep_o = full_orientation_energy_score_loss(pst, pst, gst, s2m)
     loss = dtw_o["soft_dtw"] + dtw_o["dynamics"] + env_o["total"] + rep_o["loss"]
@@ -192,3 +192,25 @@ def test_staggered_flow_llm_caget_and_stage4_objectives():
         torch.arange(4),
     )
     assert torch.isfinite(rc["loss"])
+
+
+def test_progressive_lora_merge_exact_equivalence():
+    torch.manual_seed(11)
+    llm = CheremeAnchorFlowLLM(None, latent_dim=32, train_mode="lora", lora_r=8, lora_alpha=16.0, lora_dropout=0.0, qwen_config_override=_tiny_qwen_cfg()).eval()
+    for n, p in llm.named_parameters():
+        if "lora_b" in n:
+            torch.nn.init.normal_(p, std=0.05)
+    tids = torch.randint(1, 100, (2, 6))
+    tmask = torch.ones(2, 6, dtype=torch.bool)
+    lg = torch.tensor([0, 1])
+    y_t = torch.randn(2, 4, 32)
+    t_mat = torch.full((2, 4), 0.5)
+    pm = torch.ones(2, 4, dtype=torch.bool)
+
+    with torch.no_grad():
+        out_before = llm.forward_flow(tids, tmask, lg, y_t, t_mat, pm)["x1_hat"]
+    n_merged = llm.unlock_full_transformer()
+    assert n_merged > 0 and llm.train_mode == "full_transformer"
+    with torch.no_grad():
+        out_after = llm.forward_flow(tids, tmask, lg, y_t, t_mat, pm)["x1_hat"]
+    assert (out_before - out_after).abs().max().item() < 1e-4

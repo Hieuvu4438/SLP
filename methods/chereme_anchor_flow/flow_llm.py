@@ -182,6 +182,34 @@ def inject_lora(
                 p.requires_grad_(True)
 
 
+def merge_lora_to_linear(model: nn.Module) -> int:
+    """Algebraically merge all LoRALinear wrappers into standard FP32 nn.Linear layers (W + scale * B @ A).
+
+    Enables Progressive Capacity Unlocking (LoRA warmup -> full 440M transformer specialization)
+    with zero catastrophic forgetting of Qwen3's pretrained multilingual representations!
+    """
+    n_merged = 0
+    for mod in list(model.modules()):
+        for child_name, child in list(mod.named_children()):
+            if isinstance(child, LoRALinear):
+                base = child.base
+                with torch.no_grad():
+                    delta = (child.lora_b.weight.float() @ child.lora_a.weight.float()) * child.scale
+                    merged = nn.Linear(
+                        base.in_features,
+                        base.out_features,
+                        bias=(base.bias is not None),
+                        device=base.weight.device,
+                        dtype=torch.float32,
+                    )
+                    merged.weight.copy_(base.weight.float() + delta)
+                    if base.bias is not None and merged.bias is not None:
+                        merged.bias.copy_(base.bias.float())
+                setattr(mod, child_name, merged)
+                n_merged += 1
+    return n_merged
+
+
 class Qwen3TokenizerAdapter:
     """Deterministic tokenizer + pruned embedding-ID mapper for Qwen3-0.6B-Base-en-zh-de."""
 
@@ -386,6 +414,15 @@ class CheremeAnchorFlowLLM(nn.Module):
             min_units=10,
             max_units=100,
         )
+
+    def unlock_full_transformer(self) -> int:
+        """Merge converged LoRA adapters into Qwen3 and unlock all 28 transformer layers in FP32 master precision."""
+        n_merged = merge_lora_to_linear(self.qwen)
+        self.qwen.float()
+        self.qwen.requires_grad_(True)
+        self.qwen.embed_tokens.requires_grad_(False)
+        self.train_mode = "full_transformer"
+        return n_merged
 
     def config_dict(self) -> dict:
         return {

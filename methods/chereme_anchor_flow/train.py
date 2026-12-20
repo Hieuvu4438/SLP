@@ -372,21 +372,28 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
     scale.load_state_dict(uc["standardizer"], strict=True)
     tok = Qwen3TokenizerAdapter(DEFAULT_QWEN_PATH, max_length=128)
 
-    llm = CheremeAnchorFlowLLM(
-        DEFAULT_QWEN_PATH,
-        latent_dim=codec.latent_dim,
-        train_mode=args.train_mode,
-        lora_r=int(args.lora_r),
-        lora_alpha=float(args.lora_r * 2),
-        gp_ell=float(args.gp_ell),
-        head_dropout=float(args.head_dropout),
-    ).to(dev)
-    if args.grad_ckpt and hasattr(llm.qwen, "gradient_checkpointing_enable"):
-        llm.qwen.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
     if args.init_ckpt is not None:
         ck0 = torch.load(args.init_ckpt, map_location="cpu", weights_only=True)
+        llm = CheremeAnchorFlowLLM(DEFAULT_QWEN_PATH, **ck0["llm_cfg"]).to(dev)
         llm.load_saved_state_dict(ck0["llm"])
-        print(f"Initialized Stage-2 LLM from {args.init_ckpt}", flush=True)
+        if args.unlock_full and llm.train_mode == "lora":
+            # Progressive Capacity Unlocking: merge converged LoRA r=64 (W + scale*B@A), unlock 440M FP32 transformer!
+            n_m = llm.unlock_full_transformer()
+            print(f"Progressive Unlocking: merged {n_m} LoRA layers into full 440M FP32 Qwen3 from {args.init_ckpt}", flush=True)
+        else:
+            print(f"Initialized Stage-2 LLM ({llm.train_mode}) from {args.init_ckpt}", flush=True)
+    else:
+        llm = CheremeAnchorFlowLLM(
+            DEFAULT_QWEN_PATH,
+            latent_dim=codec.latent_dim,
+            train_mode=args.train_mode,
+            lora_r=int(args.lora_r),
+            lora_alpha=float(args.lora_r * 2),
+            gp_ell=float(args.gp_ell),
+            head_dropout=float(args.head_dropout),
+        ).to(dev)
+    if args.grad_ckpt and hasattr(llm.qwen, "gradient_checkpointing_enable"):
+        llm.qwen.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
 
     # Maintain FP32 EMA shadow of trainable parameters (NEVER BF16 — avoids 0.002 < bf16_eps underflow freeze!)
     ema_shadow = {n: p.detach().float().clone() for n, p in llm.named_parameters() if p.requires_grad}
@@ -394,7 +401,7 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
     qwen_p = [p for n, p in llm.named_parameters() if p.requires_grad and n.startswith("qwen.")]
     head_p = [p for n, p in llm.named_parameters() if p.requires_grad and not n.startswith("qwen.")]
     print(
-        f"Stage-2 CheremeAnchorFlowLLM ({args.train_mode}) trainable={sum(p.numel() for p in qwen_p+head_p)/1e6:.2f}M "
+        f"Stage-2 CheremeAnchorFlowLLM ({llm.train_mode}) trainable={sum(p.numel() for p in qwen_p+head_p)/1e6:.2f}M "
         f"(qwen={sum(p.numel() for p in qwen_p)/1e6:.2f}M, heads={sum(p.numel() for p in head_p)/1e6:.2f}M) | uniform={args.uniform_only}",
         flush=True,
     )
@@ -466,12 +473,20 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
 
     best_val = float("inf")
     best_step = 0
+    if args.init_ckpt is not None:
+        vr0 = _eval_val_multi()
+        best_val = vr0["macro"]
+        print(
+            f"s2 step=    0 (init) | val({', '.join(f'{k}:{vr0[k]:.3f}' for k in names)}, macro={vr0['macro']:.3f})",
+            flush=True,
+        )
     t0 = time.monotonic()
     accum = max(1, int(args.grad_accum))
+    warmup_steps = min(500, max(100, int(args.steps) // 10))
 
     for step in range(int(args.steps)):
         llm.train()
-        fac = cosine_warmup(step, 500, int(args.steps), 0.05)
+        fac = cosine_warmup(step, warmup_steps, int(args.steps), 0.05)
         opt.param_groups[0]["lr"] = float(args.qwen_lr) * fac
         opt.param_groups[1]["lr"] = float(args.head_lr) * fac
         opt.zero_grad(set_to_none=True)
@@ -733,7 +748,13 @@ def cmd_train_reader(args: argparse.Namespace) -> None:
     qwen_txt = Qwen3Model.from_pretrained(DEFAULT_QWEN_PATH, local_files_only=True, dtype=torch.bfloat16).to(dev).eval()
     qwen_txt.requires_grad_(False)
 
-    reader = TrainOnlyContrastiveSignReader(text_dim=int(qwen_txt.config.hidden_size), feat3d_dim=118).to(dev)
+    reader = TrainOnlyContrastiveSignReader(
+        text_dim=int(qwen_txt.config.hidden_size),
+        feat3d_dim=118,
+        width=int(args.width),
+        layers=int(args.layers),
+        heads=int(args.heads),
+    ).to(dev)
     opt = torch.optim.AdamW(reader.parameters(), lr=float(args.lr), betas=(0.9, 0.95), weight_decay=0.02, fused=(dev.type == "cuda"))
 
     def _encode_qwen_txt(tids: Tensor, tm: Tensor) -> Tensor:
@@ -776,7 +797,17 @@ def cmd_train_reader(args: argparse.Namespace) -> None:
             ho_r1 = _eval_ho()
             if ho_r1 > best_r1:
                 best_r1 = ho_r1
-                atomic_save({"reader": reader.state_dict(), "ho_r1": best_r1, "corpus": args.corpus}, args.out_dir / f"reader_{args.corpus}.pt")
+                atomic_save(
+                    {
+                        "reader": reader.state_dict(),
+                        "ho_r1": best_r1,
+                        "corpus": args.corpus,
+                        "width": int(args.width),
+                        "layers": int(args.layers),
+                        "heads": int(args.heads),
+                    },
+                    args.out_dir / f"reader_{args.corpus}.pt",
+                )
             print(f"reader[{args.corpus}] step={step+1:4d} loss={lo['loss'].item():.4f} tr_r1={lo['r1'].item()*100:.1f}% | ho_r1={ho_r1*100:.1f}% best={best_r1*100:.1f}% ({time.monotonic()-t0:.1f}s)", flush=True)
 
 
@@ -809,6 +840,9 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
     llm_cfg = dict(ck0["llm_cfg"])
     llm = CheremeAnchorFlowLLM(DEFAULT_QWEN_PATH, **llm_cfg).to(dev)
     llm.load_saved_state_dict(ck0["llm"])
+    if args.unlock_full and llm.train_mode == "lora":
+        n_m = llm.unlock_full_transformer()
+        print(f"Stage-4 Progressive Unlocking: merged {n_m} LoRA layers into full 440M FP32 Qwen3!", flush=True)
     if args.grad_ckpt and hasattr(llm.qwen, "gradient_checkpointing_enable"):
         llm.qwen.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
 
@@ -817,7 +851,13 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
     qwen_txt_ref = None
     if args.reader_pt is not None and Path(args.reader_pt).is_file() and float(args.sem_weight) > 0.0:
         rck = torch.load(args.reader_pt, map_location="cpu", weights_only=True)
-        reader = TrainOnlyContrastiveSignReader(text_dim=llm.dim, feat3d_dim=118).to(dev).eval()
+        reader = TrainOnlyContrastiveSignReader(
+            text_dim=llm.dim,
+            feat3d_dim=118,
+            width=int(rck.get("width", 384)),
+            layers=int(rck.get("layers", 3)),
+            heads=int(rck.get("heads", 6)),
+        ).to(dev).eval()
         reader.load_state_dict(rck["reader"], strict=True)
         reader.requires_grad_(False)
         from transformers import Qwen3Model
@@ -942,13 +982,14 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
                     part_aux_weight=float(args.part_aux_weight),
                     body_aux_share=float(args.body_aux_share),
                     body_coupled_boost=float(args.body_coupled_boost),
+                    idle_arm_weight=float(args.idle_arm_weight),
                 )
                 l_dtw = dtw_o["soft_dtw"] + 0.25 * dtw_o["dynamics"]
 
                 st_a = {k: v[:bsz] for k, v in st_ab.items()}
                 st_b = {k: v[bsz:] for k, v in st_ab.items()}
                 l_rep = full_orientation_energy_score_loss(st_a, st_b, gst, s2m, beta=float(args.es_beta))["loss"] if float(args.es_beta) > 0.0 else l_dtw.new_zeros(())
-                l_env = full_orientation_envelope_loss(st_ab, gst2, s2m2, under_weight=0.65)["total"] if float(args.env_weight) > 0.0 else l_dtw.new_zeros(())
+                l_env = full_orientation_envelope_loss(st_ab, gst2, s2m2, under_weight=float(args.env_under_weight))["total"] if float(args.env_weight) > 0.0 else l_dtw.new_zeros(())
 
                 # 2. Train-Only Fine-Grained Contrastive Semantic Loss (zero SiCLIP leakage!)
                 l_sem = l_dtw.new_zeros(())
@@ -1161,6 +1202,7 @@ def main() -> None:
     p2.add_argument("--fk-weight", type=float, default=0.45)
     p2.add_argument("--fk-every", type=int, default=2)
     p2.add_argument("--uniform-only", action="store_true")
+    p2.add_argument("--unlock-full", action="store_true")
     p2.add_argument("--grad-ckpt", action="store_true")
     p2.add_argument("--seed", type=int, default=0)
 
@@ -1182,6 +1224,9 @@ def main() -> None:
     pr.add_argument("--steps", type=int, default=3000)
     pr.add_argument("--batch", type=int, default=48)
     pr.add_argument("--lr", type=float, default=3e-4)
+    pr.add_argument("--width", type=int, default=384)
+    pr.add_argument("--layers", type=int, default=3)
+    pr.add_argument("--heads", type=int, default=6)
     pr.add_argument("--seed", type=int, default=0)
 
     p4 = sub.add_parser("train-stage4")
@@ -1205,12 +1250,15 @@ def main() -> None:
     p4.add_argument("--part-aux-weight", type=float, default=0.35)
     p4.add_argument("--body-aux-share", type=float, default=0.55)
     p4.add_argument("--body-coupled-boost", type=float, default=1.25)
+    p4.add_argument("--idle-arm-weight", type=float, default=0.18)
     p4.add_argument("--es-beta", type=float, default=0.18)
     p4.add_argument("--env-weight", type=float, default=0.22)
+    p4.add_argument("--env-under-weight", type=float, default=0.35)
     p4.add_argument("--sem-weight", type=float, default=0.08)
     p4.add_argument("--flow-weight", type=float, default=0.30)
     p4.add_argument("--uncond-drop", type=float, default=0.12)
     p4.add_argument("--uniform-only", action="store_true")
+    p4.add_argument("--unlock-full", action="store_true")
     p4.add_argument("--grad-ckpt", action="store_true")
     p4.add_argument("--seed", type=int, default=0)
 
