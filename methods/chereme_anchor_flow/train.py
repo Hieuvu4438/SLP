@@ -505,15 +505,15 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
         _swap_ema(False, bk)
         return res
 
+    def _fmt_vr(v: dict[str, float]) -> str:
+        return ", ".join(f"{k}:{v[k]:.3f}(aw={v[k + '_aw']:.2f})" for k in names)
+
     best_val = float("inf")
     best_step = 0
     if args.init_ckpt is not None and not switched_v:
         vr0 = _eval_val_multi()
         best_val = vr0["macro"]
-        print(
-            f"s2 step=    0 (init) | val({', '.join(f'{k}:{vr0[k]:.3f}(aw={vr0[k+\"_aw\"]:.2f})' for k in names)}, macro={vr0['macro']:.3f})",
-            flush=True,
-        )
+        print(f"s2 step=    0 (init) | val({_fmt_vr(vr0)}, macro={vr0['macro']:.3f})", flush=True)
     t0 = time.monotonic()
     accum = max(1, int(args.grad_accum))
     warmup_steps = min(500, max(100, int(args.steps) // 10))
@@ -661,7 +661,7 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                 _swap_ema(False, bk)
             print(
                 f"s2 step={step+1:5d} x1={tx1:.4f} fk={tfk:.4f} dur={tdur:.4f} "
-                f"| val({', '.join(f'{k}:{vr[k]:.3f}(aw={vr[k+\"_aw\"]:.2f})' for k in names)}, macro={vr['macro']:.3f}) "
+                f"| val({_fmt_vr(vr)}, macro={vr['macro']:.3f}) "
                 f"best={best_val:.3f}@{best_step} ({time.monotonic()-t0:.1f}s)",
                 flush=True,
             )
