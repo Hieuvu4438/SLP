@@ -669,8 +669,13 @@ class CheremeAnchorFlowLLM(nn.Module):
         txt_e = self.qwen.embed_tokens(text_ids).float()
         if self.train_mode == "mot_lora":
             # Strictly frozen pretrained causal Qwen3 text encoding -> zero duration memorization!
-            with torch.no_grad():
-                h_t = self._run_bidir_qwen(txt_e, tm, mot_mask=None)
+            # Restore _mot_ctx["mot_mask"] in finally so gradient checkpointing of a prior forward_flow never breaks!
+            prev_m = self._mot_ctx.get("mot_mask")
+            try:
+                with torch.no_grad():
+                    h_t = self._run_bidir_qwen(txt_e, tm, mot_mask=None)
+            finally:
+                self._mot_ctx["mot_mask"] = prev_m
         else:
             h_t = self._run_bidir_qwen(txt_e, tm)
         return self.duration_field(h_t, tm, lang_ids)

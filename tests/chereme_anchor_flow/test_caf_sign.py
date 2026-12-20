@@ -333,6 +333,10 @@ def test_mot_lora_strict_frozen_text_invariance_and_grad_ckpt():
     llm2.train()
     y_roll = llm2.rollout_differentiable(tids, tmask, lg, pm, steps=3, detach_steps=1)
     y_roll.square().mean().backward()
+    # Verify forward_flow + predict_duration followed by backward works cleanly under grad_ckpt!
+    fl = llm2.forward_flow(tids, tmask, lg, torch.randn(2, 4, 32), torch.full((2, 4), 0.5), pm)["x1_hat"]
+    dur = llm2.predict_duration(tids, tmask, lg)["total_units"]
+    (fl.square().mean() + dur.square().mean()).backward()
     has_lora_grad = any(p.grad is not None and p.grad.abs().sum().item() > 0 for n, p in llm2.named_parameters() if ".lora_" in n)
     has_base_grad = any(p.grad is not None and p.grad.abs().sum().item() > 0 for n, p in llm2.named_parameters() if n.startswith("qwen.") and ".lora_" not in n)
     assert has_lora_grad and not has_base_grad
