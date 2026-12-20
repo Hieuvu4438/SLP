@@ -566,7 +566,7 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                 else:
                     l_dur = l_x1.new_zeros(())
 
-                total = (l_x1 + 0.35 * l_vel) / accum + (float(args.fk_weight) * l_fk if acc_i == 0 else 0.0) + (0.15 * l_dur if acc_i == 0 else 0.0)
+                total = (l_x1 + 0.35 * l_vel) / accum + (float(args.fk_weight) * l_fk if acc_i == 0 else 0.0) + (0.30 * l_dur if acc_i == 0 else 0.0)
 
             total.backward()
             tx1 += float(l_x1.item()) / accum
@@ -1024,7 +1024,7 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
                     + float(args.env_weight) * l_env
                     + float(args.sem_weight) * l_sem
                     + float(args.flow_weight) * l_flow
-                    + 0.10 * l_dur
+                    + 0.25 * l_dur
                 )
 
             (total / accum).backward()

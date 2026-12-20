@@ -364,15 +364,21 @@ def chereme_bound_soft_dtw_divergence(
     with torch.no_grad():
         c_yy, cb_yy, ch_yy = _pair_mats(gt_st, gt_st)
 
-    # Resting-Arm Gravity Calibration: when a hand is idle/resting in GT (activity < 0.30),
-    # explicitly penalize floating idle elbow+wrist elevation (body indices 3,5=L elbow/wrist; 4,6=R elbow/wrist)!
+    # Physical Resting-Arm Gravity Calibration: detect resting hands directly via vertical wrist drop
+    # below neck (landmarks[..., 2/3, 1] = wrist_y - neck_y < -0.34m, immune to 4mm GT jitter!),
+    # and combine elbow+wrist proximity with an asymmetric upward-float hinge on resting frames!
     if idle_arm_weight > 0.0:
-        gt_act = gt_st["activity"].float()  # [B, S, 2]
-        idle_l = (1.0 - gt_act[..., 0]).clamp(0.0, 1.0)  # [B, S]
-        idle_r = (1.0 - gt_act[..., 1]).clamp(0.0, 1.0)
+        lw_y_g = gt_st["landmarks"][..., 2, 1].float()  # [B, S]
+        rw_y_g = gt_st["landmarks"][..., 3, 1].float()
+        lw_y_p = pred_st["landmarks"][..., 2, 1].float()
+        rw_y_p = pred_st["landmarks"][..., 3, 1].float()
+        idle_l = torch.sigmoid((-0.34 - lw_y_g) / 0.03)  # ~1 when GT L-wrist rests below -34cm
+        idle_r = torch.sigmoid((-0.34 - rw_y_g) / 0.03)
         el_l = _pairwise_l2(pred_st["body"][..., [3, 5], :].float(), gt_st["body"][..., [3, 5], :].float()) / 0.10
         el_r = _pairwise_l2(pred_st["body"][..., [4, 6], :].float(), gt_st["body"][..., [4, 6], :].float()) / 0.10
-        c_idle = el_l * idle_l.unsqueeze(1) + el_r * idle_r.unsqueeze(1)  # [B, S, S]
+        lift_l = F.relu(lw_y_p.unsqueeze(2) - lw_y_g.unsqueeze(1) - 0.02) / 0.10
+        lift_r = F.relu(rw_y_p.unsqueeze(2) - rw_y_g.unsqueeze(1) - 0.02) / 0.10
+        c_idle = (el_l + 1.5 * lift_l) * idle_l.unsqueeze(1) + (el_r + 1.5 * lift_r) * idle_r.unsqueeze(1)
         c_xy = c_xy + float(idle_arm_weight) * c_idle
         cb_xy = cb_xy + float(idle_arm_weight) * c_idle
 
@@ -388,10 +394,12 @@ def chereme_bound_soft_dtw_divergence(
     else:
         c_xy_w, c_yy_w = c_xy, c_yy
 
+    eff_band = max(int(band), (int(pred_st["body"].shape[1]) + 3) // 4)
+
     def _div(xy: Tensor, xx: Tensor, yy: Tensor) -> Tensor:
         return (
-            banded_soft_dtw(xy, lengths, gamma=gamma, band=band)
-            - 0.5 * (banded_soft_dtw(xx, lengths, gamma=gamma, band=band) + banded_soft_dtw(yy, lengths, gamma=gamma, band=band))
+            banded_soft_dtw(xy, lengths, gamma=gamma, band=eff_band)
+            - 0.5 * (banded_soft_dtw(xx, lengths, gamma=gamma, band=eff_band) + banded_soft_dtw(yy, lengths, gamma=gamma, band=eff_band))
         ).clamp_min(0.0).mean()
 
     sdtw_coupled = _div(c_xy_w, c_xx, c_yy_w)
