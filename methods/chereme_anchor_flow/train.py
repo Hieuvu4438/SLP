@@ -332,9 +332,31 @@ def cmd_cache_data(args: argparse.Namespace) -> None:
             print(f"Cached {c}/{split}: n={len(cache['y'])} -> {out_p} ({time.monotonic()-t0:.1f}s)", flush=True)
 
 
-def _collate_cache(cache: dict, indices: list[int], tok: Qwen3TokenizerAdapter, dev: torch.device):
+def _resample_seq_1d(x: Tensor, new_len: int) -> Tensor:
+    if len(x) == new_len or len(x) <= 1:
+        return x.float()
+    return F.interpolate(x.float().T.unsqueeze(0), size=new_len, mode="linear", align_corners=True)[0].T
+
+
+def _collate_cache(
+    cache: dict,
+    indices: list[int],
+    tok: Qwen3TokenizerAdapter,
+    dev: torch.device,
+    *,
+    speed_aug: float = 0.0,
+    rng: np.random.Generator | None = None,
+):
     ys = [cache["y"][i] for i in indices]
     s3 = [cache["state3d"][i] for i in indices]
+    if speed_aug > 0.0 and rng is not None:
+        ys_w, s3_w = [], []
+        for yi, si in zip(ys, s3, strict=True):
+            fac = float(rng.uniform(1.0 - speed_aug, 1.0 + speed_aug))
+            nm = max(10, min(100, int(round(len(yi) * fac))))
+            ys_w.append(_resample_seq_1d(yi, nm))
+            s3_w.append(_resample_seq_1d(si, nm * 2))
+        ys, s3 = ys_w, s3_w
     texts = [cache["texts"][i] for i in indices]
     y_lens = torch.tensor([len(v) for v in ys], dtype=torch.long)
     s2_lens = torch.tensor([len(v) for v in s3], dtype=torch.long)
@@ -498,7 +520,9 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
         for acc_i in range(accum):
             c = names[int(rng.choice(len(names), p=probs))]
             ix = _sample_bucket_indices(lens_map[c], int(args.batch), rng)
-            y, s3, pm, s2m, tids, tm, lg, yl, _ = _collate_cache(trains[c], ix, tok, dev)
+            y, s3, pm, s2m, tids, tm, lg, yl, _ = _collate_cache(
+                trains[c], ix, tok, dev, speed_aug=float(args.speed_aug), rng=rng,
+            )
             bsz, m_len, dim = y.shape
             pmf = pm.float()
 
@@ -579,6 +603,11 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
         opt.step()
 
         with torch.no_grad():
+            if l2sp_ref:
+                alpha_sp = float(opt.param_groups[0]["lr"]) * float(args.l2sp_weight)
+                for n, p in llm.named_parameters():
+                    if n in l2sp_ref:
+                        p.add_(l2sp_ref[n].float() - p, alpha=alpha_sp)
             ema_d = min(0.995, float(step + 1) / float(step + 20))
             for n, p in llm.named_parameters():
                 if n in ema_shadow:
@@ -871,6 +900,13 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
         print(f"Loaded Train-Only Contrastive Sign Reader ({args.reader_pt}, ho_r1={rck.get('ho_r1', 0)*100:.1f}%) sem_w={args.sem_weight}", flush=True)
 
     ema_shadow = {n: p.detach().float().clone() for n, p in llm.named_parameters() if p.requires_grad}
+    l2sp_ref = (
+        {n: p.detach().to(torch.bfloat16).clone() for n, p in llm.named_parameters() if p.requires_grad and n.startswith("qwen.")}
+        if float(args.l2sp_weight) > 0.0
+        else {}
+    )
+    if l2sp_ref:
+        print(f"Stage-4 L2-SP Multilingual Anchor active (weight={args.l2sp_weight}, tensors={len(l2sp_ref)})", flush=True)
     qwen_p = [p for n, p in llm.named_parameters() if p.requires_grad and n.startswith("qwen.")]
     head_p = [p for n, p in llm.named_parameters() if p.requires_grad and not n.startswith("qwen.")]
     opt = torch.optim.AdamW(
@@ -967,7 +1003,9 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
         tdtw = trep = tenv = tsem = tfl = 0.0
         for _ in range(accum):
             ix = _sample_bucket_indices(lens, int(args.batch), rng)
-            y, s3, pm, s2m, tids, tm, lg, yl, texts = _collate_cache(train, ix, tok, dev)
+            y, s3, pm, s2m, tids, tm, lg, yl, texts = _collate_cache(
+                train, ix, tok, dev, speed_aug=float(args.speed_aug), rng=rng,
+            )
             bsz, m_len, dim = y.shape
             pmf = pm.float()
             gst = unpack_chereme_state(s3)
@@ -1052,6 +1090,11 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
         opt.step()
 
         with torch.no_grad():
+            if l2sp_ref:
+                alpha_sp = float(opt.param_groups[0]["lr"]) * float(args.l2sp_weight)
+                for n, p in llm.named_parameters():
+                    if n in l2sp_ref:
+                        p.add_(l2sp_ref[n].float() - p, alpha=alpha_sp)
             ema_d = min(0.995, float(step + 1) / float(step + 20))
             for n, p in llm.named_parameters():
                 if n in ema_shadow:
@@ -1220,6 +1263,7 @@ def main() -> None:
     p2.add_argument("--gp-ell", type=float, default=1.15)
     p2.add_argument("--fk-weight", type=float, default=0.45)
     p2.add_argument("--fk-every", type=int, default=2)
+    p2.add_argument("--speed-aug", type=float, default=0.0)
     p2.add_argument("--uniform-only", action="store_true")
     p2.add_argument("--unlock-full", action="store_true")
     p2.add_argument("--grad-ckpt", action="store_true")
@@ -1277,6 +1321,8 @@ def main() -> None:
     p4.add_argument("--env-under-weight", type=float, default=0.35)
     p4.add_argument("--sem-weight", type=float, default=0.08)
     p4.add_argument("--flow-weight", type=float, default=0.30)
+    p4.add_argument("--speed-aug", type=float, default=0.0)
+    p4.add_argument("--l2sp-weight", type=float, default=0.0)
     p4.add_argument("--uncond-drop", type=float, default=0.12)
     p4.add_argument("--uniform-only", action="store_true")
     p4.add_argument("--unlock-full", action="store_true")
