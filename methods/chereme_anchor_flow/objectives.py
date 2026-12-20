@@ -363,11 +363,12 @@ def _exact_dtw_path_np(cost: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 _fast_dtw_path = _njit(_exact_dtw_path_np) if _njit is not None else _exact_dtw_path_np
 
 
-def exact_danskin_dtw(cost: Tensor, lengths: Tensor) -> Tensor:
+def exact_danskin_dtw(cost: Tensor, lengths: Tensor, *, length_scale_ref: float = 0.0) -> Tensor:
     """Exact unconstrained piecewise-differentiable DTW via Danskin's Envelope Theorem.
 
     Computes the exact optimal warping path pi* = argmin <pi, C> without Sakoe-Chiba clipping
-    or high-gamma Soft-DTW path blurring, and evaluates exact gradients <pi*, dC/dtheta> / L.
+    or high-gamma Soft-DTW path blurring, and evaluates exact gradients <pi*, dC/dtheta> / L
+    (optionally weighted proportionally to sequence length when length_scale_ref > 0).
     """
     c = cost.float()
     bsz = c.shape[0]
@@ -380,7 +381,10 @@ def exact_danskin_dtw(cost: Tensor, lengths: Tensor) -> Tensor:
         pi, ti = _fast_dtw_path(np.ascontiguousarray(c_np[b, :ln, :ln]))
         pi_t = torch.from_numpy(pi).to(device=dev, dtype=torch.long)
         ti_t = torch.from_numpy(ti).to(device=dev, dtype=torch.long)
-        vals.append(c[b, pi_t, ti_t].sum() / float(ln))
+        v = c[b, pi_t, ti_t].sum() / float(ln)
+        if length_scale_ref > 0.0:
+            v = v * min(2.5, max(0.5, float(ln) / float(length_scale_ref)))
+        vals.append(v)
     return torch.stack(vals).mean()
 
 
@@ -397,6 +401,7 @@ def chereme_bound_soft_dtw_divergence(
     body_coupled_boost: float = 1.0,
     idle_arm_weight: float = 0.0,
     exact_dtw_weight: float = 0.0,
+    length_scale_ref: float = 0.0,
 ) -> dict[str, Tensor]:
     """Single-Path Chereme-Bound Soft-DTW Divergence + Hold-Nucleus Salience + Full-SO(3) Palm + Face + Idle-Arm Anchor.
 
@@ -465,14 +470,17 @@ def chereme_bound_soft_dtw_divergence(
 
     eff_band = max(int(band), (int(pred_st["body"].shape[1]) + 3) // 4)
     ew = float(exact_dtw_weight)
+    lref = float(length_scale_ref)
+    len_w = (lengths.to(device=dev, dtype=torch.float32) / lref).clamp(0.5, 2.5) if lref > 0.0 else None
 
     def _div(xy: Tensor, xx: Tensor, yy: Tensor) -> Tensor:
-        sd = (
+        sd_vec = (
             banded_soft_dtw(xy, lengths, gamma=gamma, band=eff_band)
             - 0.5 * (banded_soft_dtw(xx, lengths, gamma=gamma, band=eff_band) + banded_soft_dtw(yy, lengths, gamma=gamma, band=eff_band))
-        ).clamp_min(0.0).mean()
+        ).clamp_min(0.0)
+        sd = (sd_vec * len_w).mean() if len_w is not None else sd_vec.mean()
         if ew > 0.0:
-            return (1.0 - ew) * sd + ew * exact_danskin_dtw(xy, lengths)
+            return (1.0 - ew) * sd + ew * exact_danskin_dtw(xy, lengths, length_scale_ref=lref)
         return sd
 
     sdtw_coupled = _div(c_xy_w, c_xx, c_yy_w)

@@ -1060,6 +1060,7 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
                     body_coupled_boost=float(args.body_coupled_boost),
                     idle_arm_weight=float(args.idle_arm_weight),
                     exact_dtw_weight=float(args.exact_dtw_weight),
+                    length_scale_ref=float(args.length_scale_ref),
                 )
                 l_dtw = dtw_o["soft_dtw"] + 0.25 * dtw_o["dynamics"]
 
@@ -1345,6 +1346,7 @@ def main() -> None:
     p4.add_argument("--idle-arm-weight", type=float, default=0.18)
     p4.add_argument("--exact-dtw-weight", type=float, default=0.0)
     p4.add_argument("--soft-dtw-gamma", type=float, default=0.12)
+    p4.add_argument("--length-scale-ref", type=float, default=0.0)
     p4.add_argument("--es-beta", type=float, default=0.18)
     p4.add_argument("--env-weight", type=float, default=0.22)
     p4.add_argument("--env-under-weight", type=float, default=0.35)
