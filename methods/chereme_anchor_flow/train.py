@@ -603,11 +603,6 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
         opt.step()
 
         with torch.no_grad():
-            if l2sp_ref:
-                alpha_sp = float(opt.param_groups[0]["lr"]) * float(args.l2sp_weight)
-                for n, p in llm.named_parameters():
-                    if n in l2sp_ref:
-                        p.add_(l2sp_ref[n].float() - p, alpha=alpha_sp)
             ema_d = min(0.995, float(step + 1) / float(step + 20))
             for n, p in llm.named_parameters():
                 if n in ema_shadow:
