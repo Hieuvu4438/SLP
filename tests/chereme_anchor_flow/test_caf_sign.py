@@ -214,3 +214,50 @@ def test_progressive_lora_merge_exact_equivalence():
     with torch.no_grad():
         out_after = llm.forward_flow(tids, tmask, lg, y_t, t_mat, pm)["x1_hat"]
     assert (out_before - out_after).abs().max().item() < 1e-4
+
+
+def test_proprio_feedback_zero_init_and_exact_danskin_dtw():
+    from methods.chereme_anchor_flow.flow_llm import make_proprio_feedback_fn
+    from methods.chereme_anchor_flow.objectives import exact_danskin_dtw
+    from slp.evaluation.metrics import dtw_cost
+
+    torch.manual_seed(13)
+    fk = KinemaSMPLX()
+    codec = KinemaCheremeCodec(stride=4, latent_dims=(8, 8, 8, 8), enc_width=32, dec_width=32, heads=4, dec_blocks=1, dropout=0.0)
+    scale = LatentStandardizer(dim=32)
+    llm = CheremeAnchorFlowLLM(None, latent_dim=32, train_mode="full_transformer", qwen_config_override=_tiny_qwen_cfg()).eval()
+    tids = torch.randint(1, 100, (2, 6))
+    tmask = torch.ones(2, 6, dtype=torch.bool)
+    lg = torch.tensor([0, 1])
+    pm = torch.ones(2, 4, dtype=torch.bool)
+    noise = torch.randn(2, 4, 32)
+
+    with torch.no_grad():
+        y0 = llm.sample(tids, tmask, lg, pm, steps=4, cfg_scale=1.0, noise=noise)
+    llm.enable_proprio_feedback()
+    prop_fn = make_proprio_feedback_fn(codec, scale, fk)
+    with torch.no_grad():
+        y1 = llm.sample(tids, tmask, lg, pm, steps=4, cfg_scale=1.0, noise=noise, proprio_fn=prop_fn)
+    # Zero-init CL-PCF must be an exact mathematical identity at step 0!
+    assert (y0 - y1).abs().max().item() < 1e-5
+
+    # Verify gradients reach prop_in during differentiable rollout + exact Danskin DTW matches dtw_cost!
+    llm.train()
+    y_roll = llm.rollout_differentiable(tids, tmask, lg, pm, steps=4, detach_steps=1, proprio_fn=prop_fn)
+    dec = codec.decode(scale.inverse(y_roll, pm), pm, fk)
+    j76, lh21, rh21 = fk.forward_from_rotmats(dec.rot41[:, 0::2].reshape(-1, 41, 3, 3), dec.expr[:, 0::2].reshape(-1, 10))
+    pst = extract_chereme_state(j76.view(2, 8, 76, 3), lh21.view(2, 8, 21, 3), rh21.view(2, 8, 21, 3))
+    gst = {k: v.detach() + 0.02 * torch.randn_like(v) for k, v in pst.items()}
+    s2m = torch.ones(2, 8, dtype=torch.bool)
+    lo = chereme_bound_soft_dtw_divergence(pst, gst, s2m, gamma=0.06, idle_arm_weight=0.25, exact_dtw_weight=0.50)
+    lo["soft_dtw"].backward()
+    assert llm.prop_in is not None and any(p.grad is not None and p.grad.abs().sum().item() > 0 for p in llm.prop_in.parameters())
+
+    # Numerical parity check of exact_danskin_dtw vs reference dtw_cost
+    c = torch.rand(2, 7, 7, requires_grad=True)
+    lens = torch.tensor([7, 5])
+    val = exact_danskin_dtw(c, lens)
+    ref = 0.5 * (dtw_cost(c[0].detach().numpy())[0] / 7.0 + dtw_cost(c[1, :5, :5].detach().numpy())[0] / 5.0)
+    assert abs(val.item() - ref) < 1e-5
+    val.backward()
+    assert c.grad is not None and torch.isfinite(c.grad).all() and c.grad.sum().item() > 0

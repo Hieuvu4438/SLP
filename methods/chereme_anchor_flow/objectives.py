@@ -8,9 +8,15 @@
 
 from __future__ import annotations
 
+import numpy as np
 import torch
 import torch.nn.functional as F
 from torch import Tensor, nn
+
+try:
+    from numba import njit as _njit
+except ImportError:
+    _njit = None
 
 from .codec import KinemaCheremeCodec, LatentStandardizer, RoPETransformerBlock, zero_pad
 from .flow_llm import CheremeAnchorFlowLLM, sample_smooth_gp_noise, token_scale_ids
@@ -316,6 +322,68 @@ def _pairwise_vec_l2(a: Tensor, b: Tensor) -> Tensor:
     return (diff.square().mean(dim=-1) + 1e-8).sqrt()
 
 
+def _exact_dtw_path_np(cost: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    r, c = cost.shape
+    acc = np.full((r + 1, c + 1), np.inf, dtype=np.float64)
+    par = np.zeros((r, c), dtype=np.uint8)
+    acc[0, 0] = 0.0
+    for i in range(r):
+        for j in range(c):
+            best = acc[i, j]
+            step = 0
+            if acc[i, j + 1] < best:
+                best = acc[i, j + 1]
+                step = 1
+            if acc[i + 1, j] < best:
+                best = acc[i + 1, j]
+                step = 2
+            acc[i + 1, j + 1] = cost[i, j] + best
+            par[i, j] = step
+    pi = np.empty(r + c, dtype=np.int64)
+    ti = np.empty(r + c, dtype=np.int64)
+    k = 0
+    i, j = r - 1, c - 1
+    while True:
+        pi[k] = i
+        ti[k] = j
+        k += 1
+        if i == 0 and j == 0:
+            break
+        st = par[i, j]
+        if st == 0:
+            i -= 1
+            j -= 1
+        elif st == 1:
+            i -= 1
+        else:
+            j -= 1
+    return pi[:k][::-1].copy(), ti[:k][::-1].copy()
+
+
+_fast_dtw_path = _njit(_exact_dtw_path_np) if _njit is not None else _exact_dtw_path_np
+
+
+def exact_danskin_dtw(cost: Tensor, lengths: Tensor) -> Tensor:
+    """Exact unconstrained piecewise-differentiable DTW via Danskin's Envelope Theorem.
+
+    Computes the exact optimal warping path pi* = argmin <pi, C> without Sakoe-Chiba clipping
+    or high-gamma Soft-DTW path blurring, and evaluates exact gradients <pi*, dC/dtheta> / L.
+    """
+    c = cost.float()
+    bsz = c.shape[0]
+    dev = c.device
+    c_np = c.detach().cpu().numpy().astype(np.float64, copy=False)
+    lens_np = lengths.detach().cpu().numpy().astype(np.int64, copy=False)
+    vals: list[Tensor] = []
+    for b in range(bsz):
+        ln = max(1, int(lens_np[b]))
+        pi, ti = _fast_dtw_path(np.ascontiguousarray(c_np[b, :ln, :ln]))
+        pi_t = torch.from_numpy(pi).to(device=dev, dtype=torch.long)
+        ti_t = torch.from_numpy(ti).to(device=dev, dtype=torch.long)
+        vals.append(c[b, pi_t, ti_t].sum() / float(ln))
+    return torch.stack(vals).mean()
+
+
 def chereme_bound_soft_dtw_divergence(
     pred_st: dict[str, Tensor],
     gt_st: dict[str, Tensor],
@@ -328,6 +396,7 @@ def chereme_bound_soft_dtw_divergence(
     body_aux_share: float = 0.50,
     body_coupled_boost: float = 1.0,
     idle_arm_weight: float = 0.0,
+    exact_dtw_weight: float = 0.0,
 ) -> dict[str, Tensor]:
     """Single-Path Chereme-Bound Soft-DTW Divergence + Hold-Nucleus Salience + Full-SO(3) Palm + Face + Idle-Arm Anchor.
 
@@ -395,12 +464,16 @@ def chereme_bound_soft_dtw_divergence(
         c_xy_w, c_yy_w = c_xy, c_yy
 
     eff_band = max(int(band), (int(pred_st["body"].shape[1]) + 3) // 4)
+    ew = float(exact_dtw_weight)
 
     def _div(xy: Tensor, xx: Tensor, yy: Tensor) -> Tensor:
-        return (
+        sd = (
             banded_soft_dtw(xy, lengths, gamma=gamma, band=eff_band)
             - 0.5 * (banded_soft_dtw(xx, lengths, gamma=gamma, band=eff_band) + banded_soft_dtw(yy, lengths, gamma=gamma, band=eff_band))
         ).clamp_min(0.0).mean()
+        if ew > 0.0:
+            return (1.0 - ew) * sd + ew * exact_danskin_dtw(xy, lengths)
+        return sd
 
     sdtw_coupled = _div(c_xy_w, c_xx, c_yy_w)
     if part_aux_weight > 0.0:

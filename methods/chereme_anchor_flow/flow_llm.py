@@ -21,14 +21,66 @@ import hashlib
 import math
 import pickle
 from pathlib import Path
-from typing import Sequence
+from typing import Callable, Sequence
 
 import torch
 import torch.nn.functional as F
 from torch import Tensor, nn
 from transformers import AutoTokenizer, Qwen3Config, Qwen3Model
 
+from .geometry import extract_chereme_state, matrix_to_rot6d
+
 DEFAULT_QWEN_PATH = "third_party/MaDiS/deps/Qwen3-0.6B-Base-en-zh-de"
+PROPRIO_DIM = 124  # body(36)+landmarks(21)+palm6d(12)+key6_lh(18)+key6_rh(18)+wrist_vel(6)+face(13)
+
+
+def make_proprio_feedback_fn(codec, scale, fk) -> Callable[[Tensor, Tensor], Tensor]:
+    """Build closed-loop 3D Proprioceptive Chereme Feedback extractor (CL-PCF).
+
+    At ODE steps k >= 1, decodes the previous clean estimate x1_hat -> KinemaSMPLX FK at one
+    representative frame per motion token (124-D normalized 3D body, landmarks, full-SO(3) palm,
+    canonical handshape, wrist velocity, and face) so Qwen3 observes and corrects its own 3D
+    kinematic errors (floating idle arms, wrist-to-face offsets, palm flips) mid-trajectory!
+    """
+    key6 = [4, 5, 8, 12, 16, 20]
+
+    @torch.no_grad()
+    def _extract(x1_hat: Tensor, tok_mask: Tensor) -> Tensor:
+        pm = tok_mask.to(torch.bool)
+        dec = codec.decode(scale.inverse(x1_hat.detach().float(), pm), pm, fk)
+        stride = int(codec.stride)
+        off = stride // 2
+        r_m = dec.rot41.float()[:, off::stride]
+        e_m = dec.expr.float()[:, off::stride]
+        f_m = dec.pose_133.float()[:, off::stride, 120:133]
+        bsz, m_len = r_m.shape[:2]
+        j76, lh21, rh21 = fk.forward_from_rotmats(r_m.reshape(-1, 41, 3, 3), e_m.reshape(-1, 10), chunk=2048)
+        st = extract_chereme_state(
+            j76.view(bsz, m_len, 76, 3),
+            lh21.view(bsz, m_len, 21, 3),
+            rh21.view(bsz, m_len, 21, 3),
+            face_norm=f_m,
+            frame_mask=pm,
+        )
+        wr_neck = st["landmarks"][:, :, 2:4, :]  # [B, M, 2, 3]
+        w_vel = torch.zeros_like(wr_neck)
+        if m_len > 1:
+            w_vel[:, 1:] = wr_neck[:, 1:] - wr_neck[:, :-1]
+        feat = torch.cat(
+            [
+                st["body"].flatten(-2) / 0.25,
+                st["landmarks"].flatten(-2) / 0.25,
+                matrix_to_rot6d(st["palm_rot"]).flatten(-2),
+                st["lhand_c"][:, :, key6, :].flatten(-2) / 0.05,
+                st["rhand_c"][:, :, key6, :].flatten(-2) / 0.05,
+                w_vel.flatten(-2) / 0.05,
+                st["face"],
+            ],
+            dim=-1,
+        )  # [B, M, 124]
+        return feat * pm.float().unsqueeze(-1)
+
+    return _extract
 
 # 6-step Text-First Gentle Anchor-Led Coarse-to-Fine Schedule:
 # Step 0 is 100% text-grounded; steps 1-4 gently lead coarse sign anchors ahead of mid/fine patches
@@ -338,6 +390,8 @@ class CheremeAnchorFlowLLM(nn.Module):
         num_langs: int = 3,
         gp_ell: float = 1.15,
         head_dropout: float = 0.10,
+        use_proprio_feedback: bool = False,
+        proprio_dim: int = PROPRIO_DIM,
         qwen_config_override: dict | None = None,
     ):
         super().__init__()
@@ -347,6 +401,8 @@ class CheremeAnchorFlowLLM(nn.Module):
         self.lora_alpha = float(lora_alpha)
         self.lora_dropout = float(lora_dropout)
         self.gp_ell = float(gp_ell)
+        self.use_proprio_feedback = bool(use_proprio_feedback)
+        self.proprio_dim = int(proprio_dim)
 
         if qwen_config_override is not None:
             self.qwen = Qwen3Model(Qwen3Config(**qwen_config_override))
@@ -392,6 +448,9 @@ class CheremeAnchorFlowLLM(nn.Module):
             nn.Linear(dim, dim),
         )
         self.text_drop = nn.Dropout(head_dropout)
+        self.prop_in: nn.Sequential | None = None
+        if self.use_proprio_feedback:
+            self._init_prop_in()
 
         # AdaLN time + scale conditioned output head back to clean chereme latent x1 [128]
         self.out_norm = nn.LayerNorm(dim)
@@ -415,6 +474,24 @@ class CheremeAnchorFlowLLM(nn.Module):
             max_units=100,
         )
 
+    def _init_prop_in(self) -> None:
+        dev = self.motion_in[1].weight.device
+        self.prop_in = nn.Sequential(
+            nn.LayerNorm(self.proprio_dim),
+            nn.Linear(self.proprio_dim, self.dim),
+            nn.SiLU(),
+            nn.Linear(self.dim, self.dim),
+        ).to(device=dev, dtype=torch.float32)
+        # Strict zero-init so attaching CL-PCF to a Stage-2 checkpoint is an exact mathematical identity at step 0!
+        nn.init.zeros_(self.prop_in[-1].weight)
+        nn.init.zeros_(self.prop_in[-1].bias)
+
+    def enable_proprio_feedback(self) -> None:
+        """Attach zero-initialized Closed-Loop 3D Proprioceptive Chereme Feedback adapter."""
+        if not self.use_proprio_feedback or self.prop_in is None:
+            self.use_proprio_feedback = True
+            self._init_prop_in()
+
     def unlock_full_transformer(self) -> int:
         """Merge converged LoRA adapters into Qwen3 and unlock all 28 transformer layers in FP32 master precision."""
         n_merged = merge_lora_to_linear(self.qwen)
@@ -432,6 +509,8 @@ class CheremeAnchorFlowLLM(nn.Module):
             "lora_alpha": self.lora_alpha,
             "lora_dropout": self.lora_dropout,
             "gp_ell": self.gp_ell,
+            "use_proprio_feedback": self.use_proprio_feedback,
+            "proprio_dim": self.proprio_dim,
         }
 
     def save_state_dict(self, *, bf16_backbone: bool = True) -> dict[str, Tensor]:
@@ -494,6 +573,7 @@ class CheremeAnchorFlowLLM(nn.Module):
         *,
         drop_text_mask: Tensor | None = None,
         text_token_drop_p: float = 0.0,
+        proprio_feat: Tensor | None = None,
     ) -> dict[str, Tensor]:
         """Joint 28-layer bidirectional pass over [Text | SEP | Staggered Motion_t] -> x1_hat [B, M, D]."""
         bsz, m_len, _ = y_t.shape
@@ -514,7 +594,10 @@ class CheremeAnchorFlowLLM(nn.Module):
         s_ids = token_scale_ids(m_len, dev)
         s_emb = self.scale_emb(s_ids).unsqueeze(0).expand(bsz, -1, -1)  # [B, M, 32]
 
-        mot_emb = self.motion_in(torch.cat([y_t.float(), t_emb, p_emb, s_emb], dim=-1)) * pm.float().unsqueeze(-1)
+        mot_emb = self.motion_in(torch.cat([y_t.float(), t_emb, p_emb, s_emb], dim=-1))
+        if self.prop_in is not None and proprio_feat is not None:
+            mot_emb = mot_emb + self.prop_in(proprio_feat.float())
+        mot_emb = mot_emb * pm.float().unsqueeze(-1)
 
         # Contiguous packing [valid_text_i, sep_i, valid_motion_i] for 100% padding-invariant RoPE!
         seqs, mot_starts, lens = [], [], []
@@ -579,6 +662,7 @@ class CheremeAnchorFlowLLM(nn.Module):
         noise: Tensor | None = None,
         detach_steps: int = 2,
         uniform: bool = False,
+        proprio_fn: Callable[[Tensor, Tensor], Tensor] | None = None,
     ) -> Tensor:
         """Differentiable K-step Soft-Re-Anchored Staggered Coarse-to-Fine Rollout (Stage-4 E2E)."""
         bsz, m_len = tok_mask.shape
@@ -593,6 +677,7 @@ class CheremeAnchorFlowLLM(nn.Module):
 
         sched = self._schedule_matrix(steps, dev, uniform=uniform)  # [K+1, 3]
         scales = token_scale_ids(m_len, dev)  # [M]
+        prop_feat: Tensor | None = None
 
         for k in range(int(steps)):
             t_cur = sched[k][scales].unsqueeze(0).expand(bsz, m_len)
@@ -600,12 +685,14 @@ class CheremeAnchorFlowLLM(nn.Module):
             dt = (t_nxt - t_cur).unsqueeze(-1)
             if k < int(detach_steps):
                 with torch.no_grad():
-                    x1 = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm)["x1_hat"]
+                    x1 = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, proprio_feat=prop_feat)["x1_hat"]
             else:
-                x1 = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm)["x1_hat"]
+                x1 = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, proprio_feat=prop_feat)["x1_hat"]
             if k == int(steps) - 1:
                 y = x1 * pmf
             else:
+                if self.prop_in is not None and proprio_fn is not None:
+                    prop_feat = proprio_fn(x1, pm)
                 denom = (1.0 - t_cur).clamp_min(1e-4).unsqueeze(-1)
                 y = (y + dt * (x1 - y) / denom) * pmf
         return y
@@ -624,6 +711,7 @@ class CheremeAnchorFlowLLM(nn.Module):
         noise: Tensor | None = None,
         seed: int = 0,
         uniform: bool = False,
+        proprio_fn: Callable[[Tensor, Tensor], Tensor] | None = None,
     ) -> Tensor:
         """K-step Soft-Re-Anchored Staggered Coarse-to-Fine Sampling with Limited-Interval CFG."""
         bsz, m_len = tok_mask.shape
@@ -642,6 +730,7 @@ class CheremeAnchorFlowLLM(nn.Module):
         w = float(cfg_scale)
         lo_t, hi_t = float(cfg_interval[0]), float(cfg_interval[1])
         null_drop = torch.ones(bsz, dtype=torch.bool, device=dev)
+        prop_feat: Tensor | None = None
 
         for k in range(int(steps)):
             t_cur = sched[k][scales].unsqueeze(0).expand(bsz, m_len)
@@ -649,9 +738,9 @@ class CheremeAnchorFlowLLM(nn.Module):
             dt = (t_nxt - t_cur).unsqueeze(-1)
             t_mean = float(t_cur.mean().item())
 
-            x1_c = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm)["x1_hat"]
+            x1_c = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, proprio_feat=prop_feat)["x1_hat"]
             if w != 1.0 and lo_t <= t_mean <= hi_t:
-                x1_u = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, drop_text_mask=null_drop)["x1_hat"]
+                x1_u = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, drop_text_mask=null_drop, proprio_feat=prop_feat)["x1_hat"]
                 x1 = (x1_u + w * (x1_c - x1_u)) * pmf
             else:
                 x1 = x1_c
@@ -659,6 +748,8 @@ class CheremeAnchorFlowLLM(nn.Module):
             if k == int(steps) - 1:
                 y = x1 * pmf
             else:
+                if self.prop_in is not None and proprio_fn is not None:
+                    prop_feat = proprio_fn(x1, pm)
                 denom = (1.0 - t_cur).clamp_min(1e-4).unsqueeze(-1)
                 y = (y + dt * (x1 - y) / denom) * pmf
         return y

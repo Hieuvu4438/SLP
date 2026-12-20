@@ -21,6 +21,7 @@ from .flow_llm import (
     DEFAULT_QWEN_PATH,
     CheremeAnchorFlowLLM,
     Qwen3TokenizerAdapter,
+    make_proprio_feedback_fn,
     sample_smooth_gp_noise,
     stable_seed,
 )
@@ -100,10 +101,11 @@ class CAFSignInferenceBundle:
                         sample_smooth_gp_noise((1, u_i, self.llm.latent_dim), device=self.device, ell=self.llm.gp_ell, generator=g)[0]
                     )
                 noise = pad_sequence(noises, batch_first=True).to(self.device)
+                prop_fn = make_proprio_feedback_fn(self.codec, self.scale, self.fk) if self.llm.use_proprio_feedback else None
                 y_gen = self.llm.sample(
                     tids, tmask, lg, pmask,
                     steps=steps, cfg_scale=cfg, cfg_interval=self.cfg_interval,
-                    noise=noise, uniform=self.uniform,
+                    noise=noise, uniform=self.uniform, proprio_fn=prop_fn,
                 )
                 z_raw = self.scale.inverse(y_gen, pmask)
                 dec = self.codec.decode(z_raw, pmask, self.fk)

@@ -39,6 +39,7 @@ from .flow_llm import (
     DEFAULT_QWEN_PATH,
     CheremeAnchorFlowLLM,
     Qwen3TokenizerAdapter,
+    make_proprio_feedback_fn,
     sample_smooth_gp_noise,
     sample_staggered_training_times,
     stable_seed,
@@ -843,8 +844,12 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
     if args.unlock_full and llm.train_mode == "lora":
         n_m = llm.unlock_full_transformer()
         print(f"Stage-4 Progressive Unlocking: merged {n_m} LoRA layers into full 440M FP32 Qwen3!", flush=True)
+    if args.enable_proprio:
+        llm.enable_proprio_feedback()
+        print("Stage-4 Closed-Loop 3D Proprioceptive Chereme Feedback (CL-PCF) enabled (zero-init identity)!", flush=True)
     if args.grad_ckpt and hasattr(llm.qwen, "gradient_checkpointing_enable"):
         llm.qwen.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+    prop_fn = make_proprio_feedback_fn(codec, scale, fk) if llm.use_proprio_feedback else None
 
     # Optional Train-Only Contrastive Sign Reader (zero SiCLIP leakage!)
     reader = None
@@ -924,10 +929,17 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
             ix = val_sub[st : st + 12]
             y, s3, pm, s2m, tids, tm, lg, _, _ = _collate_cache(val, ix, tok, dev)
             with torch.amp.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=(dev.type == "cuda")):
-                y_gen = llm.sample(tids, tm, lg, pm, steps=int(args.rollout_steps), cfg_scale=1.25, seed=st, uniform=uniform)
+                y_gen = llm.sample(
+                    tids, tm, lg, pm,
+                    steps=int(args.rollout_steps), cfg_scale=1.0, seed=st, uniform=uniform, proprio_fn=prop_fn,
+                )
             pst = _decode_s2(y_gen, pm, s2m)
             gst = unpack_chereme_state(s3)
-            dtw_o = chereme_bound_soft_dtw_divergence(pst, gst, s2m, gamma=0.12, band=18, hold_boost=float(args.hold_boost))
+            dtw_o = chereme_bound_soft_dtw_divergence(
+                pst, gst, s2m,
+                gamma=float(args.soft_dtw_gamma), band=18, hold_boost=float(args.hold_boost),
+                exact_dtw_weight=float(args.exact_dtw_weight),
+            )
             env_o = full_orientation_envelope_loss(pst, gst, s2m)
             vdtw += float(dtw_o["soft_dtw"].item()) * len(ix)
             vdyn += float(dtw_o["dynamics"].item()) * len(ix)
@@ -972,17 +984,19 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
                     steps=int(args.rollout_steps),
                     detach_steps=int(args.detach_steps),
                     uniform=uniform,
+                    proprio_fn=prop_fn,
                 )
                 st_ab = _decode_s2(y_ab, pm2, s2m2)
                 gst2 = {k: v.repeat(2, *([1] * (v.ndim - 1))) for k, v in gst.items()}
 
                 dtw_o = chereme_bound_soft_dtw_divergence(
                     st_ab, gst2, s2m2,
-                    gamma=0.12, band=18, hold_boost=float(args.hold_boost),
+                    gamma=float(args.soft_dtw_gamma), band=18, hold_boost=float(args.hold_boost),
                     part_aux_weight=float(args.part_aux_weight),
                     body_aux_share=float(args.body_aux_share),
                     body_coupled_boost=float(args.body_coupled_boost),
                     idle_arm_weight=float(args.idle_arm_weight),
+                    exact_dtw_weight=float(args.exact_dtw_weight),
                 )
                 l_dtw = dtw_o["soft_dtw"] + 0.25 * dtw_o["dynamics"]
 
@@ -1116,7 +1130,12 @@ def cmd_eval_val(args: argparse.Namespace) -> None:
                     g = torch.Generator(device=dev).manual_seed(stable_seed(f"{args.corpus}:{ids[idx_i]}", 0, draw_idx))
                     noises.append(sample_smooth_gp_noise((1, u_i, llm.latent_dim), device=dev, ell=llm.gp_ell, generator=g)[0])
                 noise = pad_sequence(noises, batch_first=True).to(dev)
-                y_gen = llm.sample(tids, tmask, lg, pmask, steps=int(args.steps_ode), cfg_scale=float(args.cfg_scale), noise=noise, uniform=uniform)
+                prop_fn = make_proprio_feedback_fn(codec, scale, fk) if llm.use_proprio_feedback else None
+                y_gen = llm.sample(
+                    tids, tmask, lg, pmask,
+                    steps=int(args.steps_ode), cfg_scale=float(args.cfg_scale),
+                    noise=noise, uniform=uniform, proprio_fn=prop_fn,
+                )
                 dec = codec.decode(scale.inverse(y_gen, pmask), pmask, fk)
             p_np = dec.pose_133.float().cpu().numpy()
             for row, u_i in zip(p_np, units.tolist(), strict=True):
@@ -1251,6 +1270,8 @@ def main() -> None:
     p4.add_argument("--body-aux-share", type=float, default=0.55)
     p4.add_argument("--body-coupled-boost", type=float, default=1.25)
     p4.add_argument("--idle-arm-weight", type=float, default=0.18)
+    p4.add_argument("--exact-dtw-weight", type=float, default=0.0)
+    p4.add_argument("--soft-dtw-gamma", type=float, default=0.12)
     p4.add_argument("--es-beta", type=float, default=0.18)
     p4.add_argument("--env-weight", type=float, default=0.22)
     p4.add_argument("--env-under-weight", type=float, default=0.35)
@@ -1259,6 +1280,7 @@ def main() -> None:
     p4.add_argument("--uncond-drop", type=float, default=0.12)
     p4.add_argument("--uniform-only", action="store_true")
     p4.add_argument("--unlock-full", action="store_true")
+    p4.add_argument("--enable-proprio", action="store_true")
     p4.add_argument("--grad-ckpt", action="store_true")
     p4.add_argument("--seed", type=int, default=0)
 
