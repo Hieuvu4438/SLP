@@ -940,6 +940,8 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
                     st_ab, gst2, s2m2,
                     gamma=0.12, band=18, hold_boost=float(args.hold_boost),
                     part_aux_weight=float(args.part_aux_weight),
+                    body_aux_share=float(args.body_aux_share),
+                    body_coupled_boost=float(args.body_coupled_boost),
                 )
                 l_dtw = dtw_o["soft_dtw"] + 0.25 * dtw_o["dynamics"]
 
@@ -1200,7 +1202,9 @@ def main() -> None:
     p4.add_argument("--rollout-steps", type=int, default=6)
     p4.add_argument("--detach-steps", type=int, default=2)
     p4.add_argument("--hold-boost", type=float, default=0.45)
-    p4.add_argument("--part-aux-weight", type=float, default=0.30)
+    p4.add_argument("--part-aux-weight", type=float, default=0.35)
+    p4.add_argument("--body-aux-share", type=float, default=0.55)
+    p4.add_argument("--body-coupled-boost", type=float, default=1.25)
     p4.add_argument("--es-beta", type=float, default=0.18)
     p4.add_argument("--env-weight", type=float, default=0.22)
     p4.add_argument("--sem-weight", type=float, default=0.08)

@@ -325,6 +325,8 @@ def chereme_bound_soft_dtw_divergence(
     band: int = 18,
     hold_boost: float = 0.45,
     part_aux_weight: float = 0.30,
+    body_aux_share: float = 0.50,
+    body_coupled_boost: float = 1.0,
 ) -> dict[str, Tensor]:
     """Single-Path Chereme-Bound Soft-DTW Divergence + Hold-Nucleus Salience + Full-SO(3) Palm + Face.
 
@@ -340,6 +342,11 @@ def chereme_bound_soft_dtw_divergence(
     for idx in FINGERTIP_IDX:
         hw[idx] = 1.5
 
+    wb_c = 0.22 * float(body_coupled_boost)
+    wl_c = 0.18 * float(body_coupled_boost)
+    w_rest = 0.22 + 0.14 + 0.14 + 0.06 + 0.04
+    w_tot = wb_c + wl_c + w_rest
+
     def _pair_mats(a: dict[str, Tensor], b: dict[str, Tensor]):
         cb = _pairwise_l2(a["body"].float(), b["body"].float()) / 0.10
         cl = _pairwise_l2(a["landmarks"].float(), b["landmarks"].float()) / 0.10
@@ -348,7 +355,7 @@ def chereme_bound_soft_dtw_divergence(
         ch_c = 0.5 * (_pairwise_l2(a["lhand_c"].float(), b["lhand_c"].float(), hw) + _pairwise_l2(a["rhand_c"].float(), b["rhand_c"].float(), hw)) / 0.022
         cf = _pairwise_vec_l2(a["face"], b["face"]) / 1.0
         ca = _pairwise_vec_l2(a["activity"], b["activity"]) / 0.35
-        coupled = 0.22 * cb + 0.18 * cl + 0.22 * cp + 0.14 * ch_w + 0.14 * ch_c + 0.06 * cf + 0.04 * ca
+        coupled = (wb_c * cb + wl_c * cl + 0.22 * cp + 0.14 * ch_w + 0.14 * ch_c + 0.06 * cf + 0.04 * ca) / w_tot
         return coupled, cb, ch_w
 
     c_xy, cb_xy, ch_xy = _pair_mats(pred_st, gt_st)
@@ -378,7 +385,8 @@ def chereme_bound_soft_dtw_divergence(
     if part_aux_weight > 0.0:
         sdtw_body = _div(cb_xy, cb_xx, cb_yy)
         sdtw_hand = _div(ch_xy, ch_xx, ch_yy)
-        sdtw_total = (1.0 - float(part_aux_weight)) * sdtw_coupled + float(part_aux_weight) * (0.45 * sdtw_body + 0.55 * sdtw_hand)
+        bs = float(body_aux_share)
+        sdtw_total = (1.0 - float(part_aux_weight)) * sdtw_coupled + float(part_aux_weight) * (bs * sdtw_body + (1.0 - bs) * sdtw_hand)
     else:
         sdtw_total = sdtw_coupled
 
