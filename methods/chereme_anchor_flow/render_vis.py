@@ -26,6 +26,7 @@ from .flow_llm import (
     DEFAULT_QWEN_PATH,
     CheremeAnchorFlowLLM,
     Qwen3TokenizerAdapter,
+    make_proprio_feedback_fn,
     sample_smooth_gp_noise,
     stable_seed,
 )
@@ -160,6 +161,7 @@ def generate_samples_cpu(
     llm.load_saved_state_dict(ck["llm"])
     # Cast Qwen3 to FP32 on CPU for fast/accurate CPU inference
     llm.qwen.float()
+    prop_fn = make_proprio_feedback_fn(codec, scale, fk_caf) if llm.use_proprio_feedback else None
 
     results = []
     for idx in indices:
@@ -172,7 +174,7 @@ def generate_samples_cpu(
         pmask = torch.ones((1, u_i), dtype=torch.bool, device=dev)
         g = torch.Generator(device=dev).manual_seed(stable_seed(f"{corpus}:{item['name']}", 0, 0))
         noise = sample_smooth_gp_noise((1, u_i, llm.latent_dim), device=dev, ell=llm.gp_ell, generator=g)
-        y_gen = llm.sample(tids, tmask, lg, pmask, steps=steps_ode, cfg_scale=cfg_scale, noise=noise)
+        y_gen = llm.sample(tids, tmask, lg, pmask, steps=steps_ode, cfg_scale=cfg_scale, noise=noise, proprio_fn=prop_fn)
         dec = codec.decode(scale.inverse(y_gen, pmask), pmask, fk_caf)
         pred = dec.pose_133[0, : u_i * codec.stride].float().cpu().numpy().copy()
         sc = soke_protocol_scores([pred], [gt])
@@ -281,6 +283,7 @@ def main() -> None:
     ap.add_argument("--codec-pt", type=Path, default=Path("outputs/chereme_anchor_flow/caget/chereme_codec_caget.pt"))
     ap.add_argument("--csl-ckpt", type=Path, default=Path("outputs/chereme_anchor_flow/stage4/csl/caf_s4_csl.pt"))
     ap.add_argument("--phoenix-ckpt", type=Path, default=Path("outputs/chereme_anchor_flow/stage4/phoenix/caf_s4_phoenix.pt"))
+    ap.add_argument("--how2sign-ckpt", type=Path, default=None)
     ap.add_argument("--cfg-scale", type=float, default=1.0)
     args = ap.parse_args()
 
@@ -293,6 +296,8 @@ def main() -> None:
         ("csl", args.csl_ckpt, [14, 359, 718]),
         ("phoenix", args.phoenix_ckpt, [7, 173, 346]),
     ]
+    if args.how2sign_ckpt is not None and Path(args.how2sign_ckpt).is_file():
+        specs.append(("how2sign", args.how2sign_ckpt, [25, 420]))
     for corpus, ckpt, idxs in specs:
         recs = generate_samples_cpu(corpus, args.codec_pt, ckpt, idxs, steps_ode=6, cfg_scale=args.cfg_scale)
         for k, rec in enumerate(recs, start=1):
