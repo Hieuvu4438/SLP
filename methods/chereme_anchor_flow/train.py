@@ -492,7 +492,8 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                 ix = val_subs[c][st : st + 16]
                 y, s3, pm, s2m, tids, tm, lg, _, _ = _collate_cache(vals[c], ix, tok, dev)
                 with torch.amp.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=(dev.type == "cuda")):
-                    y_gen = llm.sample(tids, tm, lg, pm, steps=eval_steps, cfg_scale=eval_cfg, seed=st, uniform=args.uniform_only)
+                    td_v = llm.predict_duration(tids, tm, lg)["tok_dur"] if llm.use_lexical_phase else None
+                    y_gen = llm.sample(tids, tm, lg, pm, steps=eval_steps, cfg_scale=eval_cfg, seed=st, uniform=args.uniform_only, tok_dur=td_v)
                     dec = codec.decode(scale.inverse(y_gen, pm), pm, fk)
                 pr_r = dec.rot41.float()[:, 0::2]
                 pr_e = dec.expr.float()[:, 0::2]

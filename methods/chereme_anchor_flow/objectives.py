@@ -23,6 +23,7 @@ from .flow_llm import CheremeAnchorFlowLLM, sample_smooth_gp_noise, token_scale_
 from .geometry import (
     FINGERTIP_IDX,
     KinemaSMPLX,
+    compute_smcc_anchor_salience,
     extract_chereme_state,
     matrix_to_rot6d,
 )
@@ -187,9 +188,17 @@ def continuous_anchor_get_loss(
     l_rec = l_rec_geo.mean() + 0.35 * l_rec_133.mean()
 
     # 2. Continuous Anchor-GET forward through frozen 28-layer Qwen3-0.6B + frozen decoder
-    scales = token_scale_ids(m_len, dev)
-    use_half = (torch.rand((bsz, 1), device=dev) < 0.5)
-    is_anchor = torch.where(use_half, (scales <= 1).unsqueeze(0), (scales == 0).unsqueeze(0)) & tm
+    sal_gt = None
+    td_ref = None
+    if getattr(frozen_llm, "use_adaptive_anchors", False):
+        sal_gt = compute_smcc_anchor_salience(gt_st, m, pool_stride=codec.stride)[:, :m_len]
+        is_anchor = (sal_gt >= 0.55) & tm
+        with torch.no_grad():
+            td_ref = frozen_llm.predict_duration(text_ids, text_mask, lang_ids)["tok_dur"].detach()
+    else:
+        scales = token_scale_ids(m_len, dev)
+        use_half = (torch.rand((bsz, 1), device=dev) < 0.5)
+        is_anchor = torch.where(use_half, (scales <= 1).unsqueeze(0), (scales == 0).unsqueeze(0)) & tm
     is_pred = tm & (~is_anchor)
 
     eps = sample_smooth_gp_noise((bsz, m_len, dim), device=dev, ell=frozen_llm.gp_ell)
@@ -197,7 +206,7 @@ def continuous_anchor_get_loss(
     y_in = torch.where(is_anchor.unsqueeze(-1), z_std, eps) * tmf.unsqueeze(-1)
     t_in = torch.where(is_anchor, torch.ones((bsz, m_len), device=dev), torch.zeros((bsz, m_len), device=dev))
 
-    x1_pred_std = frozen_llm.forward_flow(text_ids, text_mask, lang_ids, y_in, t_in, tm)["x1_hat"]
+    x1_pred_std = frozen_llm.forward_flow(text_ids, text_mask, lang_ids, y_in, t_in, tm, tok_dur=td_ref, sal_prob=sal_gt)["x1_hat"]
     # Combine predicted non-anchors (grad flows through frozen LLM back to z_std at anchors!) with detached anchors
     u_std = torch.where(is_pred.unsqueeze(-1), x1_pred_std, z_std.detach()) * tmf.unsqueeze(-1)
     u_raw = scale.inverse(u_std, tm)
@@ -218,14 +227,17 @@ def continuous_anchor_get_loss(
         return ((d * mf_s).sum(dim=1) / den_s).mean()
 
     dp = ((pr_st["palm_rot"] - gt_st["palm_rot"][:, 0::2]).square().sum(dim=(-1, -2)) + 1e-8).sqrt().mean(dim=-1) / 0.50
+    fg_d = (pr_st["finger_geo"].float() - gt_st["finger_geo"][:, 0::2].float()).abs().mean(dim=(-1, -2)) / 0.015
     l_get_3d = (
-        0.28 * _e3(pr_st["body"], gt_st["body"][:, 0::2], 0.10)
-        + 0.22 * _e3(pr_st["landmarks"], gt_st["landmarks"][:, 0::2], 0.10)
-        + 0.25 * ((dp * mf_s).sum(dim=1) / den_s).mean()
-        + 0.25 * 0.5 * (
+        0.22 * _e3(pr_st["body"], gt_st["body"][:, 0::2], 0.10)
+        + 0.14 * _e3(pr_st["arm_chain"], gt_st["arm_chain"][:, 0::2], 0.09)
+        + 0.18 * _e3(pr_st["landmarks"], gt_st["landmarks"][:, 0::2], 0.10)
+        + 0.20 * ((dp * mf_s).sum(dim=1) / den_s).mean()
+        + 0.16 * 0.5 * (
             _e3(pr_st["lhand_c"], gt_st["lhand_c"][:, 0::2], 0.025)
             + _e3(pr_st["rhand_c"], gt_st["rhand_c"][:, 0::2], 0.025)
         )
+        + 0.10 * ((fg_d * mf_s).sum(dim=1) / den_s).mean()
     )
 
     # 3. Soft latent-support drift anchor against initial encoder E_0
