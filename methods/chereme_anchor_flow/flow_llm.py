@@ -196,20 +196,20 @@ def sample_salience_training_times(
     sal_gt: Tensor,
     *,
     uniform_only: bool = False,
-    delta_max: float = 0.18,
+    delta_max: float = 0.22,
 ) -> Tensor:
-    """Content-Adaptive SMCC-Guided Staggered Flow time sampling (NO 40% Dirac t=0 mean-claw collapse!).
+    """Content-Adaptive SMCC-Guided Staggered Flow time sampling (balanced step-0 grounding without 40% mean collapse).
 
-    Uses smooth base progress u ~ sigmoid(N(-0.3, 1.0)) clamped to [0.0, 0.96] (with only 8%
-    near-zero u in [0, 0.06] for clean step-0 grounding without forcing E[y1|text] mean collapse!),
-    and applies exact train-test-matched salience staggering on 50% of clips:
+    Uses 20% near-zero u in [0.0, 0.04] (restoring crisp step-0 lexical grounding & R@1 without
+    the 40% Dirac t=0 mean-claw collapse) + 80% smooth LogitNormal(-0.20, 1.0) in [0.0, 0.96],
+    with exact train-test-matched salience staggering on 50% of clips:
         t_m = clip(u + delta_max * sin(pi * u) * (2 * a*_m - 1), 0, 0.96).
     """
     bsz, m_len = sal_gt.shape
     dev = sal_gt.device
-    u_ln = torch.sigmoid(torch.randn((bsz, 1), device=dev, dtype=torch.float32) - 0.30).clamp(0.0, 0.96)
-    u_lo = torch.rand((bsz, 1), device=dev, dtype=torch.float32) * 0.06
-    u = torch.where(torch.rand((bsz, 1), device=dev) < 0.08, u_lo, u_ln)
+    u_ln = torch.sigmoid(torch.randn((bsz, 1), device=dev, dtype=torch.float32) - 0.20).clamp(0.0, 0.96)
+    u_lo = torch.rand((bsz, 1), device=dev, dtype=torch.float32) * 0.04
+    u = torch.where(torch.rand((bsz, 1), device=dev) < 0.20, u_lo, u_ln)
     if uniform_only:
         return u.expand(bsz, m_len)
     offset = float(delta_max) * torch.sin(math.pi * u) * (2.0 * sal_gt.float().clamp(0.0, 1.0) - 1.0)
@@ -223,7 +223,7 @@ def adaptive_salience_schedule(
     steps: int,
     *,
     uniform: bool = False,
-    delta_max: float = 0.18,
+    delta_max: float = 0.22,
 ) -> Tensor:
     """Build per-token continuous ODE schedule [K+1, B, M] driven by predicted Anchor Salience a_hat in (0,1).
 
@@ -513,7 +513,7 @@ class CalibratedDurationField(nn.Module):
             l_var = pred.new_zeros(())
         m = text_mask.float()
         tok_reg = ((out["tok_dur"].square() * m).sum(dim=1) / m.sum(dim=1).clamp_min(1.0)).mean()
-        return l_log + 0.15 * l_lin + 0.25 * l_var + 0.001 * tok_reg
+        return l_log + 0.15 * l_lin + 0.40 * l_var + 0.001 * tok_reg
 
 
 class LexicalPhaseAnchor(nn.Module):
@@ -849,7 +849,9 @@ class CheremeAnchorFlowLLM(nn.Module):
                 self._mot_ctx["mot_mask"] = prev_m
         else:
             h_t = self._run_bidir_qwen(txt_e, tm)
-        return self.duration_field(h_t, tm, lang_ids)
+        out = self.duration_field(h_t, tm, lang_ids)
+        out["h_text"] = h_t
+        return out
 
     def predict_anchor_salience(
         self,
@@ -858,17 +860,27 @@ class CheremeAnchorFlowLLM(nn.Module):
         tok_mask: Tensor,
         *,
         tok_dur: Tensor | None = None,
+        h_text: Tensor | None = None,
     ) -> dict[str, Tensor]:
-        """Predict content-adaptive per-token Chereme Anchor salience logits & probs [B, M] from text."""
+        """Predict content-adaptive per-token Chereme Anchor salience logits & per-clip z-scored probs [B, M].
+
+        Uses 28-layer contextualized Qwen3 text hidden states (`h_text` from `predict_duration`, zero extra pass!)
+        when provided, and standardizes logits per clip identically to `compute_smcc_anchor_salience` so
+        inference staggering ALWAYS preserves full anchor-vs-transition contrast (`std ~= 0.34`).
+        """
         assert self.lpa_in is not None, "predict_anchor_salience requires use_lexical_phase / use_adaptive_anchors"
         pm = tok_mask.to(torch.bool)
         bsz, m_len = pm.shape
         dev = pm.device
-        m_lens = pm.float().sum(dim=1, keepdim=True).clamp_min(1.0)
+        pmf = pm.float()
+        m_lens = pmf.sum(dim=1, keepdim=True).clamp_min(1.0)
         phi = ((torch.arange(m_len, device=dev, dtype=torch.float32)[None] + 0.5) / m_lens).clamp(0.0, 1.0)
-        txt_raw = self.qwen.embed_tokens(text_ids).float()
-        logits = self.lpa_in.predict_salience(txt_raw, text_mask, phi, pm, tok_dur=tok_dur)
-        return {"logits": logits, "prob": torch.sigmoid(logits) * pm.float()}
+        txt_src = h_text.detach().float() if h_text is not None else self.qwen.embed_tokens(text_ids).float()
+        logits = self.lpa_in.predict_salience(txt_src, text_mask, phi, pm, tok_dur=tok_dur)
+        mu = (logits * pmf).sum(dim=1, keepdim=True) / m_lens
+        sd = (((logits - mu).square() * pmf).sum(dim=1, keepdim=True) / m_lens + 1e-6).sqrt().clamp_min(1e-3)
+        prob = torch.sigmoid(1.8 * ((logits - mu) / sd).clamp(-3.0, 3.0)) * pmf
+        return {"logits": logits, "prob": prob}
 
     def forward_flow(
         self,
@@ -884,6 +896,7 @@ class CheremeAnchorFlowLLM(nn.Module):
         proprio_feat: Tensor | None = None,
         tok_dur: Tensor | None = None,
         sal_prob: Tensor | None = None,
+        h_text: Tensor | None = None,
     ) -> dict[str, Tensor]:
         """Joint 28-layer bidirectional pass over [Text | SEP | Staggered Motion_t] -> x1_hat [B, M, D]."""
         bsz, m_len, _ = y_t.shape
@@ -911,7 +924,8 @@ class CheremeAnchorFlowLLM(nn.Module):
         if self.prop_in is not None and proprio_feat is not None:
             mot_emb = mot_emb + self.prop_in(proprio_feat.float())
         if self.lpa_in is not None:
-            mot_emb = mot_emb + self.lpa_in(txt_raw, tm, phi, pm, tok_dur=tok_dur, drop_text_mask=drop_text_mask)
+            lpa_src = h_text.detach().float() if h_text is not None else txt_raw
+            mot_emb = mot_emb + self.lpa_in(lpa_src, tm, phi, pm, tok_dur=tok_dur, drop_text_mask=drop_text_mask)
         mot_emb = mot_emb * pm.float().unsqueeze(-1)
 
         # Contiguous packing [valid_text_i, sep_i, valid_motion_i] for 100% padding-invariant RoPE!
@@ -986,6 +1000,7 @@ class CheremeAnchorFlowLLM(nn.Module):
         proprio_fn: Callable[[Tensor, Tensor], Tensor] | None = None,
         tok_dur: Tensor | None = None,
         sal_prob: Tensor | None = None,
+        h_text: Tensor | None = None,
     ) -> Tensor:
         """Differentiable K-step Soft-Re-Anchored Staggered Coarse-to-Fine Rollout (Stage-4 E2E)."""
         bsz, m_len = tok_mask.shape
@@ -1000,7 +1015,7 @@ class CheremeAnchorFlowLLM(nn.Module):
 
         if self.use_adaptive_anchors:
             if sal_prob is None:
-                sal_prob = self.predict_anchor_salience(text_ids, text_mask, pm, tok_dur=tok_dur)["prob"].detach()
+                sal_prob = self.predict_anchor_salience(text_ids, text_mask, pm, tok_dur=tok_dur, h_text=h_text)["prob"].detach()
             sched_dyn = adaptive_salience_schedule(sal_prob, steps, uniform=uniform)  # [K+1, B, M]
         else:
             sched_dyn = None
@@ -1018,9 +1033,9 @@ class CheremeAnchorFlowLLM(nn.Module):
             dt = (t_nxt - t_cur).unsqueeze(-1)
             if k < int(detach_steps):
                 with torch.no_grad():
-                    out_k = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, proprio_feat=prop_feat, tok_dur=tok_dur, sal_prob=sal_prob)
+                    out_k = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, proprio_feat=prop_feat, tok_dur=tok_dur, sal_prob=sal_prob, h_text=h_text)
             else:
-                out_k = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, proprio_feat=prop_feat, tok_dur=tok_dur, sal_prob=sal_prob)
+                out_k = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, proprio_feat=prop_feat, tok_dur=tok_dur, sal_prob=sal_prob, h_text=h_text)
             x1 = out_k["x1_hat"]
             if self.pred_type == "v":
                 v_k = out_k["v_hat"]
@@ -1054,6 +1069,7 @@ class CheremeAnchorFlowLLM(nn.Module):
         proprio_fn: Callable[[Tensor, Tensor], Tensor] | None = None,
         tok_dur: Tensor | None = None,
         sal_prob: Tensor | None = None,
+        h_text: Tensor | None = None,
     ) -> Tensor:
         """K-step Soft-Re-Anchored Staggered Coarse-to-Fine Sampling with Limited-Interval CFG."""
         bsz, m_len = tok_mask.shape
@@ -1069,7 +1085,7 @@ class CheremeAnchorFlowLLM(nn.Module):
 
         if self.use_adaptive_anchors:
             if sal_prob is None:
-                sal_prob = self.predict_anchor_salience(text_ids, text_mask, pm, tok_dur=tok_dur)["prob"]
+                sal_prob = self.predict_anchor_salience(text_ids, text_mask, pm, tok_dur=tok_dur, h_text=h_text)["prob"]
             sched_dyn = adaptive_salience_schedule(sal_prob, steps, uniform=uniform)
         else:
             sched_dyn = None
@@ -1092,11 +1108,11 @@ class CheremeAnchorFlowLLM(nn.Module):
             dt = (t_nxt - t_cur).unsqueeze(-1)
             t_mean = float(t_cur.mean().item())
 
-            out_c = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, proprio_feat=prop_feat, tok_dur=tok_dur, sal_prob=sal_prob)
+            out_c = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, proprio_feat=prop_feat, tok_dur=tok_dur, sal_prob=sal_prob, h_text=h_text)
             if self.pred_type == "v":
                 v_c = out_c["v_hat"]
                 if w != 1.0 and lo_t <= t_mean <= hi_t:
-                    v_u = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, drop_text_mask=null_drop, proprio_feat=prop_feat, tok_dur=tok_dur, sal_prob=sal_prob)["v_hat"]
+                    v_u = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, drop_text_mask=null_drop, proprio_feat=prop_feat, tok_dur=tok_dur, sal_prob=sal_prob, h_text=h_text)["v_hat"]
                     v = (v_u + w * (v_c - v_u)) * pmf
                 else:
                     v = v_c
@@ -1107,7 +1123,7 @@ class CheremeAnchorFlowLLM(nn.Module):
             else:
                 x1_c = out_c["x1_hat"]
                 if w != 1.0 and lo_t <= t_mean <= hi_t:
-                    x1_u = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, drop_text_mask=null_drop, proprio_feat=prop_feat, tok_dur=tok_dur, sal_prob=sal_prob)["x1_hat"]
+                    x1_u = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, drop_text_mask=null_drop, proprio_feat=prop_feat, tok_dur=tok_dur, sal_prob=sal_prob, h_text=h_text)["x1_hat"]
                     x1 = (x1_u + w * (x1_c - x1_u)) * pmf
                 else:
                     x1 = x1_c

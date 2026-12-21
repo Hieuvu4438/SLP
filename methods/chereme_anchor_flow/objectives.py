@@ -190,11 +190,14 @@ def continuous_anchor_get_loss(
     # 2. Continuous Anchor-GET forward through frozen 28-layer Qwen3-0.6B + frozen decoder
     sal_gt = None
     td_ref = None
+    ht_ref = None
     if getattr(frozen_llm, "use_adaptive_anchors", False):
         sal_gt = compute_smcc_anchor_salience(gt_st, m, pool_stride=codec.stride)[:, :m_len]
         is_anchor = (sal_gt >= 0.55) & tm
         with torch.no_grad():
-            td_ref = frozen_llm.predict_duration(text_ids, text_mask, lang_ids)["tok_dur"].detach()
+            d_ref = frozen_llm.predict_duration(text_ids, text_mask, lang_ids)
+            td_ref = d_ref["tok_dur"].detach()
+            ht_ref = d_ref["h_text"].detach()
     else:
         scales = token_scale_ids(m_len, dev)
         use_half = (torch.rand((bsz, 1), device=dev) < 0.5)
@@ -206,7 +209,7 @@ def continuous_anchor_get_loss(
     y_in = torch.where(is_anchor.unsqueeze(-1), z_std, eps) * tmf.unsqueeze(-1)
     t_in = torch.where(is_anchor, torch.ones((bsz, m_len), device=dev), torch.zeros((bsz, m_len), device=dev))
 
-    x1_pred_std = frozen_llm.forward_flow(text_ids, text_mask, lang_ids, y_in, t_in, tm, tok_dur=td_ref, sal_prob=sal_gt)["x1_hat"]
+    x1_pred_std = frozen_llm.forward_flow(text_ids, text_mask, lang_ids, y_in, t_in, tm, tok_dur=td_ref, sal_prob=sal_gt, h_text=ht_ref)["x1_hat"]
     # Combine predicted non-anchors (grad flows through frozen LLM back to z_std at anchors!) with detached anchors
     u_std = torch.where(is_pred.unsqueeze(-1), x1_pred_std, z_std.detach()) * tmf.unsqueeze(-1)
     u_raw = scale.inverse(u_std, tm)
@@ -604,13 +607,17 @@ def full_orientation_envelope_loss(
     p_hc = torch.cat([pred_st["lhand_c"], pred_st["rhand_c"]], dim=-2)
     g_hc = torch.cat([gt_st["lhand_c"], gt_st["rhand_c"]], dim=-2)
 
+    p_head = pred_st["body"][..., 7:12, :] - pred_st["body"][..., 0:1, :]
+    g_head = gt_st["body"][..., 7:12, :] - gt_st["body"][..., 0:1, :]
+
     pairs = [
-        (0.18, pred_st["body"], gt_st["body"]),
-        (0.20, pred_st["landmarks"], gt_st["landmarks"]),
-        (0.22, p_hw, g_hw),                         # Cures 0.43x amp_ratio_hand collapse!
-        (0.16, pred_st["palm_rot"], gt_st["palm_rot"]),  # Explicit 3x3 SO(3) orientation dispersion!
-        (0.12, p_hc, g_hc),
-        (0.12, pred_st["finger_geo"], gt_st["finger_geo"]) if "finger_geo" in pred_st and "finger_geo" in gt_st else (0.12, p_hc, g_hc),
+        (0.16, pred_st["body"], gt_st["body"]),
+        (0.08, p_head, g_head),                          # Preserves natural head tilt & nod NMMs!
+        (0.19, pred_st["landmarks"], gt_st["landmarks"]),
+        (0.21, p_hw, g_hw),                              # Cures 0.43x amp_ratio_hand collapse!
+        (0.14, pred_st["palm_rot"], gt_st["palm_rot"]),  # Explicit 3x3 SO(3) orientation dispersion!
+        (0.11, p_hc, g_hc),
+        (0.11, pred_st["finger_geo"], gt_st["finger_geo"]) if "finger_geo" in pred_st and "finger_geo" in gt_st else (0.11, p_hc, g_hc),
     ]
     l_std = sum(w * _asym_log_ratio(_temporal_std_flat(p, m), _temporal_std_flat(g, m), under_w=under_weight) for w, p, g in pairs)
     l_pk = sum(w * _asym_log_ratio(_peak90_flat(p, m), _peak90_flat(g, m), under_w=under_weight) for w, p, g in pairs)
@@ -674,7 +681,7 @@ def full_orientation_energy_score_loss(
 
 
 def salience_pgl_loss(sal_logits: Tensor, sal_gt: Tensor, tok_mask: Tensor) -> Tensor:
-    """FVS-inspired Prior-Guided Loss for Content-Adaptive Anchor Salience (BCE + Temporal Continuity)."""
+    """FVS-inspired Prior-Guided Loss for Content-Adaptive Anchor Salience (BCE + Temporal Continuity + Per-Clip Ranking)."""
     m = tok_mask.to(torch.bool)
     mf = m.float()
     bce = F.binary_cross_entropy_with_logits(sal_logits.float(), sal_gt.float().clamp(0.0, 1.0), reduction="none")
@@ -687,7 +694,15 @@ def salience_pgl_loss(sal_logits: Tensor, sal_gt: Tensor, tok_mask: Tensor) -> T
         l_temp = ((p[:, 1:] - p[:, :-1]).abs() * smooth_w).sum() / smooth_w.sum().clamp_min(1.0)
     else:
         l_temp = l_bce.new_zeros(())
-    return l_bce + 0.25 * l_temp
+    # Per-clip Pearson correlation alignment directly optimizes relative anchor ranking (matches z-scored inference!)
+    den = mf.sum(dim=1, keepdim=True).clamp_min(1.0)
+    l_mu = (sal_logits.float() * mf).sum(dim=1, keepdim=True) / den
+    g_mu = (sal_gt.float() * mf).sum(dim=1, keepdim=True) / den
+    ld = (sal_logits.float() - l_mu) * mf
+    gd = (sal_gt.float() - g_mu) * mf
+    corr = (ld * gd).sum(dim=1) / ((ld.square().sum(dim=1) + 1e-6).sqrt() * (gd.square().sum(dim=1) + 1e-6).sqrt())
+    l_corr = (1.0 - corr).mean()
+    return l_bce + 0.25 * l_temp + 0.35 * l_corr
 
 
 # ---------------------------------------------------------------------------

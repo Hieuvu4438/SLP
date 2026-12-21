@@ -492,8 +492,10 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                 ix = val_subs[c][st : st + 16]
                 y, s3, pm, s2m, tids, tm, lg, _, _ = _collate_cache(vals[c], ix, tok, dev)
                 with torch.amp.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=(dev.type == "cuda")):
-                    td_v = llm.predict_duration(tids, tm, lg)["tok_dur"] if llm.use_lexical_phase else None
-                    y_gen = llm.sample(tids, tm, lg, pm, steps=eval_steps, cfg_scale=eval_cfg, seed=st, uniform=args.uniform_only, tok_dur=td_v)
+                    dur_v = llm.predict_duration(tids, tm, lg) if llm.use_lexical_phase else None
+                    td_v = dur_v["tok_dur"] if dur_v is not None else None
+                    ht_v = dur_v["h_text"] if dur_v is not None else None
+                    y_gen = llm.sample(tids, tm, lg, pm, steps=eval_steps, cfg_scale=eval_cfg, seed=st, uniform=args.uniform_only, tok_dur=td_v, h_text=ht_v)
                     dec = codec.decode(scale.inverse(y_gen, pm), pm, fk)
                 pr_r = dec.rot41.float()[:, 0::2]
                 pr_e = dec.expr.float()[:, 0::2]
@@ -550,11 +552,14 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                 l_sal = y.new_zeros(())
                 sal_gt = None
                 td_tr = None
+                ht_tr = None
                 if llm.use_adaptive_anchors:
                     sal_gt = compute_smcc_anchor_salience(gst, s2m, pool_stride=2)[:, :m_len]
                     with torch.no_grad():
-                        td_tr = llm.predict_duration(tids, tm, lg)["tok_dur"].detach()
-                    sal_out = llm.predict_anchor_salience(tids, tm, pm, tok_dur=td_tr)
+                        d_tr = llm.predict_duration(tids, tm, lg)
+                        td_tr = d_tr["tok_dur"].detach()
+                        ht_tr = d_tr["h_text"].detach()
+                    sal_out = llm.predict_anchor_salience(tids, tm, pm, tok_dur=td_tr, h_text=ht_tr)
                     l_sal = salience_pgl_loss(sal_out["logits"], sal_gt, pm)
                     t_mat = sample_salience_training_times(sal_gt, uniform_only=args.uniform_only)
                 else:
@@ -569,8 +574,10 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                     text_token_drop_p=float(args.text_token_drop),
                     tok_dur=td_tr,
                     sal_prob=sal_gt,
+                    h_text=ht_tr,
                 )
                 x1_hat = out_fl["x1_hat"]
+                l_lstd = y.new_zeros(())
 
                 if is_v:
                     v_hat = out_fl["v_hat"]
@@ -583,8 +590,11 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                     else:
                         l_vel = l_x1.new_zeros(())
                 else:
-                    # 1. Clean-target x1 flow MSE (upweight wrist/arm-SE3 & active noisy positions)
-                    need_w = (1.0 - 0.5 * t_mat) * pmf
+                    # 1. Clean-target x1 flow MSE (SNR-balanced for adaptive anchors so low-t MSE never collapses How2Sign aw -> 0.12!)
+                    if llm.use_adaptive_anchors:
+                        need_w = (0.70 + 0.60 * t_mat) * pmf
+                    else:
+                        need_w = (1.0 - 0.5 * t_mat) * pmf
                     l_x1 = (((x1_hat - y).square() * part_w[None, None, :]).mean(dim=-1) * need_w).sum() / need_w.sum().clamp_min(1.0)
 
                     # 2. Temporal latent velocity consistency
@@ -594,6 +604,22 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                         l_vel = (dv * vm).sum() / vm.sum().clamp_min(1.0)
                     else:
                         l_vel = l_x1.new_zeros(())
+
+                    # 2b. Lightweight latent temporal-std preservation on mid/high-t (zero FK cost, prevents How2Sign amplitude collapse!)
+                    if llm.use_adaptive_anchors and m_len > 2:
+                        t_clip = (t_mat * pmf).sum(dim=1) / pmf.sum(dim=1).clamp_min(1.0)
+                        hi_m = t_clip >= 0.30
+                        if hi_m.any():
+                            pm_hi = pmf[hi_m]
+                            den_hi = pm_hi.sum(dim=1, keepdim=True).clamp_min(1.0)
+
+                            def _tstd(z_in: Tensor) -> Tensor:
+                                mu_z = (z_in.float() * pm_hi.unsqueeze(-1)).sum(dim=1, keepdim=True) / den_hi.unsqueeze(-1)
+                                var_z = ((z_in.float() - mu_z).square() * pm_hi.unsqueeze(-1)).sum(dim=1) / den_hi
+                                return (var_z + 1e-4).sqrt()
+
+                            lr_std = torch.log((_tstd(x1_hat[hi_m]) + 1e-3) / (_tstd(y[hi_m]) + 1e-3))
+                            l_lstd = F.smooth_l1_loss(lr_std, torch.zeros_like(lr_std), beta=0.15) + 0.35 * F.relu(-lr_std).square().mean()
 
                 # 3. Exact 3D SMPL-X FK + Arm-Chain + Full-SO(3) Palm + Landmarks + Canonical Handshape + Finger Geo
                 #    Weight FK by t^1.5 for adaptive anchors (or t^2 for v-pred) so low-t noise NEVER pulls fingers to mean claw!
@@ -635,9 +661,9 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                         + 0.04 * ((da * s2w).sum(dim=1) / den).mean()
                     )
 
-                # 4. Calibrated Non-Regressive Duration loss on an UNBUCKETED random batch (true variance across short/med/long!)
-                if acc_i == 0:
-                    dur_ix = rng.integers(len(lens_map[c]), size=min(48, len(lens_map[c]))).tolist()
+                # 4. Calibrated Non-Regressive Duration loss on an UNBUCKETED random batch (every 4 steps -> prevents 30x Qwen3 duration memorization!)
+                if acc_i == 0 and (step % 4 == 0):
+                    dur_ix = rng.integers(len(lens_map[c]), size=min(32, len(lens_map[c]))).tolist()
                     dur_texts = [trains[c]["texts"][i] for i in dur_ix]
                     dur_tids, dur_tm = tok.encode_batch(dur_texts, device=dev)
                     dur_lg = torch.tensor([trains[c]["lang"][i] for i in dur_ix], dtype=torch.long, device=dev)
@@ -647,7 +673,7 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                 else:
                     l_dur = l_x1.new_zeros(())
 
-                total = (l_x1 + 0.35 * l_vel + 0.12 * l_sal) / accum + (float(args.fk_weight) * l_fk if acc_i == 0 else 0.0) + (0.30 * l_dur if acc_i == 0 else 0.0)
+                total = (l_x1 + 0.35 * l_vel + 0.12 * l_sal + 0.06 * l_lstd) / accum + (float(args.fk_weight) * l_fk if acc_i == 0 else 0.0) + (0.20 * l_dur if acc_i == 0 else 0.0)
 
             total.backward()
             tx1 += float(l_x1.item()) / accum
@@ -683,6 +709,20 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                         "uniform_only": bool(args.uniform_only),
                     },
                     args.out_dir / f"{args.out_name}.pt",
+                )
+                _swap_ema(False, bk)
+            if step + 1 == int(args.steps):
+                bk = _swap_ema(True)
+                atomic_save(
+                    {
+                        "llm": llm.save_state_dict(bf16_backbone=True),
+                        "llm_cfg": llm.config_dict(),
+                        "step": step + 1,
+                        "val_score": vr["macro"],
+                        "val_per_corpus": vr,
+                        "uniform_only": bool(args.uniform_only),
+                    },
+                    args.out_dir / f"{args.out_name}_last.pt",
                 )
                 _swap_ema(False, bk)
             print(
@@ -1042,11 +1082,13 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
             ix = val_sub[st : st + 12]
             y, s3, pm, s2m, tids, tm, lg, _, _ = _collate_cache(val, ix, tok, dev)
             with torch.amp.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=(dev.type == "cuda")):
-                td_v = llm.predict_duration(tids, tm, lg)["tok_dur"] if llm.use_lexical_phase else None
+                dur_v = llm.predict_duration(tids, tm, lg) if llm.use_lexical_phase else None
+                td_v = dur_v["tok_dur"] if dur_v is not None else None
+                ht_v = dur_v["h_text"] if dur_v is not None else None
                 y_gen = llm.sample(
                     tids, tm, lg, pm,
                     steps=int(args.rollout_steps), cfg_scale=1.0, seed=st, uniform=uniform,
-                    proprio_fn=prop_fn, tok_dur=td_v,
+                    proprio_fn=prop_fn, tok_dur=td_v, h_text=ht_v,
                 )
             pst = _decode_s2(y_gen, pm, s2m)
             gst = unpack_chereme_state(s3)
@@ -1095,9 +1137,12 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
 
             with torch.amp.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=(dev.type == "cuda")):
                 td_tr = None
+                ht_tr = None
                 if llm.use_lexical_phase:
                     with torch.no_grad():
-                        td_tr = llm.predict_duration(tids, tm, lg)["tok_dur"].detach()
+                        d_tr = llm.predict_duration(tids, tm, lg)
+                        td_tr = d_tr["tok_dur"].detach()
+                        ht_tr = d_tr["h_text"].detach()
                 # 1. M=2 Independent Differentiable 6-Step Staggered Coarse-to-Fine Rollout!
                 tids2 = tids.repeat(2, 1)
                 tm2 = tm.repeat(2, 1)
@@ -1105,6 +1150,7 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
                 pm2 = pm.repeat(2, 1)
                 s2m2 = s2m.repeat(2, 1)
                 td_tr2 = td_tr.repeat(2, 1) if td_tr is not None else None
+                ht_tr2 = ht_tr.repeat(2, 1, 1) if ht_tr is not None else None
                 y_ab = llm.rollout_differentiable(
                     tids2, tm2, lg2, pm2,
                     steps=int(args.rollout_steps),
@@ -1112,6 +1158,7 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
                     uniform=uniform,
                     proprio_fn=prop_fn,
                     tok_dur=td_tr2,
+                    h_text=ht_tr2,
                 )
                 st_ab = _decode_s2(y_ab, pm2, s2m2)
                 gst2 = {k: v.repeat(2, *([1] * (v.ndim - 1))) for k, v in gst.items()}
@@ -1155,7 +1202,7 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
                 sal_gt = None
                 if llm.use_adaptive_anchors:
                     sal_gt = compute_smcc_anchor_salience(gst, s2m, pool_stride=2)[:, :m_len]
-                    sal_out = llm.predict_anchor_salience(tids, tm, pm, tok_dur=td_tr)
+                    sal_out = llm.predict_anchor_salience(tids, tm, pm, tok_dur=td_tr, h_text=ht_tr)
                     l_sal = salience_pgl_loss(sal_out["logits"], sal_gt, pm)
                     t_mat = sample_salience_training_times(sal_gt, uniform_only=uniform)
                 else:
@@ -1163,21 +1210,24 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
                 eps = sample_smooth_gp_noise((bsz, m_len, dim), device=dev, ell=llm.gp_ell)
                 y_t = ((1.0 - t_mat[:, :, None]) * eps + t_mat[:, :, None] * y) * pmf[:, :, None]
                 drop_m = torch.rand((bsz,), device=dev) < float(args.uncond_drop)
-                out_fl = llm.forward_flow(tids, tm, lg, y_t, t_mat, pm, drop_text_mask=drop_m, tok_dur=td_tr, sal_prob=sal_gt)
+                out_fl = llm.forward_flow(tids, tm, lg, y_t, t_mat, pm, drop_text_mask=drop_m, tok_dur=td_tr, sal_prob=sal_gt, h_text=ht_tr)
                 if is_v:
                     l_flow = (((out_fl["v_hat"] - (y - eps)).square() * part_w[None, None, :]).mean(dim=-1) * pmf).sum() / pmf.sum().clamp_min(1.0)
                 else:
                     x1_h = out_fl["x1_hat"]
-                    need_w = (1.0 - 0.5 * t_mat) * pmf
+                    need_w = ((0.70 + 0.60 * t_mat) if llm.use_adaptive_anchors else (1.0 - 0.5 * t_mat)) * pmf
                     l_flow = (((x1_h - y).square() * part_w[None, None, :]).mean(dim=-1) * need_w).sum() / need_w.sum().clamp_min(1.0)
 
-                # 4. Calibrated Duration Anchor on an UNBUCKETED random batch (prevents bucket std collapse!)
-                dur_ix = rng.integers(len(lens), size=min(48, len(lens))).tolist()
-                dur_texts = [train["texts"][i] for i in dur_ix]
-                dur_tids, dur_tm = tok.encode_batch(dur_texts, device=dev)
-                dur_lg = torch.tensor([train["lang"][i] for i in dur_ix], dtype=torch.long, device=dev)
-                dur_yl = torch.tensor([len(train["y"][i]) for i in dur_ix], dtype=torch.long, device=dev)
-                l_dur = llm.duration_field.compute_loss(llm.predict_duration(dur_tids, dur_tm, dur_lg), dur_yl, dur_tm)
+                # 4. Calibrated Duration Anchor on an UNBUCKETED random batch (every 2 steps -> prevents duration memorization!)
+                if step % 2 == 0:
+                    dur_ix = rng.integers(len(lens), size=min(32, len(lens))).tolist()
+                    dur_texts = [train["texts"][i] for i in dur_ix]
+                    dur_tids, dur_tm = tok.encode_batch(dur_texts, device=dev)
+                    dur_lg = torch.tensor([train["lang"][i] for i in dur_ix], dtype=torch.long, device=dev)
+                    dur_yl = torch.tensor([len(train["y"][i]) for i in dur_ix], dtype=torch.long, device=dev)
+                    l_dur = llm.duration_field.compute_loss(llm.predict_duration(dur_tids, dur_tm, dur_lg), dur_yl, dur_tm)
+                else:
+                    l_dur = l_flow.new_zeros(())
 
                 # 5. Clean-GT 3D Decoder Anchor (keeps co-adapted decoder strictly on the physical SMPL-X manifold!)
                 l_dec_rec = l_flow.new_zeros(())
@@ -1303,7 +1353,7 @@ def cmd_eval_val(args: argparse.Namespace) -> None:
                     tids, tmask, lg, pmask,
                     steps=int(args.steps_ode), cfg_scale=float(args.cfg_scale),
                     noise=noise, uniform=uniform, proprio_fn=prop_fn,
-                    tok_dur=dur_out["tok_dur"],
+                    tok_dur=dur_out["tok_dur"], h_text=dur_out["h_text"],
                 )
                 dec = codec.decode(scale.inverse(y_gen, pmask), pmask, fk)
             p_np = dec.pose_133.float().cpu().numpy()

@@ -174,7 +174,7 @@ def generate_samples_cpu(
         pmask = torch.ones((1, u_i), dtype=torch.bool, device=dev)
         g = torch.Generator(device=dev).manual_seed(stable_seed(f"{corpus}:{item['name']}", 0, 0))
         noise = sample_smooth_gp_noise((1, u_i, llm.latent_dim), device=dev, ell=llm.gp_ell, generator=g)
-        y_gen = llm.sample(tids, tmask, lg, pmask, steps=steps_ode, cfg_scale=cfg_scale, noise=noise, proprio_fn=prop_fn, tok_dur=dur["tok_dur"])
+        y_gen = llm.sample(tids, tmask, lg, pmask, steps=steps_ode, cfg_scale=cfg_scale, noise=noise, proprio_fn=prop_fn, tok_dur=dur["tok_dur"], h_text=dur["h_text"])
         dec = codec.decode(scale.inverse(y_gen, pmask), pmask, fk_caf)
         pred = dec.pose_133[0, : u_i * codec.stride].float().cpu().numpy().copy()
         sc = soke_protocol_scores([pred], [gt])
@@ -292,11 +292,12 @@ def main() -> None:
     fk_cpu = SMPLXJoints(device="cpu")
 
     manifest = []
-    specs = [
-        ("csl", args.csl_ckpt, [14, 359, 718]),
-        ("phoenix", args.phoenix_ckpt, [7, 173, 346]),
-    ]
-    if args.how2sign_ckpt is not None and Path(args.how2sign_ckpt).is_file():
+    specs = []
+    if args.csl_ckpt is not None and str(args.csl_ckpt) and Path(args.csl_ckpt).is_file():
+        specs.append(("csl", args.csl_ckpt, [14, 359, 718]))
+    if args.phoenix_ckpt is not None and str(args.phoenix_ckpt) and Path(args.phoenix_ckpt).is_file():
+        specs.append(("phoenix", args.phoenix_ckpt, [7, 173, 346]))
+    if args.how2sign_ckpt is not None and str(args.how2sign_ckpt) and Path(args.how2sign_ckpt).is_file():
         specs.append(("how2sign", args.how2sign_ckpt, [25, 420]))
     for corpus, ckpt, idxs in specs:
         recs = generate_samples_cpu(corpus, args.codec_pt, ckpt, idxs, steps_ode=6, cfg_scale=args.cfg_scale)
