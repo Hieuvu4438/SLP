@@ -220,3 +220,23 @@ Every checkpoint on `val` (and final locked single-pass `test`) is evaluated on 
    - Run controlled causal ablations on CSL `val` (Staggered ACF vs Uniform Flow; Full-$SO(3)$ Orientation & Chereme Binding vs Standard Soft-DTW; CA-GET vs Frozen; Train-Only Semantic Reader vs None).
    - **Iterative Research Loop:** If any corpus trails SEEL on `val` or shows any physical/binding regression, diagnose from our 4-pillar audit, refine, re-run sequentially, and re-verify until ALL 3 corpora beat SEEL decisively across metrics AND qualitative realism/binding!
 6. **Final Locked Frozen `test` Pass (Clean Committed Tree):** Run single-pass official `test` evaluation on PHOENIX, CSL-Daily, and How2Sign, log to `results/test_access_log.jsonl`, compute 10,000-sample paired cluster bootstrap CIs against `BiDiFlow-LLM`, `UniPropFlow`, `A4/Planner5`, and `MaDiS`, render side-by-side 3D visual diagnostics, and publish final Report 04!
+
+---
+
+## 5. Iterative Audit-Driven Refinements (`CAF-Sign v2.0`)
+
+Broad qualitative 3D SMPL-X mesh + zoomed L/R hand inspection across 20 validation clips (How2Sign, PHOENIX-2014T, CSL-Daily) combined with quantitative spectral, per-joint, and ablation audits identified four concrete architectural gaps in v1 and motivated four unified, minimal upgrades (zero over-engineering):
+
+1. **Unbroken Kinematic Arm-Chain & Phonological Finger Codec (`ArmChain-KinemaCodec`, `--arm-chain-v2`):**
+   - *Observed failure:* In v1, shoulder and elbow rotations were bundled with neck/head/jaw/facial expression in `z_body` while wrists lived in `z_wrist`, causing tucked elbows on wide symmetrical signs (CSL #359, PHOENIX #7) and 90°-bent resting left elbows. Meanwhile, How2Sign local fingers collapsed toward a neutral half-curled claw (`amp_hand ~0.62×`).
+   - *Fix:* Stream 2 is upgraded into a complete **`ArmChain-SE(3)`** stream (`[L/R Collar, L/R Shoulder, L/R Elbow, L/R Wrist]` 6D rotations + 6 upper-arm/forearm bone vectors + 7 body landmarks + full $SO(3)$ palm frame) with its own hierarchical biomechanical decoder branch (`Torso/Head → ArmChain → L/R Hands`). Streams 3 & 4 add a compact **13-D Phonological Finger Geometry** descriptor per hand (`5` fingertip-to-wrist extensions, `4` inter-fingertip spreads, `4` thumb-to-finger pinches).
+2. **SMCC Content-Adaptive Anchor-Salience Flow (`--adaptive-anchors`, inspired by *FVS* ICLR'27 & *SignSparK* ECCV'26):**
+   - *Observed failure:* Hardcoded `m % 4 == 0` anchors can fall mid-transition, while `40%` Dirac $t=0$ MSE training induced severe Stage-2 mean-pose collapse on open-domain How2Sign (`amp_w = 0.15×`).
+   - *Fix:* Self-supervised per-clip standardized anchor salience $a^*_m \in (0, 1)$ contrasts **FVS-style pre-emphasized regional arm-chain transition flux** against **distinctive finger-extension & sign-hold articulation**, adapting automatically across compact-arm/finger-rich ASL (`How2Sign`) and wide-arm DGS/CSL. A lightweight salience head (`~0.18M`, supervised by Prior-Guided BCE + temporal continuity) predicts $\hat{a}_m$ from text and drives the continuous ODE schedule $t_m(k) = \mathrm{clip}(u_k + 0.18\sin(\pi u_k)(2\hat{a}_m - 1), 0, 1)$, paired with smooth `LogitNormal(-0.3, 1.0)` time sampling (only `8%` near-zero) and un-detached Stage-4 step-0 rollouts (`--detach-steps 0`).
+3. **Closed-Loop 3D Proprioceptive Feedback (`CL-PCF`) + Duration-Aligned Lexical Phase Anchoring (`LPA`) + E2E Continuous Decoder Co-Adaptation (`E2E-Dec`):**
+   - `CL-PCF` feeds 124-D decoded 3D kinematics back into Qwen3 at ODE steps $k \ge 1$ (verified `+0.107` Body DTW gain on 96 How2Sign video clusters, 95% CI `[+0.058, +0.158]`).
+   - `LPA` closes the loop between `CalibratedDurationField.tok_dur` and 3D synthesis via multi-scale (`σ ∈ {0.08, 0.22}`) monotonic Gaussian phase alignment over frozen Qwen3 token embeddings (strictly zero-init identity).
+   - `E2E-Dec` jointly co-adapts `codec.decoder` during Stage 4 anchored by clean-GT 3D reconstruction (`--dec-rec-weight`), achieving continuous STE-free generator-decoder co-evolution.
+4. **Balanced Arm-Chain + Dedicated Canonical Finger Geometry DTW (`--finger-aux-share`) & Hann Spectral Audit:**
+   - Allocates explicit DTW + anti-collapse envelope weight (`~20–22%`) to canonical handshape + 13-D finger extension/spread/pinch geometry alongside upper-arm/forearm bone vectors and physical wrist-drop resting-arm calibration (`idle_lhand_lift` cut `-22%` on PHOENIX/CSL and `-25%` on How2Sign).
+   - Incorporates boundary-leakage-free Hann-windowed linearly detrended spectral auditing at true corpus FPS (`24 Hz` How2Sign / `25 Hz` PHOENIX & CSL).
