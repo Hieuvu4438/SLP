@@ -423,7 +423,7 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
             lora_alpha=float(args.lora_r * 2),
             gp_ell=float(args.gp_ell),
             head_dropout=float(args.head_dropout),
-            use_lexical_phase=bool(args.adaptive_anchors),
+            use_lexical_phase=bool(args.lexical_phase or args.adaptive_anchors),
             use_adaptive_anchors=bool(args.adaptive_anchors),
             pred_type=args.pred_type,
         ).to(dev)
@@ -553,12 +553,15 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                 sal_gt = None
                 td_tr = None
                 ht_tr = None
-                if llm.use_adaptive_anchors:
-                    sal_gt = compute_smcc_anchor_salience(gst, s2m, pool_stride=2)[:, :m_len]
+                sw_smcc = float(args.smcc_train_weight)
+                if llm.use_lexical_phase:
                     with torch.no_grad():
                         d_tr = llm.predict_duration(tids, tm, lg)
                         td_tr = d_tr["tok_dur"].detach()
                         ht_tr = d_tr["h_text"].detach()
+                if llm.use_adaptive_anchors or sw_smcc > 0.0:
+                    sal_gt = compute_smcc_anchor_salience(gst, s2m, pool_stride=2)[:, :m_len]
+                if llm.use_adaptive_anchors:
                     sal_out = llm.predict_anchor_salience(tids, tm, pm, tok_dur=td_tr, h_text=ht_tr)
                     l_sal = salience_pgl_loss(sal_out["logits"], sal_gt, pm)
                     t_mat = sample_salience_training_times(sal_gt, uniform_only=args.uniform_only)
@@ -573,7 +576,7 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                     drop_text_mask=drop_m,
                     text_token_drop_p=float(args.text_token_drop),
                     tok_dur=td_tr,
-                    sal_prob=sal_gt,
+                    sal_prob=sal_gt if llm.use_adaptive_anchors else None,
                     h_text=ht_tr,
                 )
                 x1_hat = out_fl["x1_hat"]
@@ -590,11 +593,13 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                     else:
                         l_vel = l_x1.new_zeros(())
                 else:
-                    # 1. Clean-target x1 flow MSE (SNR-balanced for adaptive anchors so low-t MSE never collapses How2Sign aw -> 0.12!)
+                    # 1. Clean-target x1 flow MSE (+ optional FVS-style training-only GT SMCC articulation emphasis!)
                     if llm.use_adaptive_anchors:
                         need_w = (0.70 + 0.60 * t_mat) * pmf
                     else:
                         need_w = (1.0 - 0.5 * t_mat) * pmf
+                    if sw_smcc > 0.0 and sal_gt is not None:
+                        need_w = need_w * ((1.0 - 0.5 * sw_smcc) + sw_smcc * sal_gt)
                     l_x1 = (((x1_hat - y).square() * part_w[None, None, :]).mean(dim=-1) * need_w).sum() / need_w.sum().clamp_min(1.0)
 
                     # 2. Temporal latent velocity consistency
@@ -640,6 +645,9 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                         s2w = s2f * (0.20 + 0.80 * t_s2.pow(1.5))
                     else:
                         s2w = s2f
+                    if sw_smcc > 0.0 and sal_gt is not None:
+                        sal_s2 = sal_gt.repeat_interleave(2, dim=1)[:, :sl]
+                        s2w = s2w * ((1.0 - 0.5 * sw_smcc) + sw_smcc * sal_s2)
                     den = s2w.sum(dim=1).clamp_min(1e-3)
 
                     def _e3(a: Tensor, g: Tensor, sc: float) -> Tensor:
@@ -1442,6 +1450,8 @@ def main() -> None:
     p2.add_argument("--fk-every", type=int, default=2)
     p2.add_argument("--speed-aug", type=float, default=0.0)
     p2.add_argument("--pred-type", choices=["x1", "v"], default="x1")
+    p2.add_argument("--lexical-phase", action="store_true")
+    p2.add_argument("--smcc-train-weight", type=float, default=0.0)
     p2.add_argument("--adaptive-anchors", action="store_true")
     p2.add_argument("--uniform-only", action="store_true")
     p2.add_argument("--unlock-full", action="store_true")
