@@ -810,6 +810,8 @@ class CheremeAnchorFlowLLM(nn.Module):
                 continue
             if self.train_mode == "full_transformer" and k == "qwen.embed_tokens.weight":
                 continue
+            if not self.use_adaptive_anchors and k.startswith("lpa_in.sal_head."):
+                continue
             bad_missing.append(k)
         if unexpected or bad_missing:
             raise ValueError(f"State mismatch: unexpected={unexpected[:5]}, missing={bad_missing[:5]}")
