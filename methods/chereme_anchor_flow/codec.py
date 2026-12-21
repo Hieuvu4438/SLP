@@ -210,9 +210,14 @@ class KinemaCheremeCodec(nn.Module):
     """4-stream Kinematics-Explicit 6D-SO(3) Chereme Autoencoder (stride=4, 128-D default)."""
 
     # Exact input dimensions for each encoder stream (with frame deltas)
-    BODY_IN_DIM = (10 * 6 + 6 + 10 + 12 * 3) * 2         # 112 * 2 = 224
-    WRIST_IN_DIM = (7 * 3 + 2 * 6 + 2 * 6 + 2 + 2) * 2   # 49 * 2 = 98
-    HAND_IN_DIM = (15 * 6 + 6 * 3 + 1) * 2               # 109 * 2 = 218
+    BODY_IN_DIM = (10 * 6 + 6 + 10 + 12 * 3) * 2         # v1: 112 * 2 = 224
+    WRIST_IN_DIM = (7 * 3 + 2 * 6 + 2 * 6 + 2 + 2) * 2   # v1: 49 * 2 = 98
+    HAND_IN_DIM = (15 * 6 + 6 * 3 + 1) * 2               # v1: 109 * 2 = 218
+
+    # v2 ArmChain-KinemaCodec dimensions (unbroken Shoulder->Elbow->Wrist chain + 13-D phonological finger geo!)
+    BODY_V2_IN_DIM = (4 * 6 + 6 + 10 + 8 * 3) * 2                    # 64 * 2 = 128
+    ARM_V2_IN_DIM = (8 * 6 + 6 * 3 + 7 * 3 + 2 * 6 + 2 + 2) * 2      # 103 * 2 = 206
+    HAND_V2_IN_DIM = (15 * 6 + 6 * 3 + 13 + 1) * 2                   # 122 * 2 = 244
 
     def __init__(
         self,
@@ -224,6 +229,7 @@ class KinemaCheremeCodec(nn.Module):
         heads: int = 8,
         dec_blocks: int = 4,
         dropout: float = 0.10,
+        arm_chain_v2: bool = False,
     ):
         super().__init__()
         assert len(latent_dims) == 4
@@ -235,6 +241,7 @@ class KinemaCheremeCodec(nn.Module):
         self.heads = int(heads)
         self.dec_blocks = int(dec_blocks)
         self.dropout = float(dropout)
+        self.arm_chain_v2 = bool(arm_chain_v2)
 
         d_b, d_w, d_l, d_r = self.latent_dims
         self.z_slices = {
@@ -244,15 +251,19 @@ class KinemaCheremeCodec(nn.Module):
             "rhand": slice(d_b + d_w + d_l, self.latent_dim),
         }
 
+        b_in = self.BODY_V2_IN_DIM if self.arm_chain_v2 else self.BODY_IN_DIM
+        w_in = self.ARM_V2_IN_DIM if self.arm_chain_v2 else self.WRIST_IN_DIM
+        h_in = self.HAND_V2_IN_DIM if self.arm_chain_v2 else self.HAND_IN_DIM
+
         # Learned zero-dropout replacement tokens for L/R hand encoder inputs
-        self.dropout_tok_l = nn.Parameter(torch.zeros(self.HAND_IN_DIM // 2))
-        self.dropout_tok_r = nn.Parameter(torch.zeros(self.HAND_IN_DIM // 2))
+        self.dropout_tok_l = nn.Parameter(torch.zeros(h_in // 2))
+        self.dropout_tok_r = nn.Parameter(torch.zeros(h_in // 2))
 
         # 4 Chereme Encoder Trunks
-        self.enc_body = _CheremeEncoderTrunk(self.BODY_IN_DIM, enc_width, heads, stride, dropout)
-        self.enc_wrist = _CheremeEncoderTrunk(self.WRIST_IN_DIM, enc_width, heads, stride, dropout)
-        self.enc_lhand = _CheremeEncoderTrunk(self.HAND_IN_DIM, enc_width, heads, stride, dropout)
-        self.enc_rhand = _CheremeEncoderTrunk(self.HAND_IN_DIM, enc_width, heads, stride, dropout)
+        self.enc_body = _CheremeEncoderTrunk(b_in, enc_width, heads, stride, dropout)
+        self.enc_wrist = _CheremeEncoderTrunk(w_in, enc_width, heads, stride, dropout)
+        self.enc_lhand = _CheremeEncoderTrunk(h_in, enc_width, heads, stride, dropout)
+        self.enc_rhand = _CheremeEncoderTrunk(h_in, enc_width, heads, stride, dropout)
         self.stream_emb = nn.Parameter(torch.randn(1, 1, 4, enc_width) * 0.02)
 
         # 2 rounds of Cross-Chereme + Temporal coupling
@@ -273,20 +284,35 @@ class KinemaCheremeCodec(nn.Module):
 
         hw = max(256, dec_width // 2)
         self.dec_hw = hw
-        # Body+Wrist+Face decoder branch receives global ctx + z_body + z_wrist
-        self.up_body = nn.Linear(dec_width + d_b + d_w, hw * self.stride)
-        self.res_body = nn.ModuleList([TemporalResBlock(hw, dilation=d, dropout=dropout) for d in (2, 1)])
-        # Body 10 joints (60) + Jaw 1 joint (6) + Expr (10) + Activity (2) = 78
-        self.out_body_rot6d = nn.Sequential(nn.LayerNorm(hw), nn.Linear(hw, 11 * 6))
-        self.out_expr = nn.Sequential(nn.LayerNorm(hw), nn.Linear(hw, 10))
-        self.out_act = nn.Sequential(nn.LayerNorm(hw), nn.Linear(hw, 2))
+        if self.arm_chain_v2:
+            # Biomechanical Hierarchical Decoder: Torso/Head -> Dedicated ArmChain (Sh/Elb/Wri) -> L/R Hands!
+            self.up_body = nn.Linear(dec_width + d_b, hw * self.stride)
+            self.res_body = nn.ModuleList([TemporalResBlock(hw, dilation=d, dropout=dropout) for d in (2, 1)])
+            self.out_body_rot6d = nn.Sequential(nn.LayerNorm(hw), nn.Linear(hw, 5 * 6))  # neck, L/R collar, head, jaw
+            self.out_expr = nn.Sequential(nn.LayerNorm(hw), nn.Linear(hw, 10))
+            self.out_act = nn.Sequential(nn.LayerNorm(hw), nn.Linear(hw, 2))
 
-        # L-Hand decoder branch receives global ctx + z_lhand + z_wrist (explicit wrist-conditioned hands!)
+            self.up_arm = nn.Linear(dec_width + d_w + d_b, hw * self.stride)
+            self.res_arm = nn.ModuleList([TemporalResBlock(hw, dilation=d, dropout=dropout) for d in (2, 1)])
+            self.out_arm_rot6d = nn.Sequential(nn.LayerNorm(hw), nn.Linear(hw, 6 * 6))  # L/R sh, L/R elb, L/R wri
+        else:
+            # v1 Body+Wrist+Face decoder branch receives global ctx + z_body + z_wrist
+            self.up_body = nn.Linear(dec_width + d_b + d_w, hw * self.stride)
+            self.res_body = nn.ModuleList([TemporalResBlock(hw, dilation=d, dropout=dropout) for d in (2, 1)])
+            # Body 10 joints (60) + Jaw 1 joint (6) + Expr (10) + Activity (2) = 78
+            self.out_body_rot6d = nn.Sequential(nn.LayerNorm(hw), nn.Linear(hw, 11 * 6))
+            self.out_expr = nn.Sequential(nn.LayerNorm(hw), nn.Linear(hw, 10))
+            self.out_act = nn.Sequential(nn.LayerNorm(hw), nn.Linear(hw, 2))
+            self.up_arm = None
+            self.res_arm = None
+            self.out_arm_rot6d = None
+
+        # L-Hand decoder branch receives global ctx + z_lhand + z_wrist/arm
         self.up_lhand = nn.Linear(dec_width + d_l + d_w, hw * self.stride)
         self.res_lhand = nn.ModuleList([TemporalResBlock(hw, dilation=d, dropout=dropout) for d in (2, 1)])
         self.out_lhand_rot6d = nn.Sequential(nn.LayerNorm(hw), nn.Linear(hw, 15 * 6))
 
-        # R-Hand decoder branch receives global ctx + z_rhand + z_wrist
+        # R-Hand decoder branch receives global ctx + z_rhand + z_wrist/arm
         self.up_rhand = nn.Linear(dec_width + d_r + d_w, hw * self.stride)
         self.res_rhand = nn.ModuleList([TemporalResBlock(hw, dilation=d, dropout=dropout) for d in (2, 1)])
         self.out_rhand_rot6d = nn.Sequential(nn.LayerNorm(hw), nn.Linear(hw, 15 * 6))
@@ -294,8 +320,12 @@ class KinemaCheremeCodec(nn.Module):
         # Initialize all 6D rotation output biases to identity rotation [1,0,0, 0,1,0] (prevents zero-vector collapse!)
         id6 = torch.tensor([1.0, 0.0, 0.0, 0.0, 1.0, 0.0], dtype=torch.float32)
         with torch.no_grad():
+            n_b_j = 5 if self.arm_chain_v2 else 11
             self.out_body_rot6d[-1].weight.mul_(0.05)
-            self.out_body_rot6d[-1].bias.copy_(id6.repeat(11))
+            self.out_body_rot6d[-1].bias.copy_(id6.repeat(n_b_j))
+            if self.out_arm_rot6d is not None:
+                self.out_arm_rot6d[-1].weight.mul_(0.05)
+                self.out_arm_rot6d[-1].bias.copy_(id6.repeat(6))
             self.out_lhand_rot6d[-1].weight.mul_(0.05)
             self.out_lhand_rot6d[-1].bias.copy_(id6.repeat(15))
             self.out_rhand_rot6d[-1].weight.mul_(0.05)
@@ -310,6 +340,7 @@ class KinemaCheremeCodec(nn.Module):
             "heads": self.heads,
             "dec_blocks": self.dec_blocks,
             "dropout": self.dropout,
+            "arm_chain_v2": self.arm_chain_v2,
         }
 
     def encoder_parameters(self):
@@ -330,6 +361,8 @@ class KinemaCheremeCodec(nn.Module):
             self.up_lhand, self.res_lhand, self.out_lhand_rot6d,
             self.up_rhand, self.res_rhand, self.out_rhand_rot6d,
         ]
+        if self.arm_chain_v2 and self.up_arm is not None:
+            mods.extend([self.up_arm, self.res_arm, self.out_arm_rot6d])
         params = []
         for m in mods:
             params.extend(m.parameters())
@@ -357,29 +390,57 @@ class KinemaCheremeCodec(nn.Module):
 
         # rot6d order: body(10 -> 0:60) | lhand(15 -> 60:150) | rhand(15 -> 150:240) | jaw(1 -> 240:246)
         r_body = rot6d[..., 0:60]
-        r_lwrist = rot6d[..., 48:54]   # joint index 8 in upper_body (SMPL-X 20)
-        r_rwrist = rot6d[..., 54:60]   # joint index 9 in upper_body (SMPL-X 21)
         r_lh = rot6d[..., 60:150]
         r_rh = rot6d[..., 150:240]
         r_jaw = rot6d[..., 240:246]
         palm_6d = matrix_to_rot6d(st["palm_rot"]).flatten(-2)  # [B, T, 12]
-
-        f_body = torch.cat([r_body, r_jaw, expr, st["body"].flatten(-2)], dim=-1)  # 112-D
-        f_wrist = torch.cat(
-            [
-                st["landmarks"].flatten(-2),  # 21
-                palm_6d,                      # 12
-                r_lwrist,                     # 6
-                r_rwrist,                     # 6
-                st["activity"],               # 2
-                zero_mask.float(),            # 2
-            ],
-            dim=-1,
-        )  # 49-D
-
         key6 = list(HAND_KEY_6_IDX)
-        f_lh = torch.cat([r_lh, st["lhand_c"][..., key6, :].flatten(-2), st["activity"][..., 0:1]], dim=-1)  # 109-D
-        f_rh = torch.cat([r_rh, st["rhand_c"][..., key6, :].flatten(-2), st["activity"][..., 1:2]], dim=-1)  # 109-D
+
+        if self.arm_chain_v2:
+            # Stream 1: Torso/Head/Face only (neck, L/R collar, head, jaw, expr, torso/head 3D joints) -> 64-D
+            r_torso = r_body[..., 0:24]
+            torso_j = st["body"][..., [0, 1, 2, 7, 8, 9, 10, 11], :].flatten(-2)  # 24-D
+            f_body = torch.cat([r_torso, r_jaw, expr, torso_j], dim=-1)
+            # Stream 2: Unbroken ArmChain-SE(3) (collars+shoulders+elbows+wrists 48-D + arm bone vectors 18-D + landmarks 21-D + palm 12-D + act/zmask 4-D) -> 103-D
+            r_arm_full = r_body[..., 6:60]  # L/R collar, L/R sh, L/R elb, L/R wri = 9? Wait: 6..60 = 54! Use 6:18 (collars) + 24:60 (sh/elb/wri) = 48-D!
+            r_arm_chain = torch.cat([r_body[..., 6:18], r_body[..., 24:60]], dim=-1)  # 48-D
+            f_wrist = torch.cat(
+                [
+                    r_arm_chain,                        # 48
+                    st["arm_chain"].flatten(-2),        # 18
+                    st["landmarks"].flatten(-2),        # 21
+                    palm_6d,                            # 12
+                    st["activity"],                     # 2
+                    zero_mask.float(),                  # 2
+                ],
+                dim=-1,
+            )  # 103-D
+            # Streams 3 & 4: Local Hands + 13-D Phonological Finger Geometry (extensions, spreads, pinches!) -> 122-D
+            f_lh = torch.cat(
+                [r_lh, st["lhand_c"][..., key6, :].flatten(-2), st["finger_geo"][..., 0, :], st["activity"][..., 0:1]],
+                dim=-1,
+            )
+            f_rh = torch.cat(
+                [r_rh, st["rhand_c"][..., key6, :].flatten(-2), st["finger_geo"][..., 1, :], st["activity"][..., 1:2]],
+                dim=-1,
+            )
+        else:
+            r_lwrist = rot6d[..., 48:54]   # joint index 8 in upper_body (SMPL-X 20)
+            r_rwrist = rot6d[..., 54:60]   # joint index 9 in upper_body (SMPL-X 21)
+            f_body = torch.cat([r_body, r_jaw, expr, st["body"].flatten(-2)], dim=-1)  # 112-D
+            f_wrist = torch.cat(
+                [
+                    st["landmarks"].flatten(-2),  # 21
+                    palm_6d,                      # 12
+                    r_lwrist,                     # 6
+                    r_rwrist,                     # 6
+                    st["activity"],               # 2
+                    zero_mask.float(),            # 2
+                ],
+                dim=-1,
+            )  # 49-D
+            f_lh = torch.cat([r_lh, st["lhand_c"][..., key6, :].flatten(-2), st["activity"][..., 0:1]], dim=-1)  # 109-D
+            f_rh = torch.cat([r_rh, st["rhand_c"][..., key6, :].flatten(-2), st["activity"][..., 1:2]], dim=-1)  # 109-D
 
         meta = {
             "rot41": rot41,
@@ -463,17 +524,30 @@ class KinemaCheremeCodec(nn.Module):
                 h = rb(h, fm)
             return h
 
-        hb = _up(torch.cat([ctx, zb, zw], dim=-1), self.up_body, self.res_body)
-        hl = _up(torch.cat([ctx, zl, zw], dim=-1), self.up_lhand, self.res_lhand)
-        hr = _up(torch.cat([ctx, zr, zw], dim=-1), self.up_rhand, self.res_rhand)
+        if self.arm_chain_v2 and self.up_arm is not None and self.res_arm is not None and self.out_arm_rot6d is not None:
+            hb = _up(torch.cat([ctx, zb], dim=-1), self.up_body, self.res_body)
+            ha = _up(torch.cat([ctx, zw, zb], dim=-1), self.up_arm, self.res_arm)
+            hl = _up(torch.cat([ctx, zl, zw], dim=-1), self.up_lhand, self.res_lhand)
+            hr = _up(torch.cat([ctx, zr, zw], dim=-1), self.up_rhand, self.res_rhand)
 
-        body_jaw_6d = self.out_body_rot6d(hb)  # [B, T, 66] = body(60) + jaw(6)
-        lhand_6d = self.out_lhand_rot6d(hl)    # [B, T, 90]
-        rhand_6d = self.out_rhand_rot6d(hr)    # [B, T, 90]
-        expr = zero_pad(self.out_expr(hb), fm)
-        act_logits = zero_pad(self.out_act(hb), fm)
+            torso_jaw_6d = self.out_body_rot6d(hb)  # [B, T, 30] = neck,L_col,R_col,head (24) + jaw (6)
+            arm_6d = self.out_arm_rot6d(ha)         # [B, T, 36] = L/R sh, L/R elb, L/R wri
+            lhand_6d = self.out_lhand_rot6d(hl)     # [B, T, 90]
+            rhand_6d = self.out_rhand_rot6d(hr)     # [B, T, 90]
+            expr = zero_pad(self.out_expr(hb), fm)
+            act_logits = zero_pad(self.out_act(hb), fm)
+            rot6d = torch.cat([torso_jaw_6d[..., :24], arm_6d, lhand_6d, rhand_6d, torso_jaw_6d[..., 24:30]], dim=-1)
+        else:
+            hb = _up(torch.cat([ctx, zb, zw], dim=-1), self.up_body, self.res_body)
+            hl = _up(torch.cat([ctx, zl, zw], dim=-1), self.up_lhand, self.res_lhand)
+            hr = _up(torch.cat([ctx, zr, zw], dim=-1), self.up_rhand, self.res_rhand)
 
-        rot6d = torch.cat([body_jaw_6d[..., :60], lhand_6d, rhand_6d, body_jaw_6d[..., 60:66]], dim=-1)
+            body_jaw_6d = self.out_body_rot6d(hb)  # [B, T, 66] = body(60) + jaw(6)
+            lhand_6d = self.out_lhand_rot6d(hl)    # [B, T, 90]
+            rhand_6d = self.out_rhand_rot6d(hr)    # [B, T, 90]
+            expr = zero_pad(self.out_expr(hb), fm)
+            act_logits = zero_pad(self.out_act(hb), fm)
+            rot6d = torch.cat([body_jaw_6d[..., :60], lhand_6d, rhand_6d, body_jaw_6d[..., 60:66]], dim=-1)
         pose_133, rot41 = fk.rot6d_expr_to_soke(rot6d, expr, normalised=True)
         pose_133 = zero_pad(pose_133, fm)
         return CheremeDecodeOutput(

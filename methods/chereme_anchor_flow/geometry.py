@@ -486,16 +486,124 @@ def extract_chereme_state(
 
     return {
         "body": body,
+        "arm_chain": extract_arm_chain(body),
         "landmarks": landmarks,
         "lhand": lhand,
         "rhand": rhand,
         "palm_rot": palm_rot,
         "lhand_c": lhand_c,
         "rhand_c": rhand_c,
+        "finger_geo": torch.stack([extract_finger_geometry(lhand_c), extract_finger_geometry(rhand_c)], dim=-2),
         "activity": activity,
         "hold_sal": hold_sal,
         "face": face,
     }
+
+
+def extract_arm_chain(body: Tensor) -> Tensor:
+    """Extract unbroken kinematic arm-chain bone vectors & elbow targets [..., 6, 3] from body [..., 12, 3].
+
+    Indices in UPPER_BODY_IDX: 0=neck, 1=L_sh, 2=R_sh, 3=L_elb, 4=R_elb, 5=L_wri, 6=R_wri.
+    Returns [l_elb-l_sh, r_elb-r_sh, l_wri-l_elb, r_wri-r_elb, l_elb-neck, r_elb-neck].
+    """
+    neck = body[..., 0, :]
+    lsh, rsh = body[..., 1, :], body[..., 2, :]
+    lelb, relb = body[..., 3, :], body[..., 4, :]
+    lwri, rwri = body[..., 5, :], body[..., 6, :]
+    return torch.stack(
+        [lelb - lsh, relb - rsh, lwri - lelb, rwri - relb, lelb - neck, relb - neck],
+        dim=-2,
+    )
+
+
+def extract_finger_geometry(hand_c: Tensor) -> Tensor:
+    """Extract 13-D phonological finger geometry from canonical palm-frame hand [..., 21, 3].
+
+    Returns [5 fingertip-to-wrist extensions, 4 adjacent inter-fingertip spreads, 4 thumb-to-finger pinches].
+    Directly magnifies extended vs curled claw contrast (2.5x) and finger abduction/contact!
+    """
+    tips = hand_c[..., list(FINGERTIP_IDX), :].float()  # [..., 5, 3]
+    ext = (tips.square().sum(dim=-1) + 1e-10).sqrt()  # [..., 5]
+    spread = ((tips[..., 1:, :] - tips[..., :-1, :]).square().sum(dim=-1) + 1e-10).sqrt()  # [..., 4]
+    pinch = ((tips[..., 1:, :] - tips[..., 0:1, :]).square().sum(dim=-1) + 1e-10).sqrt()  # [..., 4]
+    return torch.cat([ext, spread, pinch], dim=-1)  # [..., 13]
+
+
+def compute_smcc_anchor_salience(
+    st: dict[str, Tensor],
+    frame_mask: Tensor,
+    *,
+    pool_stride: int = 2,
+) -> Tensor:
+    """Self-supervised Content-Adaptive Frequency-Kinematic Anchor Salience a*_m in (0, 1) [B, M].
+
+    Inspired by FVS (SMCC pre-emphasized regional motion energy): high-frequency pre-emphasized
+    arm-chain motion flux marks ballistic movement-epenthesis transitions (a* -> 0), whereas
+    distinctive finger extension/spread + elevated sign holds mark lexical Chereme Anchors (a* -> 1).
+    Per-clip standardized so compact-arm ASL (How2Sign) and wide-arm DGS/CSL both adapt cleanly!
+    """
+    body = st["body"].float()  # [B, S, 12, 3]
+    bsz, sl = body.shape[:2]
+    m = frame_mask.to(torch.bool)
+    mf = m.float()
+
+    # 1. Pre-emphasized regional arm-chain motion energy + local high-pass spectral flux (FVS/SMCC style)
+    arm_j = body[:, :, [3, 4, 5, 6], :]  # elbows + wrists
+    s_arm = torch.zeros((bsz, sl), device=body.device, dtype=torch.float32)
+    if sl > 1:
+        s_arm[:, 1:] = ((arm_j[:, 1:] - arm_j[:, :-1]).square().sum(dim=-1) + 1e-10).sqrt().sum(dim=-1)
+    s_arm = s_arm * mf
+    pre_arm = s_arm.clone()
+    if sl > 1:
+        pre_arm[:, 1:] = (s_arm[:, 1:] - 0.97 * s_arm[:, :-1]).abs() * mf[:, 1:]
+    if sl >= 5:
+        lp = F.avg_pool1d(F.pad(s_arm.unsqueeze(1), (2, 2), mode="replicate"), kernel_size=5, stride=1).squeeze(1)
+        hf_flux = (s_arm - lp).abs() * mf
+    else:
+        hf_flux = pre_arm
+    e_trans = s_arm + 0.75 * pre_arm + 0.75 * hf_flux  # peaks on fast movement-epenthesis transitions!
+
+    # 2. Chereme articulation salience: finger extension distinctiveness + wrist elevation
+    fgeo = st["finger_geo"].float() if "finger_geo" in st else torch.stack(
+        [extract_finger_geometry(st["lhand_c"]), extract_finger_geometry(st["rhand_c"])], dim=-2
+    )  # [B, S, 2, 13]
+    f_ext = fgeo[..., :5]  # [B, S, 2, 5] tip-to-wrist lengths
+    # Deviation from clip mean + max extension (extended fingers > curled neutral fist!)
+    den = mf.sum(dim=1, keepdim=True).clamp_min(1.0)
+    f_mu = (f_ext * mf[:, :, None, None]).sum(dim=1, keepdim=True) / den[:, :, None, None]
+    f_dev = (f_ext - f_mu).abs().mean(dim=(-1, -2))
+    f_open = f_ext.amax(dim=-1).amax(dim=-1)
+    elev = st["landmarks"][:, :, [2, 3], 1].float().amax(dim=-1)  # highest wrist relative to neck
+    e_art = (1.5 * f_dev + 0.8 * f_open + 0.4 * elev) * mf
+
+    # Pool frame-level energies to stride-4 token grid [B, M]
+    ps = max(1, int(pool_stride))
+    if ps > 1:
+        pad = (ps - (sl % ps)) % ps
+        if pad > 0:
+            e_trans = F.pad(e_trans, (0, pad))
+            e_art = F.pad(e_art, (0, pad))
+            mf_p = F.pad(mf, (0, pad))
+        else:
+            mf_p = mf
+        m_len = e_trans.shape[1] // ps
+        wt = mf_p.view(bsz, m_len, ps).sum(dim=-1).clamp_min(1.0)
+        e_trans = e_trans.view(bsz, m_len, ps).sum(dim=-1) / wt
+        e_art = e_art.view(bsz, m_len, ps).sum(dim=-1) / wt
+        tm = mf_p.view(bsz, m_len, ps).amax(dim=-1) > 0.5
+    else:
+        tm = m
+
+    tmf = tm.float()
+    den_m = tmf.sum(dim=1, keepdim=True).clamp_min(1.0)
+
+    def _zclip(v: Tensor) -> Tensor:
+        mu = (v * tmf).sum(dim=1, keepdim=True) / den_m
+        sd = (((v - mu).square() * tmf).sum(dim=1, keepdim=True) / den_m + 1e-6).sqrt().clamp_min(1e-3)
+        return ((v - mu) / sd).clamp(-3.0, 3.0)
+
+    score = 2.0 * (_zclip(e_art) - _zclip(e_trans))
+    return torch.sigmoid(score) * tmf
 
 
 def pack_chereme_state(st: dict[str, Tensor]) -> Tensor:
@@ -533,12 +641,14 @@ def unpack_chereme_state(packed: Tensor) -> dict[str, Tensor]:
     rhand_c = canonical_hand_coords(rhand, palm_rot[..., 1, :, :])
     return {
         "body": body,
+        "arm_chain": extract_arm_chain(body),
         "landmarks": landmarks,
         "lhand": lhand,
         "rhand": rhand,
         "palm_rot": palm_rot,
         "lhand_c": lhand_c,
         "rhand_c": rhand_c,
+        "finger_geo": torch.stack([extract_finger_geometry(lhand_c), extract_finger_geometry(rhand_c)], dim=-2),
         "face": face,
         "activity": activity,
         "hold_sal": hold_sal,

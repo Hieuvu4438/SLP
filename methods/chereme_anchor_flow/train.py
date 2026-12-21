@@ -40,12 +40,14 @@ from .flow_llm import (
     CheremeAnchorFlowLLM,
     Qwen3TokenizerAdapter,
     make_proprio_feedback_fn,
+    sample_salience_training_times,
     sample_smooth_gp_noise,
     sample_staggered_training_times,
     stable_seed,
 )
 from .geometry import (
     KinemaSMPLX,
+    compute_smcc_anchor_salience,
     extract_chereme_state,
     pack_chereme_state,
     unpack_chereme_state,
@@ -58,6 +60,7 @@ from .objectives import (
     extract_reader_3d_features,
     full_orientation_energy_score_loss,
     full_orientation_envelope_loss,
+    salience_pgl_loss,
 )
 
 CORPORA = {
@@ -143,6 +146,7 @@ def cmd_train_codec(args: argparse.Namespace) -> None:
         heads=int(args.heads),
         dec_blocks=int(args.dec_blocks),
         dropout=float(args.dropout),
+        arm_chain_v2=bool(args.arm_chain_v2),
     ).to(dev)
     ema_codec = copy.deepcopy(codec).eval()
     for p in ema_codec.parameters():
@@ -419,6 +423,8 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
             lora_alpha=float(args.lora_r * 2),
             gp_ell=float(args.gp_ell),
             head_dropout=float(args.head_dropout),
+            use_lexical_phase=bool(args.adaptive_anchors),
+            use_adaptive_anchors=bool(args.adaptive_anchors),
             pred_type=args.pred_type,
         ).to(dev)
     if args.grad_ckpt and hasattr(llm.qwen, "gradient_checkpointing_enable"):
@@ -539,7 +545,19 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
 
             with torch.amp.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=(dev.type == "cuda")):
                 is_v = llm.pred_type == "v"
-                t_mat = sample_staggered_training_times(bsz, m_len, dev, uniform_only=args.uniform_only, logit_normal=is_v)
+                gst = unpack_chereme_state(s3)
+                l_sal = y.new_zeros(())
+                sal_gt = None
+                td_tr = None
+                if llm.use_adaptive_anchors:
+                    sal_gt = compute_smcc_anchor_salience(gst, s2m, pool_stride=2)[:, :m_len]
+                    with torch.no_grad():
+                        td_tr = llm.predict_duration(tids, tm, lg)["tok_dur"].detach()
+                    sal_out = llm.predict_anchor_salience(tids, tm, pm, tok_dur=td_tr)
+                    l_sal = salience_pgl_loss(sal_out["logits"], sal_gt, pm)
+                    t_mat = sample_salience_training_times(sal_gt, uniform_only=args.uniform_only)
+                else:
+                    t_mat = sample_staggered_training_times(bsz, m_len, dev, uniform_only=args.uniform_only, logit_normal=is_v)
                 eps = sample_smooth_gp_noise((bsz, m_len, dim), device=dev, ell=llm.gp_ell)
                 y_t = ((1.0 - t_mat[:, :, None]) * eps + t_mat[:, :, None] * y) * pmf[:, :, None]
                 drop_m = torch.rand((bsz,), device=dev) < float(args.uncond_drop)
@@ -548,6 +566,8 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                     tids, tm, lg, y_t, t_mat, pm,
                     drop_text_mask=drop_m,
                     text_token_drop_p=float(args.text_token_drop),
+                    tok_dur=td_tr,
+                    sal_prob=sal_gt,
                 )
                 x1_hat = out_fl["x1_hat"]
 
@@ -562,7 +582,7 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                     else:
                         l_vel = l_x1.new_zeros(())
                 else:
-                    # 1. Clean-target x1 flow MSE (upweight wrist-SE3 & active noisy positions)
+                    # 1. Clean-target x1 flow MSE (upweight wrist/arm-SE3 & active noisy positions)
                     need_w = (1.0 - 0.5 * t_mat) * pmf
                     l_x1 = (((x1_hat - y).square() * part_w[None, None, :]).mean(dim=-1) * need_w).sum() / need_w.sum().clamp_min(1.0)
 
@@ -574,8 +594,8 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                     else:
                         l_vel = l_x1.new_zeros(())
 
-                # 3. Exact 3D SMPL-X FK + Full-SO(3) Palm + Landmarks + Canonical Handshape + Face + Activity
-                #    For pred_type="v", weight FK by t^2 so low-t multi-modal noise NEVER pulls toward mean pose!
+                # 3. Exact 3D SMPL-X FK + Arm-Chain + Full-SO(3) Palm + Landmarks + Canonical Handshape + Finger Geo
+                #    Weight FK by t^1.5 for adaptive anchors (or t^2 for v-pred) so low-t noise NEVER pulls fingers to mean claw!
                 l_fk = l_x1.new_zeros(())
                 if do_fk and acc_i == 0:
                     dec = codec.decode(scale.inverse(x1_hat, pm), pm, fk)
@@ -584,11 +604,13 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                     sl = pr_r.shape[1]
                     j76, lh21, rh21 = fk.forward_from_rotmats(pr_r.reshape(-1, 41, 3, 3), pr_e.reshape(-1, 10), chunk=2048)
                     pst = extract_chereme_state(j76.view(bsz, sl, 76, 3), lh21.view(bsz, sl, 21, 3), rh21.view(bsz, sl, 21, 3), face_norm=dec.pose_133[:, 0::2, 120:133], frame_mask=s2m)
-                    gst = unpack_chereme_state(s3)
                     s2f = s2m.float()
                     if is_v:
                         t_s2 = t_mat.repeat_interleave(2, dim=1)[:, :sl]
                         s2w = s2f * t_s2.square()
+                    elif llm.use_adaptive_anchors:
+                        t_s2 = t_mat.repeat_interleave(2, dim=1)[:, :sl]
+                        s2w = s2f * (0.20 + 0.80 * t_s2.pow(1.5))
                     else:
                         s2w = s2f
                     den = s2w.sum(dim=1).clamp_min(1e-3)
@@ -598,14 +620,17 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                         return ((d * s2w).sum(dim=1) / den).mean()
 
                     dp = ((pst["palm_rot"] - gst["palm_rot"]).square().sum(dim=(-1, -2)) + 1e-8).sqrt().mean(dim=-1) / 0.50
+                    fg_d = (pst["finger_geo"].float() - gst["finger_geo"].float()).abs().mean(dim=(-1, -2)) / 0.015
                     df = F.smooth_l1_loss(pst["face"], gst["face"], beta=0.1, reduction="none").mean(dim=-1)
                     da = F.binary_cross_entropy_with_logits(dec.act_logits.float()[:, 0::2], gst["activity"].float(), reduction="none").mean(dim=-1)
                     l_fk = (
-                        0.24 * _e3(pst["body"], gst["body"], 0.12)
-                        + 0.22 * _e3(pst["landmarks"], gst["landmarks"], 0.12)
-                        + 0.22 * ((dp * s2w).sum(dim=1) / den).mean()
-                        + 0.22 * 0.5 * (_e3(pst["lhand_c"], gst["lhand_c"], 0.035) + _e3(pst["rhand_c"], gst["rhand_c"], 0.035))
-                        + 0.06 * ((df * s2w).sum(dim=1) / den).mean()
+                        0.18 * _e3(pst["body"], gst["body"], 0.12)
+                        + 0.14 * _e3(pst["arm_chain"], gst["arm_chain"], 0.09)
+                        + 0.16 * _e3(pst["landmarks"], gst["landmarks"], 0.12)
+                        + 0.18 * ((dp * s2w).sum(dim=1) / den).mean()
+                        + 0.14 * 0.5 * (_e3(pst["lhand_c"], gst["lhand_c"], 0.035) + _e3(pst["rhand_c"], gst["rhand_c"], 0.035))
+                        + 0.12 * ((fg_d * s2w).sum(dim=1) / den).mean()
+                        + 0.04 * ((df * s2w).sum(dim=1) / den).mean()
                         + 0.04 * ((da * s2w).sum(dim=1) / den).mean()
                     )
 
@@ -621,7 +646,7 @@ def cmd_train_stage2(args: argparse.Namespace) -> None:
                 else:
                     l_dur = l_x1.new_zeros(())
 
-                total = (l_x1 + 0.35 * l_vel) / accum + (float(args.fk_weight) * l_fk if acc_i == 0 else 0.0) + (0.30 * l_dur if acc_i == 0 else 0.0)
+                total = (l_x1 + 0.35 * l_vel + 0.12 * l_sal) / accum + (float(args.fk_weight) * l_fk if acc_i == 0 else 0.0) + (0.30 * l_dur if acc_i == 0 else 0.0)
 
             total.backward()
             tx1 += float(l_x1.item()) / accum
@@ -1095,6 +1120,7 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
                     gamma=float(args.soft_dtw_gamma), band=18, hold_boost=float(args.hold_boost),
                     part_aux_weight=float(args.part_aux_weight),
                     body_aux_share=float(args.body_aux_share),
+                    finger_aux_share=float(args.finger_aux_share),
                     body_coupled_boost=float(args.body_coupled_boost),
                     idle_arm_weight=float(args.idle_arm_weight),
                     exact_dtw_weight=float(args.exact_dtw_weight),
@@ -1124,11 +1150,19 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
             with torch.amp.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=(dev.type == "cuda")):
                 # 3. Staggered Flow + CFG Anchor (preserves Smooth-GP field & CFG capability!)
                 is_v = llm.pred_type == "v"
-                t_mat = sample_staggered_training_times(bsz, m_len, dev, uniform_only=uniform, logit_normal=is_v)
+                l_sal = y.new_zeros(())
+                sal_gt = None
+                if llm.use_adaptive_anchors:
+                    sal_gt = compute_smcc_anchor_salience(gst, s2m, pool_stride=2)[:, :m_len]
+                    sal_out = llm.predict_anchor_salience(tids, tm, pm, tok_dur=td_tr)
+                    l_sal = salience_pgl_loss(sal_out["logits"], sal_gt, pm)
+                    t_mat = sample_salience_training_times(sal_gt, uniform_only=uniform)
+                else:
+                    t_mat = sample_staggered_training_times(bsz, m_len, dev, uniform_only=uniform, logit_normal=is_v)
                 eps = sample_smooth_gp_noise((bsz, m_len, dim), device=dev, ell=llm.gp_ell)
                 y_t = ((1.0 - t_mat[:, :, None]) * eps + t_mat[:, :, None] * y) * pmf[:, :, None]
                 drop_m = torch.rand((bsz,), device=dev) < float(args.uncond_drop)
-                out_fl = llm.forward_flow(tids, tm, lg, y_t, t_mat, pm, drop_text_mask=drop_m, tok_dur=td_tr)
+                out_fl = llm.forward_flow(tids, tm, lg, y_t, t_mat, pm, drop_text_mask=drop_m, tok_dur=td_tr, sal_prob=sal_gt)
                 if is_v:
                     l_flow = (((out_fl["v_hat"] - (y - eps)).square() * part_w[None, None, :]).mean(dim=-1) * pmf).sum() / pmf.sum().clamp_min(1.0)
                 else:
@@ -1163,7 +1197,7 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
                         + 0.26 * 0.5 * (_e3c(pst_clean["lhand_c"], gst["lhand_c"], 0.035) + _e3c(pst_clean["rhand_c"], gst["rhand_c"], 0.035))
                     )
 
-                loss_aux = float(args.flow_weight) * l_flow + 0.25 * l_dur + float(args.dec_rec_weight) * l_dec_rec
+                loss_aux = float(args.flow_weight) * l_flow + 0.25 * l_dur + 0.10 * l_sal + float(args.dec_rec_weight) * l_dec_rec
 
             (loss_aux / accum).backward()
             tdtw += float(l_dtw.item()) / accum
@@ -1325,6 +1359,7 @@ def main() -> None:
     p1.add_argument("--heads", type=int, default=8)
     p1.add_argument("--dec-blocks", type=int, default=4)
     p1.add_argument("--dropout", type=float, default=0.10)
+    p1.add_argument("--arm-chain-v2", action="store_true")
     p1.add_argument("--seed", type=int, default=0)
 
     pc = sub.add_parser("cache-data")
@@ -1356,6 +1391,7 @@ def main() -> None:
     p2.add_argument("--fk-every", type=int, default=2)
     p2.add_argument("--speed-aug", type=float, default=0.0)
     p2.add_argument("--pred-type", choices=["x1", "v"], default="x1")
+    p2.add_argument("--adaptive-anchors", action="store_true")
     p2.add_argument("--uniform-only", action="store_true")
     p2.add_argument("--unlock-full", action="store_true")
     p2.add_argument("--grad-ckpt", action="store_true")
@@ -1404,6 +1440,7 @@ def main() -> None:
     p4.add_argument("--hold-boost", type=float, default=0.45)
     p4.add_argument("--part-aux-weight", type=float, default=0.35)
     p4.add_argument("--body-aux-share", type=float, default=0.55)
+    p4.add_argument("--finger-aux-share", type=float, default=0.0)
     p4.add_argument("--body-coupled-boost", type=float, default=1.25)
     p4.add_argument("--idle-arm-weight", type=float, default=0.18)
     p4.add_argument("--exact-dtw-weight", type=float, default=0.0)

@@ -376,3 +376,53 @@ def test_lexical_phase_anchor_zero_init_identity_and_grads():
         emb = llm.qwen.embed_tokens(tids).float()
         dropped = llm.lpa_in(emb, tmask, phi, pm, tok_dur=tok_dur, drop_text_mask=torch.tensor([True, False]))
     assert dropped[0].abs().max().item() == 0.0 and dropped[1].abs().max().item() > 1e-4
+
+
+def test_arm_chain_v2_codec_and_smcc_adaptive_anchor_flow():
+    from methods.chereme_anchor_flow.flow_llm import adaptive_salience_schedule, sample_salience_training_times
+    from methods.chereme_anchor_flow.geometry import compute_smcc_anchor_salience
+    from methods.chereme_anchor_flow.objectives import salience_pgl_loss
+
+    torch.manual_seed(29)
+    fk = KinemaSMPLX().eval()
+    codec = KinemaCheremeCodec(
+        stride=4, latent_dims=(8, 8, 8, 8), enc_width=32, dec_width=64, heads=4, dec_blocks=1, dropout=0.0, arm_chain_v2=True
+    )
+    x = torch.randn(2, 16, 133) * 0.25
+    fm = torch.ones(2, 16, dtype=torch.bool)
+    lo = compute_codec_loss(codec, x, fm, fk, latent_noise_std=0.0)
+    lo["total"].backward()
+    assert codec.up_arm is not None and any(p.grad is not None and p.grad.abs().sum().item() > 0 for p in codec.up_arm.parameters())
+    assert all(torch.isfinite(p.grad).all() for p in codec.parameters() if p.grad is not None)
+
+    # Verify SMCC adaptive salience & content-adaptive staggered ODE schedule
+    with torch.no_grad():
+        j76, lh21, rh21 = fk.forward_soke(x)
+        st = extract_chereme_state(j76, lh21, rh21, frame_mask=fm)
+        sal_gt = compute_smcc_anchor_salience(st, fm, pool_stride=4)
+    assert sal_gt.shape == (2, 4) and (sal_gt > 0.0).all() and (sal_gt < 1.0).all()
+    t_tr = sample_salience_training_times(sal_gt)
+    assert t_tr.shape == (2, 4) and (t_tr >= 0.0).all() and (t_tr <= 0.96).all()
+    sched = adaptive_salience_schedule(sal_gt, steps=6)
+    assert sched.shape == (7, 2, 4) and (sched[0] == 0.0).all() and (sched[-1] == 1.0).all()
+
+    # Verify end-to-end adaptive anchor flow LLM forward, salience PGL, and detach_steps=0 rollout + finger_aux_share!
+    llm = CheremeAnchorFlowLLM(
+        None, latent_dim=32, train_mode="full_transformer", use_adaptive_anchors=True, qwen_config_override=_tiny_qwen_cfg()
+    )
+    tids = torch.randint(1, 100, (2, 6))
+    tmask = torch.ones(2, 6, dtype=torch.bool)
+    lg = torch.tensor([0, 2])
+    pm = torch.ones(2, 4, dtype=torch.bool)
+    sal_out = llm.predict_anchor_salience(tids, tmask, pm)
+    l_pgl = salience_pgl_loss(sal_out["logits"], sal_gt, pm)
+    y_roll = llm.rollout_differentiable(tids, tmask, lg, pm, steps=4, detach_steps=0)
+    dec = codec.decode(y_roll, pm, fk)
+    j76_p, lh_p, rh_p = fk.forward_from_rotmats(dec.rot41[:, 0::2].reshape(-1, 41, 3, 3), dec.expr[:, 0::2].reshape(-1, 10))
+    pst = extract_chereme_state(j76_p.view(2, 8, 76, 3), lh_p.view(2, 8, 21, 3), rh_p.view(2, 8, 21, 3))
+    gst = {k: v.detach() + 0.02 * torch.randn_like(v) for k, v in pst.items()}
+    s2m = torch.ones(2, 8, dtype=torch.bool)
+    dtw_o = chereme_bound_soft_dtw_divergence(pst, gst, s2m, finger_aux_share=0.22, exact_dtw_weight=0.50)
+    (dtw_o["soft_dtw"] + l_pgl).backward()
+    assert llm.sal_emb is not None and any(p.grad is not None and p.grad.abs().sum().item() > 0 for p in llm.sal_emb.parameters())
+    assert llm.lpa_in is not None and any(p.grad is not None and p.grad.abs().sum().item() > 0 for p in llm.lpa_in.sal_head.parameters())

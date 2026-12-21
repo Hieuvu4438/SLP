@@ -192,6 +192,62 @@ def sample_staggered_training_times(
     return torch.where(mode < 0.40, t_zero, torch.where(mode < 0.80, t_unif, t_stag))
 
 
+def sample_salience_training_times(
+    sal_gt: Tensor,
+    *,
+    uniform_only: bool = False,
+    delta_max: float = 0.18,
+) -> Tensor:
+    """Content-Adaptive SMCC-Guided Staggered Flow time sampling (NO 40% Dirac t=0 mean-claw collapse!).
+
+    Uses smooth base progress u ~ sigmoid(N(-0.3, 1.0)) clamped to [0.0, 0.96] (with only 8%
+    near-zero u in [0, 0.06] for clean step-0 grounding without forcing E[y1|text] mean collapse!),
+    and applies exact train-test-matched salience staggering on 50% of clips:
+        t_m = clip(u + delta_max * sin(pi * u) * (2 * a*_m - 1), 0, 0.96).
+    """
+    bsz, m_len = sal_gt.shape
+    dev = sal_gt.device
+    u_ln = torch.sigmoid(torch.randn((bsz, 1), device=dev, dtype=torch.float32) - 0.30).clamp(0.0, 0.96)
+    u_lo = torch.rand((bsz, 1), device=dev, dtype=torch.float32) * 0.06
+    u = torch.where(torch.rand((bsz, 1), device=dev) < 0.08, u_lo, u_ln)
+    if uniform_only:
+        return u.expand(bsz, m_len)
+    offset = float(delta_max) * torch.sin(math.pi * u) * (2.0 * sal_gt.float().clamp(0.0, 1.0) - 1.0)
+    t_stag = (u + offset).clamp(0.0, 0.96)
+    use_stag = torch.rand((bsz, 1), device=dev) < 0.50
+    return torch.where(use_stag, t_stag, u.expand(bsz, m_len))
+
+
+def adaptive_salience_schedule(
+    sal_prob: Tensor,
+    steps: int,
+    *,
+    uniform: bool = False,
+    delta_max: float = 0.18,
+) -> Tensor:
+    """Build per-token continuous ODE schedule [K+1, B, M] driven by predicted Anchor Salience a_hat in (0,1).
+
+    At k=0: t=0 everywhere (100% text-grounded). At k=K: t=1 everywhere.
+    Mid-trajectory: lexical Chereme Anchors (a_hat -> 1) commit ahead while transitions (a_hat -> 0)
+    remain flexible and smoothly interpolate between committed sign nuclei!
+    """
+    bsz, m_len = sal_prob.shape
+    dev = sal_prob.device
+    # Gently concave base grid matching 6-step flow speed
+    u = torch.linspace(0.0, 1.0, int(steps) + 1, device=dev, dtype=torch.float32)
+    u = 1.0 - (1.0 - u).pow(1.25)
+    u[0] = 0.0
+    u[-1] = 1.0
+    if uniform:
+        return u[:, None, None].expand(int(steps) + 1, bsz, m_len)
+    sin_u = torch.sin(math.pi * u)[:, None, None]  # [K+1, 1, 1]
+    dir_s = (2.0 * sal_prob.float().clamp(0.0, 1.0) - 1.0).unsqueeze(0)  # [1, B, M]
+    sched = (u[:, None, None] + float(delta_max) * sin_u * dir_s).clamp(0.0, 1.0)
+    sched[0] = 0.0
+    sched[-1] = 1.0
+    return sched
+
+
 def build_bidirectional_4d_mask(valid_mask: Tensor, dtype: torch.dtype) -> Tensor:
     """Explicit 4D additive bidirectional mask [B, 1, L, L] with safe fallback for padded query rows."""
     m = valid_mask.to(torch.bool)
@@ -484,8 +540,54 @@ class LexicalPhaseAnchor(nn.Module):
             nn.SiLU(),
             nn.Linear(hidden, dim),
         )
+        # Lightweight Content-Adaptive Anchor Salience head (predicts lexical anchor vs transition from aligned text!)
+        self.sal_head = nn.Sequential(
+            nn.LayerNorm(hidden * 2 + 16),
+            nn.Linear(hidden * 2 + 16, hidden // 2),
+            nn.SiLU(),
+            nn.Linear(hidden // 2, 1),
+        )
         nn.init.zeros_(self.proj_out[-1].weight)
         nn.init.zeros_(self.proj_out[-1].bias)
+
+    def aligned_context(
+        self,
+        txt_emb: Tensor,
+        text_mask: Tensor,
+        phi_mot: Tensor,
+        *,
+        tok_dur: Tensor | None = None,
+    ) -> Tensor:
+        tm = text_mask.to(torch.bool)
+        tmf = tm.float()
+        h = self.proj_in(txt_emb.float()) * tmf.unsqueeze(-1)
+        h = (h + self.pw1(self.dw1(h.transpose(1, 2)).transpose(1, 2))) * tmf.unsqueeze(-1)
+        h = (h + self.pw2(self.dw2(h.transpose(1, 2)).transpose(1, 2))) * tmf.unsqueeze(-1)
+
+        w_tok = (tok_dur.detach().float().clamp_min(0.05) * tmf) if tok_dur is not None else tmf
+        tot = w_tok.sum(dim=1, keepdim=True).clamp_min(1e-4)
+        psi = ((w_tok.cumsum(dim=1) - 0.5 * w_tok) / tot).clamp(0.0, 1.0)
+
+        diff_sq = (phi_mot.unsqueeze(-1) - psi.unsqueeze(1)).square()
+        pad_l = ~tm.unsqueeze(1)
+        w_loc = F.softmax((-0.5 * diff_sq / (0.08 * 0.08)).masked_fill(pad_l, -1e4), dim=-1)
+        w_cls = F.softmax((-0.5 * diff_sq / (0.22 * 0.22)).masked_fill(pad_l, -1e4), dim=-1)
+        return torch.cat([torch.bmm(w_loc, h), torch.bmm(w_cls, h)], dim=-1)  # [B, M, 2*hidden]
+
+    def predict_salience(
+        self,
+        txt_emb: Tensor,
+        text_mask: Tensor,
+        phi_mot: Tensor,
+        tok_mask: Tensor,
+        *,
+        tok_dur: Tensor | None = None,
+    ) -> Tensor:
+        ctx = self.aligned_context(txt_emb, text_mask, phi_mot, tok_dur=tok_dur)
+        bsz, m_len = phi_mot.shape
+        p_emb = timestep_embed(phi_mot.reshape(-1), 16).view(bsz, m_len, 16)
+        logits = self.sal_head(torch.cat([ctx, p_emb], dim=-1)).squeeze(-1)
+        return logits * tok_mask.to(torch.bool).float()
 
     def forward(
         self,
@@ -497,25 +599,8 @@ class LexicalPhaseAnchor(nn.Module):
         tok_dur: Tensor | None = None,
         drop_text_mask: Tensor | None = None,
     ) -> Tensor:
-        tm = text_mask.to(torch.bool)
-        tmf = tm.float()
-        h = self.proj_in(txt_emb.float()) * tmf.unsqueeze(-1)
-        h = (h + self.pw1(self.dw1(h.transpose(1, 2)).transpose(1, 2))) * tmf.unsqueeze(-1)
-        h = (h + self.pw2(self.dw2(h.transpose(1, 2)).transpose(1, 2))) * tmf.unsqueeze(-1)
-
-        # Normalized lexical phase centers psi_j in [0, 1] from per-token durations (or uniform fallback)
-        w_tok = (tok_dur.detach().float().clamp_min(0.05) * tmf) if tok_dur is not None else tmf
-        tot = w_tok.sum(dim=1, keepdim=True).clamp_min(1e-4)
-        psi = ((w_tok.cumsum(dim=1) - 0.5 * w_tok) / tot).clamp(0.0, 1.0)  # [B, L]
-
-        diff_sq = (phi_mot.unsqueeze(-1) - psi.unsqueeze(1)).square()  # [B, M, L]
-        pad_l = ~tm.unsqueeze(1)  # [B, 1, L]
-        w_loc = F.softmax((-0.5 * diff_sq / (0.08 * 0.08)).masked_fill(pad_l, -1e4), dim=-1)
-        w_cls = F.softmax((-0.5 * diff_sq / (0.22 * 0.22)).masked_fill(pad_l, -1e4), dim=-1)
-
-        c_loc = torch.bmm(w_loc, h)  # [B, M, hidden]
-        c_cls = torch.bmm(w_cls, h)  # [B, M, hidden]
-        out = self.proj_out(torch.cat([c_loc, c_cls], dim=-1))
+        ctx = self.aligned_context(txt_emb, text_mask, phi_mot, tok_dur=tok_dur)
+        out = self.proj_out(ctx)
         if drop_text_mask is not None:
             keep = (~drop_text_mask.to(torch.bool)).float().view(-1, 1, 1)
             out = out * keep
@@ -540,6 +625,7 @@ class CheremeAnchorFlowLLM(nn.Module):
         use_proprio_feedback: bool = False,
         proprio_dim: int = PROPRIO_DIM,
         use_lexical_phase: bool = False,
+        use_adaptive_anchors: bool = False,
         pred_type: str = "x1",
         qwen_config_override: dict | None = None,
     ):
@@ -552,7 +638,8 @@ class CheremeAnchorFlowLLM(nn.Module):
         self.gp_ell = float(gp_ell)
         self.use_proprio_feedback = bool(use_proprio_feedback)
         self.proprio_dim = int(proprio_dim)
-        self.use_lexical_phase = bool(use_lexical_phase)
+        self.use_adaptive_anchors = bool(use_adaptive_anchors)
+        self.use_lexical_phase = bool(use_lexical_phase or use_adaptive_anchors)
         if pred_type not in ("x1", "v"):
             raise ValueError(f"Unknown pred_type: {pred_type!r}")
         self.pred_type = str(pred_type)
@@ -610,6 +697,9 @@ class CheremeAnchorFlowLLM(nn.Module):
         self.lpa_in: LexicalPhaseAnchor | None = None
         if self.use_lexical_phase:
             self._init_lpa_in()
+        self.sal_emb: nn.Sequential | None = None
+        if self.use_adaptive_anchors:
+            self.sal_emb = nn.Sequential(nn.Linear(16, 32), nn.SiLU(), nn.Linear(32, 32))
 
         # AdaLN time + scale conditioned output head back to clean chereme latent x1 [128]
         self.out_norm = nn.LayerNorm(dim)
@@ -688,6 +778,7 @@ class CheremeAnchorFlowLLM(nn.Module):
             "use_proprio_feedback": self.use_proprio_feedback,
             "proprio_dim": self.proprio_dim,
             "use_lexical_phase": self.use_lexical_phase,
+            "use_adaptive_anchors": self.use_adaptive_anchors,
             "pred_type": self.pred_type,
         }
 
@@ -758,6 +849,25 @@ class CheremeAnchorFlowLLM(nn.Module):
             h_t = self._run_bidir_qwen(txt_e, tm)
         return self.duration_field(h_t, tm, lang_ids)
 
+    def predict_anchor_salience(
+        self,
+        text_ids: Tensor,
+        text_mask: Tensor,
+        tok_mask: Tensor,
+        *,
+        tok_dur: Tensor | None = None,
+    ) -> dict[str, Tensor]:
+        """Predict content-adaptive per-token Chereme Anchor salience logits & probs [B, M] from text."""
+        assert self.lpa_in is not None, "predict_anchor_salience requires use_lexical_phase / use_adaptive_anchors"
+        pm = tok_mask.to(torch.bool)
+        bsz, m_len = pm.shape
+        dev = pm.device
+        m_lens = pm.float().sum(dim=1, keepdim=True).clamp_min(1.0)
+        phi = ((torch.arange(m_len, device=dev, dtype=torch.float32)[None] + 0.5) / m_lens).clamp(0.0, 1.0)
+        txt_raw = self.qwen.embed_tokens(text_ids).float()
+        logits = self.lpa_in.predict_salience(txt_raw, text_mask, phi, pm, tok_dur=tok_dur)
+        return {"logits": logits, "prob": torch.sigmoid(logits) * pm.float()}
+
     def forward_flow(
         self,
         text_ids: Tensor,
@@ -771,6 +881,7 @@ class CheremeAnchorFlowLLM(nn.Module):
         text_token_drop_p: float = 0.0,
         proprio_feat: Tensor | None = None,
         tok_dur: Tensor | None = None,
+        sal_prob: Tensor | None = None,
     ) -> dict[str, Tensor]:
         """Joint 28-layer bidirectional pass over [Text | SEP | Staggered Motion_t] -> x1_hat [B, M, D]."""
         bsz, m_len, _ = y_t.shape
@@ -787,8 +898,12 @@ class CheremeAnchorFlowLLM(nn.Module):
         m_lens = pm.float().sum(dim=1, keepdim=True).clamp_min(1.0)
         phi = ((torch.arange(m_len, device=dev, dtype=torch.float32)[None] + 0.5) / m_lens).clamp(0.0, 1.0)
         p_emb = timestep_embed(phi.reshape(-1), 16).view(bsz, m_len, 16)
-        s_ids = token_scale_ids(m_len, dev)
-        s_emb = self.scale_emb(s_ids).unsqueeze(0).expand(bsz, -1, -1)  # [B, M, 32]
+        if self.use_adaptive_anchors and self.sal_emb is not None and sal_prob is not None:
+            sp = sal_prob.float().clamp(0.0, 1.0)
+            s_emb = self.sal_emb(timestep_embed(sp.reshape(-1), 16)).view(bsz, m_len, 32)
+        else:
+            s_ids = token_scale_ids(m_len, dev)
+            s_emb = self.scale_emb(s_ids).unsqueeze(0).expand(bsz, -1, -1)  # [B, M, 32]
 
         mot_emb = self.motion_in(torch.cat([y_t.float(), t_emb, p_emb, s_emb], dim=-1))
         if self.prop_in is not None and proprio_feat is not None:
@@ -868,6 +983,7 @@ class CheremeAnchorFlowLLM(nn.Module):
         uniform: bool = False,
         proprio_fn: Callable[[Tensor, Tensor], Tensor] | None = None,
         tok_dur: Tensor | None = None,
+        sal_prob: Tensor | None = None,
     ) -> Tensor:
         """Differentiable K-step Soft-Re-Anchored Staggered Coarse-to-Fine Rollout (Stage-4 E2E)."""
         bsz, m_len = tok_mask.shape
@@ -880,19 +996,29 @@ class CheremeAnchorFlowLLM(nn.Module):
         else:
             y = noise.float() * pmf
 
-        sched = self._schedule_matrix(steps, dev, uniform=uniform)  # [K+1, 3]
-        scales = token_scale_ids(m_len, dev)  # [M]
+        if self.use_adaptive_anchors:
+            if sal_prob is None:
+                sal_prob = self.predict_anchor_salience(text_ids, text_mask, pm, tok_dur=tok_dur)["prob"].detach()
+            sched_dyn = adaptive_salience_schedule(sal_prob, steps, uniform=uniform)  # [K+1, B, M]
+        else:
+            sched_dyn = None
+            sched = self._schedule_matrix(steps, dev, uniform=uniform)  # [K+1, 3]
+            scales = token_scale_ids(m_len, dev)  # [M]
         prop_feat: Tensor | None = None
 
         for k in range(int(steps)):
-            t_cur = sched[k][scales].unsqueeze(0).expand(bsz, m_len)
-            t_nxt = sched[k + 1][scales].unsqueeze(0).expand(bsz, m_len)
+            if sched_dyn is not None:
+                t_cur = sched_dyn[k]
+                t_nxt = sched_dyn[k + 1]
+            else:
+                t_cur = sched[k][scales].unsqueeze(0).expand(bsz, m_len)
+                t_nxt = sched[k + 1][scales].unsqueeze(0).expand(bsz, m_len)
             dt = (t_nxt - t_cur).unsqueeze(-1)
             if k < int(detach_steps):
                 with torch.no_grad():
-                    out_k = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, proprio_feat=prop_feat, tok_dur=tok_dur)
+                    out_k = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, proprio_feat=prop_feat, tok_dur=tok_dur, sal_prob=sal_prob)
             else:
-                out_k = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, proprio_feat=prop_feat, tok_dur=tok_dur)
+                out_k = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, proprio_feat=prop_feat, tok_dur=tok_dur, sal_prob=sal_prob)
             x1 = out_k["x1_hat"]
             if self.pred_type == "v":
                 v_k = out_k["v_hat"]
@@ -925,6 +1051,7 @@ class CheremeAnchorFlowLLM(nn.Module):
         uniform: bool = False,
         proprio_fn: Callable[[Tensor, Tensor], Tensor] | None = None,
         tok_dur: Tensor | None = None,
+        sal_prob: Tensor | None = None,
     ) -> Tensor:
         """K-step Soft-Re-Anchored Staggered Coarse-to-Fine Sampling with Limited-Interval CFG."""
         bsz, m_len = tok_mask.shape
@@ -938,8 +1065,14 @@ class CheremeAnchorFlowLLM(nn.Module):
         else:
             y = noise.float() * pmf
 
-        sched = self._schedule_matrix(steps, dev, uniform=uniform)
-        scales = token_scale_ids(m_len, dev)
+        if self.use_adaptive_anchors:
+            if sal_prob is None:
+                sal_prob = self.predict_anchor_salience(text_ids, text_mask, pm, tok_dur=tok_dur)["prob"]
+            sched_dyn = adaptive_salience_schedule(sal_prob, steps, uniform=uniform)
+        else:
+            sched_dyn = None
+            sched = self._schedule_matrix(steps, dev, uniform=uniform)
+            scales = token_scale_ids(m_len, dev)
         w = float(cfg_scale)
         # For true v-prediction Rectified Flow, enable CFG from t=0.0 so step 0 is strongly text-guided!
         lo_t = 0.0 if self.pred_type == "v" else float(cfg_interval[0])
@@ -948,16 +1081,20 @@ class CheremeAnchorFlowLLM(nn.Module):
         prop_feat: Tensor | None = None
 
         for k in range(int(steps)):
-            t_cur = sched[k][scales].unsqueeze(0).expand(bsz, m_len)
-            t_nxt = sched[k + 1][scales].unsqueeze(0).expand(bsz, m_len)
+            if sched_dyn is not None:
+                t_cur = sched_dyn[k]
+                t_nxt = sched_dyn[k + 1]
+            else:
+                t_cur = sched[k][scales].unsqueeze(0).expand(bsz, m_len)
+                t_nxt = sched[k + 1][scales].unsqueeze(0).expand(bsz, m_len)
             dt = (t_nxt - t_cur).unsqueeze(-1)
             t_mean = float(t_cur.mean().item())
 
-            out_c = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, proprio_feat=prop_feat, tok_dur=tok_dur)
+            out_c = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, proprio_feat=prop_feat, tok_dur=tok_dur, sal_prob=sal_prob)
             if self.pred_type == "v":
                 v_c = out_c["v_hat"]
                 if w != 1.0 and lo_t <= t_mean <= hi_t:
-                    v_u = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, drop_text_mask=null_drop, proprio_feat=prop_feat, tok_dur=tok_dur)["v_hat"]
+                    v_u = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, drop_text_mask=null_drop, proprio_feat=prop_feat, tok_dur=tok_dur, sal_prob=sal_prob)["v_hat"]
                     v = (v_u + w * (v_c - v_u)) * pmf
                 else:
                     v = v_c
@@ -968,7 +1105,7 @@ class CheremeAnchorFlowLLM(nn.Module):
             else:
                 x1_c = out_c["x1_hat"]
                 if w != 1.0 and lo_t <= t_mean <= hi_t:
-                    x1_u = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, drop_text_mask=null_drop, proprio_feat=prop_feat, tok_dur=tok_dur)["x1_hat"]
+                    x1_u = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, drop_text_mask=null_drop, proprio_feat=prop_feat, tok_dur=tok_dur, sal_prob=sal_prob)["x1_hat"]
                     x1 = (x1_u + w * (x1_c - x1_u)) * pmf
                 else:
                     x1 = x1_c

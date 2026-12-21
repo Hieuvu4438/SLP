@@ -114,18 +114,21 @@ def compute_codec_loss(
         return ((d * mf_s).sum(dim=1) / den_s).mean()
 
     l_body = _l2_3d(pr_st["body"], gt_st["body"][:, 0::step], 0.10)
+    l_arm = _l2_3d(pr_st["arm_chain"], gt_st["arm_chain"][:, 0::step], 0.08)
     l_lh = _l2_3d(pr_st["lhand"], gt_st["lhand"][:, 0::step], 0.03)
     l_rh = _l2_3d(pr_st["rhand"], gt_st["rhand"][:, 0::step], 0.03)
     l_hc = 0.5 * (
         _l2_3d(pr_st["lhand_c"], gt_st["lhand_c"][:, 0::step], 0.025)
         + _l2_3d(pr_st["rhand_c"], gt_st["rhand_c"][:, 0::step], 0.025)
     )
+    fg_d = ((pr_st["finger_geo"].float() - gt_st["finger_geo"][:, 0::step].float()).abs().mean(dim=(-1, -2))) / 0.015
+    l_fgeo = ((fg_d * mf_s).sum(dim=1) / den_s).mean()
     l_land = _l2_3d(pr_st["landmarks"], gt_st["landmarks"][:, 0::step], 0.10)
     # Full 3x3 SO(3) palm frame error
     dp = ((pr_st["palm_rot"] - gt_st["palm_rot"][:, 0::step]).square().sum(dim=(-1, -2)) + 1e-8).sqrt().mean(dim=-1) / 0.50
     l_palm = ((dp * mf_s).sum(dim=1) / den_s).mean()
 
-    l_fk = 0.25 * l_body + 0.25 * (0.5 * (l_lh + l_rh)) + 0.20 * l_hc + 0.15 * l_land + 0.15 * l_palm
+    l_fk = 0.20 * l_body + 0.14 * l_arm + 0.20 * (0.5 * (l_lh + l_rh)) + 0.15 * l_hc + 0.11 * l_fgeo + 0.10 * l_land + 0.10 * l_palm
 
     total = l_geo + 0.50 * l_vel + 0.30 * l_133 + 0.20 * l_expr + 0.85 * l_fk + 0.12 * l_act
     return {
@@ -398,6 +401,7 @@ def chereme_bound_soft_dtw_divergence(
     hold_boost: float = 0.45,
     part_aux_weight: float = 0.30,
     body_aux_share: float = 0.50,
+    finger_aux_share: float = 0.0,
     body_coupled_boost: float = 1.0,
     idle_arm_weight: float = 0.0,
     exact_dtw_weight: float = 0.0,
@@ -424,19 +428,26 @@ def chereme_bound_soft_dtw_divergence(
 
     def _pair_mats(a: dict[str, Tensor], b: dict[str, Tensor]):
         cb = _pairwise_l2(a["body"].float(), b["body"].float()) / 0.10
+        ca_arm = _pairwise_l2(a["arm_chain"].float(), b["arm_chain"].float()) / 0.09 if "arm_chain" in a and "arm_chain" in b else cb
         cl = _pairwise_l2(a["landmarks"].float(), b["landmarks"].float()) / 0.10
         cp = _pairwise_so3_frob(a["palm_rot"], b["palm_rot"]) / 0.50
         ch_w = 0.5 * (_pairwise_l2(a["lhand"].float(), b["lhand"].float(), hw) + _pairwise_l2(a["rhand"].float(), b["rhand"].float(), hw)) / 0.03
         ch_c = 0.5 * (_pairwise_l2(a["lhand_c"].float(), b["lhand_c"].float(), hw) + _pairwise_l2(a["rhand_c"].float(), b["rhand_c"].float(), hw)) / 0.022
+        if "finger_geo" in a and "finger_geo" in b:
+            cf_geo = _pairwise_vec_l2(a["finger_geo"].flatten(-2), b["finger_geo"].flatten(-2)) / 0.018
+            ch_loc = 0.55 * ch_c + 0.45 * cf_geo
+        else:
+            ch_loc = ch_c
         cf = _pairwise_vec_l2(a["face"], b["face"]) / 1.0
         ca = _pairwise_vec_l2(a["activity"], b["activity"]) / 0.35
-        coupled = (wb_c * cb + wl_c * cl + 0.22 * cp + 0.14 * ch_w + 0.14 * ch_c + 0.06 * cf + 0.04 * ca) / w_tot
-        return coupled, cb, ch_w
+        cb_chain = 0.72 * cb + 0.28 * ca_arm
+        coupled = (wb_c * cb_chain + wl_c * cl + 0.22 * cp + 0.14 * ch_w + 0.14 * ch_loc + 0.06 * cf + 0.04 * ca) / w_tot
+        return coupled, cb_chain, ch_w, ch_loc
 
-    c_xy, cb_xy, ch_xy = _pair_mats(pred_st, gt_st)
-    c_xx, cb_xx, ch_xx = _pair_mats(pred_st, pred_st)
+    c_xy, cb_xy, ch_xy, cf_xy = _pair_mats(pred_st, gt_st)
+    c_xx, cb_xx, ch_xx, cf_xx = _pair_mats(pred_st, pred_st)
     with torch.no_grad():
-        c_yy, cb_yy, ch_yy = _pair_mats(gt_st, gt_st)
+        c_yy, cb_yy, ch_yy, cf_yy = _pair_mats(gt_st, gt_st)
 
     # Physical Resting-Arm Gravity Calibration: detect resting hands directly via vertical wrist drop
     # below neck (landmarks[..., 2/3, 1] = wrist_y - neck_y < -0.34m, immune to 4mm GT jitter!),
@@ -487,8 +498,17 @@ def chereme_bound_soft_dtw_divergence(
     if part_aux_weight > 0.0:
         sdtw_body = _div(cb_xy, cb_xx, cb_yy)
         sdtw_hand = _div(ch_xy, ch_xx, ch_yy)
-        bs = float(body_aux_share)
-        sdtw_total = (1.0 - float(part_aux_weight)) * sdtw_coupled + float(part_aux_weight) * (bs * sdtw_body + (1.0 - bs) * sdtw_hand)
+        fs = float(finger_aux_share)
+        if fs > 0.0:
+            sdtw_fin = _div(cf_xy, cf_xx, cf_yy)
+            rem = max(0.0, 1.0 - fs)
+            bs = float(body_aux_share) * rem
+            hs_w = max(0.0, rem - bs)
+            part_mix = bs * sdtw_body + hs_w * sdtw_hand + fs * sdtw_fin
+        else:
+            bs = float(body_aux_share)
+            part_mix = bs * sdtw_body + (1.0 - bs) * sdtw_hand
+        sdtw_total = (1.0 - float(part_aux_weight)) * sdtw_coupled + float(part_aux_weight) * part_mix
     else:
         sdtw_total = sdtw_coupled
 
@@ -573,11 +593,12 @@ def full_orientation_envelope_loss(
     g_hc = torch.cat([gt_st["lhand_c"], gt_st["rhand_c"]], dim=-2)
 
     pairs = [
-        (0.20, pred_st["body"], gt_st["body"]),
-        (0.22, pred_st["landmarks"], gt_st["landmarks"]),
-        (0.24, p_hw, g_hw),                         # Cures 0.43x amp_ratio_hand collapse!
-        (0.18, pred_st["palm_rot"], gt_st["palm_rot"]),  # Explicit 3x3 SO(3) orientation dispersion!
-        (0.16, p_hc, g_hc),
+        (0.18, pred_st["body"], gt_st["body"]),
+        (0.20, pred_st["landmarks"], gt_st["landmarks"]),
+        (0.22, p_hw, g_hw),                         # Cures 0.43x amp_ratio_hand collapse!
+        (0.16, pred_st["palm_rot"], gt_st["palm_rot"]),  # Explicit 3x3 SO(3) orientation dispersion!
+        (0.12, p_hc, g_hc),
+        (0.12, pred_st["finger_geo"], gt_st["finger_geo"]) if "finger_geo" in pred_st and "finger_geo" in gt_st else (0.12, p_hc, g_hc),
     ]
     l_std = sum(w * _asym_log_ratio(_temporal_std_flat(p, m), _temporal_std_flat(g, m), under_w=under_weight) for w, p, g in pairs)
     l_pk = sum(w * _asym_log_ratio(_peak90_flat(p, m), _peak90_flat(g, m), under_w=under_weight) for w, p, g in pairs)
@@ -638,6 +659,23 @@ def full_orientation_energy_score_loss(
     cap = float(cap_ratio)
     capped = cap * torch.tanh(d_norm / max(cap, 1e-4))
     return {"loss": -0.5 * float(beta) * capped.mean(), "pair_dist": d_norm.mean().detach()}
+
+
+def salience_pgl_loss(sal_logits: Tensor, sal_gt: Tensor, tok_mask: Tensor) -> Tensor:
+    """FVS-inspired Prior-Guided Loss for Content-Adaptive Anchor Salience (BCE + Temporal Continuity)."""
+    m = tok_mask.to(torch.bool)
+    mf = m.float()
+    bce = F.binary_cross_entropy_with_logits(sal_logits.float(), sal_gt.float().clamp(0.0, 1.0), reduction="none")
+    l_bce = (bce * mf).sum() / mf.sum().clamp_min(1.0)
+    if sal_logits.shape[1] > 1:
+        p = torch.sigmoid(sal_logits.float())
+        pm = (m[:, 1:] & m[:, :-1]).float()
+        # Suppress fragmented anchor flicker while allowing sharp transitions where GT changes
+        smooth_w = (1.0 - (sal_gt[:, 1:].float() - sal_gt[:, :-1].float()).abs()).clamp(0.0, 1.0) * pm
+        l_temp = ((p[:, 1:] - p[:, :-1]).abs() * smooth_w).sum() / smooth_w.sum().clamp_min(1.0)
+    else:
+        l_temp = l_bce.new_zeros(())
+    return l_bce + 0.25 * l_temp
 
 
 # ---------------------------------------------------------------------------
