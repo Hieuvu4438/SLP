@@ -886,8 +886,17 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
 
     fk = KinemaSMPLX().to(dev).eval()
     codec = KinemaCheremeCodec(**uc["codec_cfg"]).to(dev).eval()
-    codec.load_state_dict(uc["codec"], strict=True)
+    codec.load_state_dict(ck0["codec"] if "codec" in ck0 else uc["codec"], strict=True)
     codec.requires_grad_(False)
+    if args.co_adapt_decoder:
+        codec.set_encoder_trainable(False)
+        codec.set_decoder_trainable(True)
+        print(
+            f"Stage-4 Continuous End-to-End Decoder Co-Adaptation (E2E-Dec) enabled: "
+            f"{sum(p.numel() for p in codec.decoder_parameters())/1e6:.2f}M decoder params, "
+            f"dec_lr={args.dec_lr}, rec_w={args.dec_rec_weight}",
+            flush=True,
+        )
     scale = LatentStandardizer(dim=codec.latent_dim).to(dev).eval()
     scale.load_state_dict(uc["standardizer"], strict=True)
     tok = Qwen3TokenizerAdapter(DEFAULT_QWEN_PATH, max_length=128)
@@ -901,6 +910,9 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
     if args.enable_proprio:
         llm.enable_proprio_feedback()
         print("Stage-4 Closed-Loop 3D Proprioceptive Chereme Feedback (CL-PCF) enabled (zero-init identity)!", flush=True)
+    if args.enable_lpa:
+        llm.enable_lexical_phase()
+        print("Stage-4 Duration-Aligned Lexical Phase Anchoring (LPA) enabled (zero-init identity)!", flush=True)
     if args.grad_ckpt and hasattr(llm.qwen, "gradient_checkpointing_enable"):
         llm.qwen.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
     prop_fn = make_proprio_feedback_fn(codec, scale, fk) if llm.use_proprio_feedback else None
@@ -925,6 +937,11 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
         print(f"Loaded Train-Only Contrastive Sign Reader ({args.reader_pt}, ho_r1={rck.get('ho_r1', 0)*100:.1f}%) sem_w={args.sem_weight}", flush=True)
 
     ema_shadow = {n: p.detach().float().clone() for n, p in llm.named_parameters() if p.requires_grad}
+    dec_ema_shadow = (
+        {n: p.detach().float().clone() for n, p in codec.named_parameters() if p.requires_grad}
+        if args.co_adapt_decoder
+        else {}
+    )
     l2sp_ref = (
         {n: p.detach().to(torch.bfloat16).clone() for n, p in llm.named_parameters() if p.requires_grad and n.startswith("qwen.")}
         if float(args.l2sp_weight) > 0.0
@@ -934,14 +951,14 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
         print(f"Stage-4 L2-SP Multilingual Anchor active (weight={args.l2sp_weight}, tensors={len(l2sp_ref)})", flush=True)
     qwen_p = [p for n, p in llm.named_parameters() if p.requires_grad and n.startswith("qwen.")]
     head_p = [p for n, p in llm.named_parameters() if p.requires_grad and not n.startswith("qwen.")]
-    opt = torch.optim.AdamW(
-        [
-            {"params": qwen_p, "lr": float(args.qwen_lr), "weight_decay": float(args.weight_decay)},
-            {"params": head_p, "lr": float(args.head_lr), "weight_decay": float(args.weight_decay)},
-        ],
-        betas=(0.9, 0.95),
-        fused=(dev.type == "cuda"),
-    )
+    dec_p = [p for p in codec.parameters() if p.requires_grad] if args.co_adapt_decoder else []
+    param_groups = [
+        {"params": qwen_p, "lr": float(args.qwen_lr), "weight_decay": float(args.weight_decay)},
+        {"params": head_p, "lr": float(args.head_lr), "weight_decay": float(args.weight_decay)},
+    ]
+    if dec_p:
+        param_groups.append({"params": dec_p, "lr": float(args.dec_lr), "weight_decay": 0.01})
+    opt = torch.optim.AdamW(param_groups, betas=(0.9, 0.95), fused=(dev.type == "cuda"))
 
     lens = np.asarray([len(v) for v in train["y"]])
     rng = np.random.default_rng(int(args.seed))
@@ -965,34 +982,45 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
         st["act_logits"] = dec.act_logits.float()[:, 0::2]
         return st
 
-    def _swap_ema(apply: bool, backup: dict[str, Tensor] | None = None) -> dict[str, Tensor]:
+    def _swap_ema(apply: bool, backup: tuple[dict[str, Tensor], dict[str, Tensor]] | None = None):
         if apply:
-            bk = {}
+            bk_l, bk_d = {}, {}
             with torch.no_grad():
                 for n, p in llm.named_parameters():
                     if n in ema_shadow:
-                        bk[n] = p.detach().clone()
+                        bk_l[n] = p.detach().clone()
                         p.copy_(ema_shadow[n].to(p.dtype))
-            return bk
+                for n, p in codec.named_parameters():
+                    if n in dec_ema_shadow:
+                        bk_d[n] = p.detach().clone()
+                        p.copy_(dec_ema_shadow[n].to(p.dtype))
+            return (bk_l, bk_d)
         assert backup is not None
+        bk_l, bk_d = backup
         with torch.no_grad():
             for n, p in llm.named_parameters():
-                if n in backup:
-                    p.copy_(backup[n])
-        return {}
+                if n in bk_l:
+                    p.copy_(bk_l[n])
+            for n, p in codec.named_parameters():
+                if n in bk_d:
+                    p.copy_(bk_d[n])
+        return ({}, {})
 
     @torch.no_grad()
     def _eval_val() -> tuple[float, float, float, float]:
         bk = _swap_ema(True)
         llm.eval()
+        codec.eval()
         vdtw = vdyn = vamp_w = vamp_hw = 0.0
         for st in range(0, len(val_sub), 12):
             ix = val_sub[st : st + 12]
             y, s3, pm, s2m, tids, tm, lg, _, _ = _collate_cache(val, ix, tok, dev)
             with torch.amp.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=(dev.type == "cuda")):
+                td_v = llm.predict_duration(tids, tm, lg)["tok_dur"] if llm.use_lexical_phase else None
                 y_gen = llm.sample(
                     tids, tm, lg, pm,
-                    steps=int(args.rollout_steps), cfg_scale=1.0, seed=st, uniform=uniform, proprio_fn=prop_fn,
+                    steps=int(args.rollout_steps), cfg_scale=1.0, seed=st, uniform=uniform,
+                    proprio_fn=prop_fn, tok_dur=td_v,
                 )
             pst = _decode_s2(y_gen, pm, s2m)
             gst = unpack_chereme_state(s3)
@@ -1020,9 +1048,13 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
 
     for step in range(int(args.steps)):
         llm.train()
+        if args.co_adapt_decoder:
+            codec.train()
         fac = cosine_warmup(step, 150, int(args.steps), 0.10)
         opt.param_groups[0]["lr"] = float(args.qwen_lr) * fac
         opt.param_groups[1]["lr"] = float(args.head_lr) * fac
+        if dec_p:
+            opt.param_groups[2]["lr"] = float(args.dec_lr) * fac
         opt.zero_grad(set_to_none=True)
 
         tdtw = trep = tenv = tsem = tfl = 0.0
@@ -1036,18 +1068,24 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
             gst = unpack_chereme_state(s3)
 
             with torch.amp.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=(dev.type == "cuda")):
+                td_tr = None
+                if llm.use_lexical_phase:
+                    with torch.no_grad():
+                        td_tr = llm.predict_duration(tids, tm, lg)["tok_dur"].detach()
                 # 1. M=2 Independent Differentiable 6-Step Staggered Coarse-to-Fine Rollout!
                 tids2 = tids.repeat(2, 1)
                 tm2 = tm.repeat(2, 1)
                 lg2 = lg.repeat(2)
                 pm2 = pm.repeat(2, 1)
                 s2m2 = s2m.repeat(2, 1)
+                td_tr2 = td_tr.repeat(2, 1) if td_tr is not None else None
                 y_ab = llm.rollout_differentiable(
                     tids2, tm2, lg2, pm2,
                     steps=int(args.rollout_steps),
                     detach_steps=int(args.detach_steps),
                     uniform=uniform,
                     proprio_fn=prop_fn,
+                    tok_dur=td_tr2,
                 )
                 st_ab = _decode_s2(y_ab, pm2, s2m2)
                 gst2 = {k: v.repeat(2, *([1] * (v.ndim - 1))) for k, v in gst.items()}
@@ -1090,7 +1128,7 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
                 eps = sample_smooth_gp_noise((bsz, m_len, dim), device=dev, ell=llm.gp_ell)
                 y_t = ((1.0 - t_mat[:, :, None]) * eps + t_mat[:, :, None] * y) * pmf[:, :, None]
                 drop_m = torch.rand((bsz,), device=dev) < float(args.uncond_drop)
-                out_fl = llm.forward_flow(tids, tm, lg, y_t, t_mat, pm, drop_text_mask=drop_m)
+                out_fl = llm.forward_flow(tids, tm, lg, y_t, t_mat, pm, drop_text_mask=drop_m, tok_dur=td_tr)
                 if is_v:
                     l_flow = (((out_fl["v_hat"] - (y - eps)).square() * part_w[None, None, :]).mean(dim=-1) * pmf).sum() / pmf.sum().clamp_min(1.0)
                 else:
@@ -1106,7 +1144,26 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
                 dur_yl = torch.tensor([len(train["y"][i]) for i in dur_ix], dtype=torch.long, device=dev)
                 l_dur = llm.duration_field.compute_loss(llm.predict_duration(dur_tids, dur_tm, dur_lg), dur_yl, dur_tm)
 
-                loss_aux = float(args.flow_weight) * l_flow + 0.25 * l_dur
+                # 5. Clean-GT 3D Decoder Anchor (keeps co-adapted decoder strictly on the physical SMPL-X manifold!)
+                l_dec_rec = l_flow.new_zeros(())
+                if args.co_adapt_decoder and float(args.dec_rec_weight) > 0.0:
+                    pst_clean = _decode_s2(y, pm, s2m)
+                    s2f = s2m.float()
+                    den = s2f.sum(dim=1).clamp_min(1.0)
+
+                    def _e3c(a: Tensor, g: Tensor, sc: float) -> Tensor:
+                        d = ((a - g).square().sum(dim=-1) + 1e-10).sqrt().mean(dim=-1) / sc
+                        return ((d * s2f).sum(dim=1) / den).mean()
+
+                    dp_c = ((pst_clean["palm_rot"] - gst["palm_rot"]).square().sum(dim=(-1, -2)) + 1e-8).sqrt().mean(dim=-1) / 0.50
+                    l_dec_rec = (
+                        0.30 * _e3c(pst_clean["body"], gst["body"], 0.12)
+                        + 0.22 * _e3c(pst_clean["landmarks"], gst["landmarks"], 0.12)
+                        + 0.22 * ((dp_c * s2f).sum(dim=1) / den).mean()
+                        + 0.26 * 0.5 * (_e3c(pst_clean["lhand_c"], gst["lhand_c"], 0.035) + _e3c(pst_clean["rhand_c"], gst["rhand_c"], 0.035))
+                    )
+
+                loss_aux = float(args.flow_weight) * l_flow + 0.25 * l_dur + float(args.dec_rec_weight) * l_dec_rec
 
             (loss_aux / accum).backward()
             tdtw += float(l_dtw.item()) / accum
@@ -1115,7 +1172,7 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
             tsem += float(l_sem.item()) / accum
             tfl += float(l_flow.item()) / accum
 
-        torch.nn.utils.clip_grad_norm_(qwen_p + head_p, 1.0)
+        torch.nn.utils.clip_grad_norm_(qwen_p + head_p + dec_p, 1.0)
         opt.step()
 
         with torch.no_grad():
@@ -1128,6 +1185,9 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
             for n, p in llm.named_parameters():
                 if n in ema_shadow:
                     ema_shadow[n].mul_(ema_d).add_(p.detach().float(), alpha=1.0 - ema_d)
+            for n, p in codec.named_parameters():
+                if n in dec_ema_shadow:
+                    dec_ema_shadow[n].mul_(ema_d).add_(p.detach().float(), alpha=1.0 - ema_d)
 
         if (step + 1) % 100 == 0 and (step + 1) % int(args.interval) != 0:
             print(f"s4[{args.corpus}] step={step+1:4d} dtw={tdtw:.4f} rep={trep:.4f} env={tenv:.4f} sem={tsem:.4f} fl={tfl:.4f} ({time.monotonic()-t0:.1f}s)", flush=True)
@@ -1139,18 +1199,19 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
                 best_val = vscore
                 best_step = step + 1
                 bk = _swap_ema(True)
-                atomic_save(
-                    {
-                        "llm": llm.save_state_dict(bf16_backbone=True),
-                        "llm_cfg": llm.config_dict(),
-                        "step": best_step,
-                        "val_score": best_val,
-                        "corpus": args.corpus,
-                        "uniform_only": uniform,
-                        "rollout_steps": int(args.rollout_steps),
-                    },
-                    args.out_dir / f"{args.out_name}.pt",
-                )
+                save_payload = {
+                    "llm": llm.save_state_dict(bf16_backbone=True),
+                    "llm_cfg": llm.config_dict(),
+                    "step": best_step,
+                    "val_score": best_val,
+                    "corpus": args.corpus,
+                    "uniform_only": uniform,
+                    "rollout_steps": int(args.rollout_steps),
+                }
+                if args.co_adapt_decoder:
+                    save_payload["codec"] = {k: v.detach().cpu().clone() for k, v in codec.state_dict().items()}
+                    save_payload["codec_cfg"] = codec.config_dict()
+                atomic_save(save_payload, args.out_dir / f"{args.out_name}.pt")
                 _swap_ema(False, bk)
             print(
                 f"s4[{args.corpus}] step={step+1:4d} dtw={tdtw:.4f} rep={trep:.4f} env={tenv:.4f} sem={tsem:.4f} "
@@ -1179,7 +1240,7 @@ def cmd_eval_val(args: argparse.Namespace) -> None:
 
     fk = KinemaSMPLX().to(dev).eval()
     codec = KinemaCheremeCodec(**uc["codec_cfg"]).to(dev).eval()
-    codec.load_state_dict(uc["codec"], strict=True)
+    codec.load_state_dict(ck["codec"] if "codec" in ck else uc["codec"], strict=True)
     scale = LatentStandardizer(dim=codec.latent_dim).to(dev).eval()
     scale.load_state_dict(uc["standardizer"], strict=True)
     tok = Qwen3TokenizerAdapter(DEFAULT_QWEN_PATH, max_length=128)
@@ -1207,6 +1268,7 @@ def cmd_eval_val(args: argparse.Namespace) -> None:
                     tids, tmask, lg, pmask,
                     steps=int(args.steps_ode), cfg_scale=float(args.cfg_scale),
                     noise=noise, uniform=uniform, proprio_fn=prop_fn,
+                    tok_dur=dur_out["tok_dur"],
                 )
                 dec = codec.decode(scale.inverse(y_gen, pmask), pmask, fk)
             p_np = dec.pose_133.float().cpu().numpy()
@@ -1230,8 +1292,8 @@ def cmd_pack_bundle(args: argparse.Namespace) -> None:
     ck = torch.load(args.ckpt, map_location="cpu", weights_only=True)
     atomic_save(
         {
-            "codec": uc["codec"],
-            "codec_cfg": uc["codec_cfg"],
+            "codec": ck["codec"] if "codec" in ck else uc["codec"],
+            "codec_cfg": ck.get("codec_cfg", uc["codec_cfg"]),
             "standardizer": uc["standardizer"],
             "llm": ck["llm"],
             "llm_cfg": ck["llm_cfg"],
@@ -1358,6 +1420,10 @@ def main() -> None:
     p4.add_argument("--uniform-only", action="store_true")
     p4.add_argument("--unlock-full", action="store_true")
     p4.add_argument("--enable-proprio", action="store_true")
+    p4.add_argument("--enable-lpa", action="store_true")
+    p4.add_argument("--co-adapt-decoder", action="store_true")
+    p4.add_argument("--dec-lr", type=float, default=1.5e-5)
+    p4.add_argument("--dec-rec-weight", type=float, default=0.30)
     p4.add_argument("--grad-ckpt", action="store_true")
     p4.add_argument("--seed", type=int, default=0)
 

@@ -460,6 +460,68 @@ class CalibratedDurationField(nn.Module):
         return l_log + 0.15 * l_lin + 0.25 * l_var + 0.001 * tok_reg
 
 
+class LexicalPhaseAnchor(nn.Module):
+    """Duration-Aligned Multi-Scale Monotonic Lexical Phase Anchoring (LPA).
+
+    Closes the loop between CalibratedDurationField's per-token durations (`tok_dur`) and 3D motion
+    synthesis: projects frozen pretrained Qwen3 token embeddings through a lightweight bidirectional
+    depthwise-separable linguistic context encoder and aligns each motion token's normalized temporal
+    phase `phi_m` to local word-level (sigma=0.08) and clause-level (sigma=0.22) lexical phase windows.
+    Strictly zero-initialized on the output projection so attaching LPA to any pretrained checkpoint
+    is an exact mathematical identity at step 0.
+    """
+
+    def __init__(self, dim: int = 1024, hidden: int = 256, dropout: float = 0.10):
+        super().__init__()
+        self.proj_in = nn.Sequential(nn.LayerNorm(dim), nn.Linear(dim, hidden), nn.SiLU())
+        self.dw1 = nn.Conv1d(hidden, hidden, kernel_size=5, padding=2, groups=hidden)
+        self.pw1 = nn.Sequential(nn.LayerNorm(hidden), nn.Linear(hidden, hidden), nn.SiLU(), nn.Dropout(dropout))
+        self.dw2 = nn.Conv1d(hidden, hidden, kernel_size=5, padding=2, groups=hidden)
+        self.pw2 = nn.Sequential(nn.LayerNorm(hidden), nn.Linear(hidden, hidden), nn.SiLU(), nn.Dropout(dropout))
+        self.proj_out = nn.Sequential(
+            nn.LayerNorm(hidden * 2),
+            nn.Linear(hidden * 2, hidden),
+            nn.SiLU(),
+            nn.Linear(hidden, dim),
+        )
+        nn.init.zeros_(self.proj_out[-1].weight)
+        nn.init.zeros_(self.proj_out[-1].bias)
+
+    def forward(
+        self,
+        txt_emb: Tensor,
+        text_mask: Tensor,
+        phi_mot: Tensor,
+        tok_mask: Tensor,
+        *,
+        tok_dur: Tensor | None = None,
+        drop_text_mask: Tensor | None = None,
+    ) -> Tensor:
+        tm = text_mask.to(torch.bool)
+        tmf = tm.float()
+        h = self.proj_in(txt_emb.float()) * tmf.unsqueeze(-1)
+        h = (h + self.pw1(self.dw1(h.transpose(1, 2)).transpose(1, 2))) * tmf.unsqueeze(-1)
+        h = (h + self.pw2(self.dw2(h.transpose(1, 2)).transpose(1, 2))) * tmf.unsqueeze(-1)
+
+        # Normalized lexical phase centers psi_j in [0, 1] from per-token durations (or uniform fallback)
+        w_tok = (tok_dur.detach().float().clamp_min(0.05) * tmf) if tok_dur is not None else tmf
+        tot = w_tok.sum(dim=1, keepdim=True).clamp_min(1e-4)
+        psi = ((w_tok.cumsum(dim=1) - 0.5 * w_tok) / tot).clamp(0.0, 1.0)  # [B, L]
+
+        diff_sq = (phi_mot.unsqueeze(-1) - psi.unsqueeze(1)).square()  # [B, M, L]
+        pad_l = ~tm.unsqueeze(1)  # [B, 1, L]
+        w_loc = F.softmax((-0.5 * diff_sq / (0.08 * 0.08)).masked_fill(pad_l, -1e4), dim=-1)
+        w_cls = F.softmax((-0.5 * diff_sq / (0.22 * 0.22)).masked_fill(pad_l, -1e4), dim=-1)
+
+        c_loc = torch.bmm(w_loc, h)  # [B, M, hidden]
+        c_cls = torch.bmm(w_cls, h)  # [B, M, hidden]
+        out = self.proj_out(torch.cat([c_loc, c_cls], dim=-1))
+        if drop_text_mask is not None:
+            keep = (~drop_text_mask.to(torch.bool)).float().view(-1, 1, 1)
+            out = out * keep
+        return out * tok_mask.to(torch.bool).float().unsqueeze(-1)
+
+
 class CheremeAnchorFlowLLM(nn.Module):
     """Unified 28-Layer Bidirectional Qwen3-0.6B Continuous Staggered Anchor-Flow Generator."""
 
@@ -477,6 +539,7 @@ class CheremeAnchorFlowLLM(nn.Module):
         head_dropout: float = 0.10,
         use_proprio_feedback: bool = False,
         proprio_dim: int = PROPRIO_DIM,
+        use_lexical_phase: bool = False,
         pred_type: str = "x1",
         qwen_config_override: dict | None = None,
     ):
@@ -489,6 +552,7 @@ class CheremeAnchorFlowLLM(nn.Module):
         self.gp_ell = float(gp_ell)
         self.use_proprio_feedback = bool(use_proprio_feedback)
         self.proprio_dim = int(proprio_dim)
+        self.use_lexical_phase = bool(use_lexical_phase)
         if pred_type not in ("x1", "v"):
             raise ValueError(f"Unknown pred_type: {pred_type!r}")
         self.pred_type = str(pred_type)
@@ -543,6 +607,9 @@ class CheremeAnchorFlowLLM(nn.Module):
         self.prop_in: nn.Sequential | None = None
         if self.use_proprio_feedback:
             self._init_prop_in()
+        self.lpa_in: LexicalPhaseAnchor | None = None
+        if self.use_lexical_phase:
+            self._init_lpa_in()
 
         # AdaLN time + scale conditioned output head back to clean chereme latent x1 [128]
         self.out_norm = nn.LayerNorm(dim)
@@ -584,6 +651,16 @@ class CheremeAnchorFlowLLM(nn.Module):
             self.use_proprio_feedback = True
             self._init_prop_in()
 
+    def _init_lpa_in(self) -> None:
+        dev = self.motion_in[1].weight.device
+        self.lpa_in = LexicalPhaseAnchor(dim=self.dim, hidden=256, dropout=0.10).to(device=dev, dtype=torch.float32)
+
+    def enable_lexical_phase(self) -> None:
+        """Attach zero-initialized Duration-Aligned Multi-Scale Lexical Phase Anchor (LPA)."""
+        if not self.use_lexical_phase or self.lpa_in is None:
+            self.use_lexical_phase = True
+            self._init_lpa_in()
+
     def unlock_full_transformer(self) -> int:
         """Merge converged LoRA adapters into Qwen3 and unlock all 28 transformer layers in FP32 master precision."""
         n_merged = merge_lora_to_linear(self.qwen)
@@ -610,6 +687,7 @@ class CheremeAnchorFlowLLM(nn.Module):
             "gp_ell": self.gp_ell,
             "use_proprio_feedback": self.use_proprio_feedback,
             "proprio_dim": self.proprio_dim,
+            "use_lexical_phase": self.use_lexical_phase,
             "pred_type": self.pred_type,
         }
 
@@ -692,6 +770,7 @@ class CheremeAnchorFlowLLM(nn.Module):
         drop_text_mask: Tensor | None = None,
         text_token_drop_p: float = 0.0,
         proprio_feat: Tensor | None = None,
+        tok_dur: Tensor | None = None,
     ) -> dict[str, Tensor]:
         """Joint 28-layer bidirectional pass over [Text | SEP | Staggered Motion_t] -> x1_hat [B, M, D]."""
         bsz, m_len, _ = y_t.shape
@@ -699,9 +778,8 @@ class CheremeAnchorFlowLLM(nn.Module):
         pm = tok_mask.to(torch.bool)
         tm = text_mask.to(torch.bool)
 
-        txt_emb = self.qwen.embed_tokens(text_ids).float()
-        if self.training:
-            txt_emb = self.text_drop(txt_emb)
+        txt_raw = self.qwen.embed_tokens(text_ids).float()
+        txt_emb = self.text_drop(txt_raw) if self.training else txt_raw
         sep = self.sep_emb(lang_ids.long())
         null_t = self.null_text_emb(lang_ids.long())
 
@@ -715,6 +793,8 @@ class CheremeAnchorFlowLLM(nn.Module):
         mot_emb = self.motion_in(torch.cat([y_t.float(), t_emb, p_emb, s_emb], dim=-1))
         if self.prop_in is not None and proprio_feat is not None:
             mot_emb = mot_emb + self.prop_in(proprio_feat.float())
+        if self.lpa_in is not None:
+            mot_emb = mot_emb + self.lpa_in(txt_raw, tm, phi, pm, tok_dur=tok_dur, drop_text_mask=drop_text_mask)
         mot_emb = mot_emb * pm.float().unsqueeze(-1)
 
         # Contiguous packing [valid_text_i, sep_i, valid_motion_i] for 100% padding-invariant RoPE!
@@ -787,6 +867,7 @@ class CheremeAnchorFlowLLM(nn.Module):
         detach_steps: int = 2,
         uniform: bool = False,
         proprio_fn: Callable[[Tensor, Tensor], Tensor] | None = None,
+        tok_dur: Tensor | None = None,
     ) -> Tensor:
         """Differentiable K-step Soft-Re-Anchored Staggered Coarse-to-Fine Rollout (Stage-4 E2E)."""
         bsz, m_len = tok_mask.shape
@@ -809,9 +890,9 @@ class CheremeAnchorFlowLLM(nn.Module):
             dt = (t_nxt - t_cur).unsqueeze(-1)
             if k < int(detach_steps):
                 with torch.no_grad():
-                    out_k = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, proprio_feat=prop_feat)
+                    out_k = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, proprio_feat=prop_feat, tok_dur=tok_dur)
             else:
-                out_k = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, proprio_feat=prop_feat)
+                out_k = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, proprio_feat=prop_feat, tok_dur=tok_dur)
             x1 = out_k["x1_hat"]
             if self.pred_type == "v":
                 v_k = out_k["v_hat"]
@@ -843,6 +924,7 @@ class CheremeAnchorFlowLLM(nn.Module):
         seed: int = 0,
         uniform: bool = False,
         proprio_fn: Callable[[Tensor, Tensor], Tensor] | None = None,
+        tok_dur: Tensor | None = None,
     ) -> Tensor:
         """K-step Soft-Re-Anchored Staggered Coarse-to-Fine Sampling with Limited-Interval CFG."""
         bsz, m_len = tok_mask.shape
@@ -871,11 +953,11 @@ class CheremeAnchorFlowLLM(nn.Module):
             dt = (t_nxt - t_cur).unsqueeze(-1)
             t_mean = float(t_cur.mean().item())
 
-            out_c = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, proprio_feat=prop_feat)
+            out_c = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, proprio_feat=prop_feat, tok_dur=tok_dur)
             if self.pred_type == "v":
                 v_c = out_c["v_hat"]
                 if w != 1.0 and lo_t <= t_mean <= hi_t:
-                    v_u = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, drop_text_mask=null_drop, proprio_feat=prop_feat)["v_hat"]
+                    v_u = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, drop_text_mask=null_drop, proprio_feat=prop_feat, tok_dur=tok_dur)["v_hat"]
                     v = (v_u + w * (v_c - v_u)) * pmf
                 else:
                     v = v_c
@@ -886,7 +968,7 @@ class CheremeAnchorFlowLLM(nn.Module):
             else:
                 x1_c = out_c["x1_hat"]
                 if w != 1.0 and lo_t <= t_mean <= hi_t:
-                    x1_u = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, drop_text_mask=null_drop, proprio_feat=prop_feat)["x1_hat"]
+                    x1_u = self.forward_flow(text_ids, text_mask, lang_ids, y, t_cur, pm, drop_text_mask=null_drop, proprio_feat=prop_feat, tok_dur=tok_dur)["x1_hat"]
                     x1 = (x1_u + w * (x1_c - x1_u)) * pmf
                 else:
                     x1 = x1_c

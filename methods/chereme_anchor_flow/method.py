@@ -106,6 +106,7 @@ class CAFSignInferenceBundle:
                     tids, tmask, lg, pmask,
                     steps=steps, cfg_scale=cfg, cfg_interval=self.cfg_interval,
                     noise=noise, uniform=self.uniform, proprio_fn=prop_fn,
+                    tok_dur=dur_out["tok_dur"],
                 )
                 z_raw = self.scale.inverse(y_gen, pmask)
                 dec = self.codec.decode(z_raw, pmask, self.fk)

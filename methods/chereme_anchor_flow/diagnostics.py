@@ -90,6 +90,7 @@ def compute_full_diagnostics(
     *,
     preds_draw2: Sequence[np.ndarray] | None = None,
     subsample_anatomy: int = 150,
+    fps: float = 25.0,
     device: str | torch.device | None = None,
 ) -> dict[str, float]:
     """Compute realism, 5-defect physical, wrist/palm/landmark anatomy, duration tertiles, and 4-chereme binding."""
@@ -116,7 +117,7 @@ def compute_full_diagnostics(
     acc: dict[str, list[float]] = {k: [] for k in (
         "amp_ratio_body", "amp_ratio_wrist", "amp_ratio_hand", "amp_ratio_palm_so3", "handshape_var_ratio",
         "peak90_ratio_body", "peak90_ratio_wrist", "peak90_ratio_hand",
-        "jerk_wrist_ratio", "hf_gt4Hz_pwr_ratio", "lf_lt3Hz_amp_ratio",
+        "jerk_wrist_ratio", "hf_gt4Hz_pwr_ratio", "hf_gt4Hz_hann_ratio", "lf_lt3Hz_amp_ratio",
         "biman_vec_err_cm", "idle_lhand_lift_cm",
         "wrist_err_cm", "hand_nose_err_cm", "palm_orient_deg", "finger_canon_cm",
         "bind_loc_pct", "bind_ori_pct", "bind_shp_pct", "bind_rel_pct", "bind_same4_pct", "bind_same4_strict_pct",
@@ -146,15 +147,28 @@ def compute_full_diagnostics(
         rad = np.sqrt(((f - f.mean(0, keepdims=True)) ** 2).mean(-1) + 1e-10)
         return float(np.sqrt((rad ** 2).mean())), float(np.percentile(rad, 90))
 
-    def _spec(x: np.ndarray) -> tuple[float, float]:
+    def _spec(x: np.ndarray) -> tuple[float, float, float]:
+        n_f = len(x)
         xc = x - x.mean(0, keepdims=True)
-        f = np.fft.rfftfreq(len(x), d=1.0 / 25.0)
+        f = np.fft.rfftfreq(n_f, d=1.0 / 25.0)
         s = np.fft.rfft(xc, axis=0)
-        p = (np.abs(s) ** 2).mean((1, 2)) / max(len(x), 1)
+        p = (np.abs(s) ** 2).mean((1, 2)) / max(n_f, 1)
         s_lp = s.copy()
         s_lp[f > 3.0] = 0
-        xlp = np.fft.irfft(s_lp, n=len(x), axis=0)
-        return float(p[f > 4.0].sum()), float(np.sqrt((xlp ** 2).sum(-1).mean()))
+        xlp = np.fft.irfft(s_lp, n=n_f, axis=0)
+        # Boundary-leakage-free Hann-windowed linearly detrended periodogram at true corpus FPS
+        if n_f >= 4:
+            t_lin = np.linspace(-1.0, 1.0, n_f, dtype=np.float64)[:, None, None]
+            slope = (t_lin * xc).sum(axis=0, keepdims=True) / max(float((t_lin ** 2).sum()), 1e-12)
+            xd = xc - slope * t_lin
+            win = np.hanning(n_f)[:, None, None]
+            f_h = np.fft.rfftfreq(n_f, d=1.0 / float(fps))
+            s_h = np.fft.rfft(xd * win, axis=0)
+            p_h = (np.abs(s_h) ** 2).mean((1, 2)) / max(float((win ** 2).sum()), 1e-12)
+            hf_hann = float(p_h[f_h > 4.0].sum())
+        else:
+            hf_hann = 0.0
+        return float(p[f > 4.0].sum()), float(np.sqrt((xlp ** 2).sum(-1).mean())), hf_hann
 
     for i in sub:
         pb, plm, plh, prh, ppalm, plhc, prhc, pj76, pl21, pr21 = _stats(preds[i])
@@ -185,8 +199,9 @@ def compute_full_diagnostics(
             acc["jerk_wrist_ratio"].append(
                 float(np.linalg.norm(np.diff(pwr, n=3, axis=0), axis=-1).mean() / max(np.linalg.norm(np.diff(gwr, n=3, axis=0), axis=-1).mean(), 1e-6))
             )
-        hp, lp = _spec(pwr); hg, lg = _spec(gwr)
+        hp, lp, hhp = _spec(pwr); hg, lg, hhg = _spec(gwr)
         acc["hf_gt4Hz_pwr_ratio"].append(hp / max(hg, 1e-7))
+        acc["hf_gt4Hz_hann_ratio"].append(hhp / max(hhg, 1e-7))
         acc["lf_lt3Hz_amp_ratio"].append(lp / max(lg, 1e-4))
 
         idx_lin = np.linspace(0, len(pwr) - 1, len(gwr)).round().astype(int)
@@ -267,7 +282,11 @@ def evaluate_val_predictions(
 ) -> dict[str, float]:
     """Run full 4-pillar val evaluation: official SOKE + realism/physical + chereme binding + SiCLIP."""
     scores = evaluate(list(preds), list(targets), SOKE_METRICS)
-    scores.update(compute_full_diagnostics(preds, targets, fk, preds_draw2=preds_draw2))
+    scores.update(
+        compute_full_diagnostics(
+            preds, targets, fk, preds_draw2=preds_draw2, fps=(24.0 if corpus == "how2sign" else 25.0)
+        )
+    )
     if run_siclip:
         out_dir.mkdir(parents=True, exist_ok=True)
         npz_path = out_dir / f"{tag}_tmp.npz"

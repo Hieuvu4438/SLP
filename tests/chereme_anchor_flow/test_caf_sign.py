@@ -340,3 +340,39 @@ def test_mot_lora_strict_frozen_text_invariance_and_grad_ckpt():
     has_lora_grad = any(p.grad is not None and p.grad.abs().sum().item() > 0 for n, p in llm2.named_parameters() if ".lora_" in n)
     has_base_grad = any(p.grad is not None and p.grad.abs().sum().item() > 0 for n, p in llm2.named_parameters() if n.startswith("qwen.") and ".lora_" not in n)
     assert has_lora_grad and not has_base_grad
+
+
+def test_lexical_phase_anchor_zero_init_identity_and_grads():
+    torch.manual_seed(23)
+    llm = CheremeAnchorFlowLLM(
+        None, latent_dim=32, train_mode="full_transformer", qwen_config_override=_tiny_qwen_cfg()
+    ).eval()
+    tids = torch.randint(1, 100, (2, 7))
+    tmask = torch.tensor([[1, 1, 1, 1, 1, 0, 0], [1, 1, 1, 1, 1, 1, 1]], dtype=torch.bool)
+    lg = torch.tensor([0, 2])
+    pm = torch.ones(2, 5, dtype=torch.bool)
+    noise = torch.randn(2, 5, 32)
+    tok_dur = torch.tensor([[1.0, 2.0, 0.5, 1.5, 1.0, 0.0, 0.0], [1.0, 1.0, 1.0, 2.0, 0.5, 1.5, 1.0]])
+
+    with torch.no_grad():
+        y0 = llm.sample(tids, tmask, lg, pm, steps=4, cfg_scale=1.0, noise=noise)
+    llm.enable_lexical_phase()
+    with torch.no_grad():
+        y1 = llm.sample(tids, tmask, lg, pm, steps=4, cfg_scale=1.0, noise=noise, tok_dur=tok_dur)
+    # Strict zero-init identity at step 0!
+    assert (y0 - y1).abs().max().item() < 1e-5
+
+    # Perturb proj_out and verify CFG drop_text_mask zeroes out LPA cleanly + gradients flow to lpa_in
+    assert llm.lpa_in is not None
+    torch.nn.init.normal_(llm.lpa_in.proj_out[-1].weight, std=0.05)
+    llm.train()
+    y_roll = llm.rollout_differentiable(tids, tmask, lg, pm, steps=3, detach_steps=1, tok_dur=tok_dur)
+    y_roll.square().mean().backward()
+    assert any(p.grad is not None and p.grad.abs().sum().item() > 0 for p in llm.lpa_in.parameters())
+
+    llm.eval()
+    with torch.no_grad():
+        phi = torch.linspace(0.1, 0.9, 5).unsqueeze(0).expand(2, -1)
+        emb = llm.qwen.embed_tokens(tids).float()
+        dropped = llm.lpa_in(emb, tmask, phi, pm, tok_dur=tok_dur, drop_text_mask=torch.tensor([True, False]))
+    assert dropped[0].abs().max().item() == 0.0 and dropped[1].abs().max().item() > 1e-4
