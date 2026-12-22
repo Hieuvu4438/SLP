@@ -54,6 +54,8 @@ def _score_siclip(workspace: Path, corpus: str, split: str, ids: list[str], text
         "runs": {"caf_sign": str(pred_dir.resolve())},
     }
     (out_dir / "manifest.json").write_text(json.dumps(manifest))
+    env = dict(os.environ)
+    env["PYTHONPATH"] = f"{workspace}:{workspace / 'src'}"
     subprocess.run(
         [
             str(workspace / "third_party/MaDiS/.venv/bin/python"),
@@ -65,6 +67,7 @@ def _score_siclip(workspace: Path, corpus: str, split: str, ids: list[str], text
             str(out_dir.resolve()),
         ],
         check=True,
+        env=env,
         stdout=(out_dir / "siclip.log").open("w"),
         stderr=subprocess.STDOUT,
     )
@@ -123,7 +126,12 @@ def main() -> None:
 
     scores = evaluate(preds, targets, SOKE_METRICS)
     fk = KinemaSMPLX().to(device).eval()
-    scores.update(compute_full_diagnostics(preds, targets, fk, preds_draw2=preds_d2, subsample_anatomy=200, device=device))
+    scores.update(
+        compute_full_diagnostics(
+            preds, targets, fk, preds_draw2=preds_d2, subsample_anatomy=200,
+            fps=(24.0 if args.corpus == "how2sign" else 25.0), device=device,
+        )
+    )
     del fk, preds_d2
     torch.cuda.empty_cache()
 
