@@ -455,7 +455,7 @@ def chereme_bound_soft_dtw_divergence(
             ch_loc = ch_c
         cf = _pairwise_vec_l2(a["face"], b["face"]) / 1.0
         ca = _pairwise_vec_l2(a["activity"], b["activity"]) / 0.35
-        cb_chain = 0.72 * cb + 0.28 * ca_arm
+        cb_chain = 0.85 * cb + 0.15 * ca_arm
         coupled = (wb_c * cb_chain + wl_c * cl + 0.22 * cp + 0.14 * ch_w + 0.14 * ch_loc + 0.06 * cf + 0.04 * ca) / w_tot
         return coupled, cb_chain, ch_w, ch_loc
 
@@ -514,15 +514,16 @@ def chereme_bound_soft_dtw_divergence(
         sdtw_body = _div(cb_xy, cb_xx, cb_yy)
         sdtw_hand = _div(ch_xy, ch_xx, ch_yy)
         fs = float(finger_aux_share)
+        bs = float(body_aux_share)
+        hand_rem = max(0.0, 1.0 - bs)
         if fs > 0.0:
             sdtw_fin = _div(cf_xy, cf_xx, cf_yy)
-            rem = max(0.0, 1.0 - fs)
-            bs = float(body_aux_share) * rem
-            hs_w = max(0.0, rem - bs)
-            part_mix = bs * sdtw_body + hs_w * sdtw_hand + fs * sdtw_fin
+            # finger_aux_share splits ONLY the hand share (never steals from body_aux_share!)
+            f_w = min(hand_rem, fs)
+            hs_w = max(0.0, hand_rem - f_w)
+            part_mix = bs * sdtw_body + hs_w * sdtw_hand + f_w * sdtw_fin
         else:
-            bs = float(body_aux_share)
-            part_mix = bs * sdtw_body + (1.0 - bs) * sdtw_hand
+            part_mix = bs * sdtw_body + hand_rem * sdtw_hand
         sdtw_total = (1.0 - float(part_aux_weight)) * sdtw_coupled + float(part_aux_weight) * part_mix
     else:
         sdtw_total = sdtw_coupled
@@ -611,9 +612,9 @@ def full_orientation_envelope_loss(
     g_head = gt_st["body"][..., 7:12, :] - gt_st["body"][..., 0:1, :]
 
     pairs = [
-        (0.16, pred_st["body"], gt_st["body"]),
-        (0.08, p_head, g_head),                          # Preserves natural head tilt & nod NMMs!
-        (0.19, pred_st["landmarks"], gt_st["landmarks"]),
+        (0.18, pred_st["body"], gt_st["body"]),
+        (0.04, p_head, g_head),                          # Preserves natural head tilt NMMs without inflating 5-head-keypoint JPE!
+        (0.21, pred_st["landmarks"], gt_st["landmarks"]),
         (0.21, p_hw, g_hw),                              # Cures 0.43x amp_ratio_hand collapse!
         (0.14, pred_st["palm_rot"], gt_st["palm_rot"]),  # Explicit 3x3 SO(3) orientation dispersion!
         (0.11, p_hc, g_hc),
