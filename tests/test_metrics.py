@@ -304,3 +304,16 @@ def test_cluster_bootstrap_ci():
     assert (hi_c - lo_c) / (hi_n - lo_n) == pytest.approx(np.sqrt(3), rel=0.2)
     with pytest.raises(ValueError):
         cluster_bootstrap_ci(np.zeros(3), [0, 1])
+
+
+def test_sign_recall_is_order_aware():
+    from slp.evaluation.metrics import sign_matches, sign_recall
+
+    assert sign_matches("ABC", "ABC") == (0, [0, 1, 2])
+    assert sign_matches("AXC", "ABC") == (1, [0, 2])
+    assert sign_matches("", "AB") == (2, [])
+    assert len(sign_matches("CBA", "ABC")[1]) == 1  # right signs in the wrong order do not count
+    assert sign_matches("AABB", "AB")[1] == [0, 1]
+    assert sign_recall([["A"], ["B", "C"]], [["A", "B"], ["B", "D"]]) == pytest.approx(50.0)
+    with pytest.raises(ValueError):
+        sign_recall([["A"]], [["A"], ["B"]])

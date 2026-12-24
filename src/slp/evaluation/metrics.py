@@ -647,7 +647,39 @@ def paired_corpus_bleu(rows_by_seed, labels, tokenizer, samples, seed, *, bleu_c
             "ci_95_delta_bleu4_fixed_seeds": np.quantile(deltas, [.025, .975]).tolist()}
 
 
+def sign_matches(hyp, ref) -> tuple[int, list[int]]:
+    """Edit distance and the reference positions read correctly, in order, on one optimal alignment."""
+    hyp, ref = list(hyp), list(ref)
+    d = np.zeros((len(hyp) + 1, len(ref) + 1), int)
+    d[:, 0], d[0] = np.arange(len(hyp) + 1), np.arange(len(ref) + 1)
+    for i in range(1, len(hyp) + 1):
+        for j in range(1, len(ref) + 1):
+            d[i, j] = min(d[i - 1, j] + 1, d[i, j - 1] + 1, d[i - 1, j - 1] + (hyp[i - 1] != ref[j - 1]))
+    i, j, hit = len(hyp), len(ref), []
+    while i and j:
+        if hyp[i - 1] == ref[j - 1] and d[i, j] == d[i - 1, j - 1]:
+            hit.append(j - 1)
+            i, j = i - 1, j - 1
+        elif d[i, j] == d[i - 1, j - 1] + 1:
+            i, j = i - 1, j - 1
+        elif d[i, j] == d[i - 1, j] + 1:
+            i -= 1
+        else:
+            j -= 1
+    return int(d[-1, -1]), hit[::-1]
+
+
+def sign_recall(preds, targets) -> float:
+    """Percent of reference glosses that a sign reader finds, in order, in the produced motion.
+
+    `preds` are gloss sequences read from generated motion by one frozen reader and `targets` the
+    annotated ones. Always report it next to the same reader on ground-truth motion.
+    """
+    return 100 * sum(len(sign_matches(h, r)[1]) for h, r in zip(preds, targets, strict=True)) / sum(map(len, targets))
+
+
 METRICS: dict[str, Callable] = {
+    "sign_recall": sign_recall,
     "accuracy": accuracy,
     "macro_f1": macro_f1,
     "dtw_jpe": dtw_jpe,
