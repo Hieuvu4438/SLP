@@ -1,0 +1,35 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign Binding • 36 cặp validation</title>
+<style>
+*{box-sizing:border-box}body{background:#101e2c;color:#f5f8fe;font:15px/1.42 system-ui;margin:16px auto;max-width:1460px;padding:0 16px}
+h1{font-size:21px;letter-spacing:-.3px;margin:0 0 8px}header,nav{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+button,select,a{background:#253d54;color:#eefaff;padding:7px 11px;border-radius:6px;border:0;cursor:pointer;font:inherit;text-decoration:none}
+button:hover,button.on{background:#6de1d2;color:#0b2526}main{display:grid;grid-template-columns:minmax(0,2.9fr) minmax(310px,1fr);gap:16px;margin:14px 0}
+video{width:100%;max-height:75vh}aside{background:#172c40;border-radius:12px;padding:14px;align-self:start}
+table{width:100%;border-collapse:collapse}td,th{padding:6px 0;text-align:right;font-variant-numeric:tabular-nums;border-bottom:1px solid #304458}td:first-child,th:first-child{text-align:left}
+p{margin:9px 0}small{color:#b1c7db;overflow-wrap:anywhere}canvas{width:100%;height:88px;cursor:crosshair;background:#122334}
+strong{color:#57d4bd}b{color:#ffb95c}#buttons{margin-top:8px}#caption{font-size:17px} @media(max-width:960px){main{display:block}aside{margin-top:10px}}
+</style><h1>Sign Binding &nbsp; / &nbsp; Validation trên 36 bản ký</h1>
+<header><select id="ds"><option value="how2sign">How2Sign</option><option value="phoenix">PHOENIX-2014T</option><option value="csl">CSL-Daily</option></select> <small>12 nhóm độ dài GT từ ngắn đến dài · Tay trái/phải theo người ký</small></header>
+<nav id="buttons"></nav><main><div><video id="video" controls loop playsinline></video><nav><button onclick="step(-1)">← 1 frame</button><button onclick="step(1)">1 frame →</button><select id="rate"><option value="1">1×</option><option value=".5">0,5×</option><option value=".25">0,25×</option></select><a id="save" download>Tải MP4</a><small id="stamp"></small></nav>
+<p id="caption"></p><small id="code"></small></div>
+<aside><strong>GT · SMPL-X fit</strong> &nbsp; / &nbsp; <b>Sign Binding</b>
+<p id="duration"></p><small>Phát từ đầu, giữ hình cuối ở END. Không kéo giãn để khớp GT.</small><table id="stats"></table>
+<p>Cổ tay trái so với cổ (cm)</p><canvas id="left" width="600" height="160"></canvas>
+<p>Cổ tay phải so với cổ (cm)</p><canvas id="right" width="600" height="160"></canvas>
+<small>Nhấp biểu đồ để tua. Cùng trục từ −95 tới +35 cm. Đường ngang tại 0 và −35 cm. Sai số wrist dùng đường căn thân. Hướng và ngón dùng đường căn tay riêng. Điểm DTW cộng dồn phụ thuộc thời lượng.</small></aside></main>
+<script>
+const data=RECORDS,$=id=>document.getElementById(id),v=$('video');let r;
+function draw(){if(!r)return;let n=Math.max(r.gt,r.pred),t=v.currentTime*r.fps;
+$('stamp').textContent='Frame '+Math.min(n,1+Math.floor(t))+' / '+n;
+['left','right'].forEach((id,i)=>{let c=$(id),g=c.getContext('2d');g.clearRect(0,0,600,160);
+for(let h of [0,-35]){g.fillStyle='#445e79';g.fillRect(0,(35-h)*160/130,600,2)}
+r.trace.forEach((arr,j)=>{g.strokeStyle=j?'#ffb95c':'#57d4bd';g.lineWidth=3;g.beginPath();arr.forEach((a,k)=>g.lineTo(600*k/n,(35-a[i])*160/130));g.stroke()});
+g.fillStyle='#fff';g.fillRect(600*t/n,0,2,160);c.onclick=e=>{v.currentTime=e.offsetX/c.clientWidth*n/r.fps}});requestAnimationFrame(draw)}
+function step(d){v.pause();v.currentTime=Math.min(v.duration-.5/r.fps,Math.max(0,(Math.floor(v.currentTime*r.fps+.001)+d+.2)/r.fps))}
+function pick(k){r=data[k];v.src=k+'.mp4';v.poster=k+'.jpg';$('save').href=v.src;$('caption').textContent=r.text;$('code').textContent='Val #'+r.idx+' · '+r.name;
+$('duration').textContent=r.gt+' / '+r.pred+' frame · '+r.fps+' fps';
+let m=r.metric;$('stats').innerHTML='<tr><th>Body DTW '+m.body+'</th><th>Trái</th><th>Phải</th></tr>'+[['DTW tay',m.left,m.right],['Tay cm/bước',m.Lstep,m.Rstep],['Cổ tay cm',m.Lwrist_mae,m.Rwrist_mae],['Hướng cổ tay °',m.Lpalm_deg,m.Rpalm_deg],['Đầu ngón cục bộ cm',m.Ltipshape,m.Rtipshape]].map(a=>'<tr>'+a.map(z=>'<td>'+z+'</td>').join('')+'</tr>').join('');
+for(let b of $('buttons').children)b.classList.toggle('on',b.value===k)}
+function init(){let keys=Object.keys(data).filter(k=>k.startsWith($('ds').value)).sort();$('buttons').replaceChildren();keys.forEach(k=>{let b=document.createElement('button');b.value=k;b.textContent=k.slice(-2)+' · #'+data[k].idx;b.onclick=()=>pick(k);$('buttons').appendChild(b)});pick(keys[0])}
+$('ds').onchange=init;v.onloadedmetadata=$('rate').onchange=()=>v.playbackRate=+$('rate').value;init();draw();
+</script></html>
