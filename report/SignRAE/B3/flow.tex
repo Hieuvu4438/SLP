@@ -1,0 +1,220 @@
+% Section 3: Module 2 & 3 -- Dyadic Staggered Anchor-Flow LLM, CL-PCF, and End-to-End 3D Training
+
+\section{Mô-đun 2 \& 3: Dyadic Anchor-Flow \& CL-PCF}
+
+\begin{frame}{Dyadic Staggered Flow \& Tái neo mềm}
+  \lead{Khắc phục cả hiện tượng mờ trung bình của Uniform Flow lẫn tích lũy lỗi của Hard-Freeze.}
+  \vspace{.06cm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.31\textwidth}
+      \begin{block}{Uniform Flow Matching}
+        \footnotesize
+        Mọi token tiến cùng lúc ($t_0 = \dots = t_{M-1}$). Ở $t \approx 0$, mọi vị trí cùng đoán trên phân phối đa nghiệm $\implies$ \textbf{trung bình hóa đa nghiệm}, tay mờ và lệch pha giữa các ký hiệu.
+      \end{block}
+    \end{column}
+    \begin{column}{.31\textwidth}
+      \begin{block}{Hard-Freeze / Autoregressive}
+        \footnotesize
+        Chốt cứng keyframe ở $t=1$ ngay bước đầu rồi nội suy phần còn lại. Nếu keyframe đầu lệch nhẹ $\implies$ \textbf{tích lũy sai số (exposure bias)} vĩnh viễn không sửa được.
+      \end{block}
+    \end{column}
+    \begin{column}{.34\textwidth}
+      \begin{block}{Dyadic Soft Re-Anchoring (Ours)}
+        \footnotesize
+        \textbf{Mỏ neo ký hiệu} ($640\text{ ms}$) rõ nét sớm hơn để phá vỡ đa nghiệm, nhưng luôn giữ $t_{\mathrm{anc}} < 1$ tới bước cuối nên \textbf{liên tục tự tinh chỉnh} cùng ngữ cảnh 2 chiều!
+      \end{block}
+    \end{column}
+  \end{columns}
+  \vspace{.18cm}
+  \centering
+  \resizebox{.94\linewidth}{!}{%
+  \begin{tikzpicture}[x=1.45cm,y=1.18cm,font=\scriptsize]
+    \draw[-{Latex[length=2mm]},semithick,Ink] (0,0) -- (6.6,0) node[right]{Bước ODE $k$};
+    \draw[-{Latex[length=2mm]},semithick,Ink] (0,0) -- (0,1.25) node[above]{Tiến độ $t_m^{(k)}$};
+    \foreach \x in {0,1,2,3,4,5,6} {
+      \draw[Rule] (\x,0) -- (\x,1.05);
+      \node[below,font=\tiny] at (\x,0) {$k=\x$};
+    }
+    \foreach \y/\yl in {0/0.0, 0.5/0.5, 1.0/1.0} {
+      \draw[Rule] (0,\y) -- (6.1,\y);
+      \node[left,font=\tiny] at (0,\y) {\yl};
+    }
+    \draw[StreamSlate!60,densely dotted,thick] (0,0) -- (6,1.0);
+    \draw[MyOrange,very thick] (0,0) -- (1,0.35) -- (2,0.65) -- (3,0.85) -- (4,0.95) -- (5,0.98) -- (6,1.0);
+    \foreach \x/\y in {0/0,1/0.35,2/0.65,3/0.85,4/0.95,5/0.98,6/1.0} {\fill[MyOrange] (\x,\y) circle (1.8pt);}
+    \draw[StreamAmber,thick] (0,0) -- (1,0.22) -- (2,0.48) -- (3,0.74) -- (4,0.90) -- (5,0.97) -- (6,1.0);
+    \foreach \x/\y in {0/0,1/0.22,2/0.48,3/0.74,4/0.90,5/0.97,6/1.0} {\fill[StreamAmber] (\x,\y) circle (1.5pt);}
+    \draw[StreamTeal,thick] (0,0) -- (1,0.16) -- (2,0.36) -- (3,0.64) -- (4,0.85) -- (5,0.95) -- (6,1.0);
+    \foreach \x/\y in {0/0,1/0.16,2/0.36,3/0.64,4/0.85,5/0.95,6/1.0} {\fill[StreamTeal] (\x,\y) circle (1.5pt);}
+    \draw[<->,DeepOrange,thick] (2,0.38) -- (2,0.63) node[pos=0.65,left,xshift=-2pt,font=\tiny\bfseries,fill=white,inner sep=1pt]{$\Delta t = +0.29$};
+    \node[anchor=west,font=\tiny] at (6.8,1.00) {\textcolor{MyOrange}{\textbf{--- Anchor}} ($m\%4=0$, $\sim 640\text{ ms}$, $1.56\text{ Hz}$)};
+    \node[anchor=west,font=\tiny] at (6.8,0.72) {\textcolor{StreamAmber}{\textbf{--- Midpoint}} ($m\%4=2$, $\sim 320\text{ ms}$, $3.13\text{ Hz}$)};
+    \node[anchor=west,font=\tiny] at (6.8,0.44) {\textcolor{StreamTeal}{\textbf{--- Fine/Trans.}} ($m\%2=1$, $\sim 160\text{ ms}$, $6.25\text{ Hz}$)};
+    \node[anchor=west,font=\tiny,text=Muted] at (6.8,0.16) {\textbf{$\cdots$ Uniform} (đối chứng)};
+  \end{tikzpicture}}
+\end{frame}
+
+\begin{frame}{Kiến trúc Dyadic Staggered Anchor-Flow LLM}
+  \lead{28 tầng Bidirectional Qwen3-0.6B xử lý đồng thời Text và chuỗi chuyển động không khoảng đệm.}
+  \vspace{.02cm}
+  \centering
+  \resizebox{.98\linewidth}{!}{%
+  \begin{tikzpicture}[font=\scriptsize]
+    % --- Row 1 (Top): Text -> Duration Field -> Smooth GP Prior (100% planar, ZERO arrow crossings!) ---
+    \node[bluebox,text width=2.70cm,minimum height=0.88cm] (txtIn) at (0.95, 2.78)
+      {\textbf{Văn bản nguồn $y$}\\+ mã ngôn ngữ $\ell$};
+    \node[amberbox,text width=3.15cm,minimum height=0.92cm] (dur) at (5.35, 2.78)
+      {\textbf{Duration Field}\\$\widehat{M}=\sum_i \mathrm{softplus}(g_i)+b$\\{\tiny $\mathcal{L}_{\log}+\mathcal{L}_{\mathrm{lin}}+0.4\mathcal{L}_{\mathrm{var}}$}};
+    \node[slatebox,text width=3.10cm,minimum height=0.88cm] (gp) at (9.65, 2.78)
+      {\textbf{Smooth GP Prior}\\RBF $\ell=1.15$, $\mathrm{Var}=1$\\{\tiny mượt tự nhiên tại $t=0$}};
+
+    % --- Row 2: Contiguous Packing (identical heights, aligned flush over Qwen3!) ---
+    \node[bluebox,text width=1.55cm,minimum height=0.88cm] (pT) at (3.65, 1.24) {\textbf{Text}\\$w_1\dots w_L$};
+    \node[amberbox,text width=0.90cm,minimum height=0.88cm] (pS) at (5.30, 1.24) {\textbf{SEP}$_\ell$};
+    \node[orangebox,text width=4.65cm,minimum height=0.88cm] (pM) at (8.65, 1.24) {\textbf{Motion Tokens} $m=0\dots M-1$\\{\tiny $[y_{t_m},\;\mathrm{emb}(t_m),\;\mathrm{emb}(\phi_m),\;e_{s_m}]+\text{CL-PCF}$}};
+
+    % --- Row 3: 28L Bidirectional Qwen3 ---
+    \node[orangebox,text width=8.10cm,minimum height=1.28cm] (qwen) at (6.92,-0.38)
+      {\textbf{Bidirectional Qwen3-0.6B Backbone (28 tầng, 440M)}\\
+       Full Bidirectional Self-Attention + Padding-Invariant RoPE\\
+       {\tiny Mọi token chuyển động nhìn toàn bộ câu Text \& cả quá khứ--tương lai}};
+
+    % --- Row 4: AdaLN + Projection Head ---
+    \node[tealbox,text width=4.80cm,minimum height=0.86cm] (ada) at (6.92,-1.98)
+      {\textbf{AdaLN + Projection Head}\\Điều biến theo $(t_m, s_m)$ $\to \hat{x}_1^{(k)} \in \mathbb{R}^{M\times 128}$};
+
+    % --- Right Column: Soft Re-Anchor Euler Step ---
+    \node[bluebox,text width=3.55cm,minimum height=1.38cm] (eul) at (13.65,-0.38)
+      {\textbf{Euler Soft Re-Anchoring}\\[2pt]
+       $y_m^{(k+1)} = y_m^{(k)} + \frac{t_m^{(k+1)}-t_m^{(k)}}{1-t_m^{(k)}}(\hat{x}_{1,m}^{(k)}-y_m^{(k)})$\\[2pt]
+       {\tiny Lặp $k=0\dots 5$ (6 bước ODE)}};
+
+    % --- 100% Planar Non-Crossing Arrows ---
+    \draw[dataarrow] (txtIn.east) -- (dur.west);
+    \draw[dataarrow] (dur.east) -- node[above,font=\tiny]{$\widehat{M}$} (gp.west);
+    \draw[dataarrow] (txtIn.south) |- (pT.west);
+    \draw[dataarrow] (gp.south) -- node[right,font=\tiny]{$y_m^{(0)}=\epsilon_0$} (pM.north -| gp.south);
+    \draw[stagearrow] (pT.south) -- (qwen.north -| pT);
+    \draw[stagearrow] (pS.south) -- (qwen.north -| pS);
+    \draw[stagearrow] (pM.south) -- (qwen.north -| pM);
+    \draw[stagearrow] (qwen.south) -- node[right,font=\tiny]{$h_{\mathrm{mot}}$} (ada.north);
+    \draw[stagearrow] (ada.east) -| node[pos=0.25,above,font=\tiny]{$\hat{x}_1^{(k)}$} (eul.south);
+    \draw[stagearrow] (eul.north) |- node[pos=0.72,above,font=\tiny,text=DeepOrange]{$y_m^{(k+1)}$} (pM.east);
+  \end{tikzpicture}}
+  \par\vspace{.10cm}\raggedright\footnotesize
+  \textbf{Cơ sở tần số âm tiết ký hiệu:} Âm tiết ký hiệu dài $0{,}4\text{--}0{,}8\text{ s}$ ($\sim 1{,}5\text{ Hz}$). Với stride 4 ($160\text{ ms}$), phân tầng Dyadic $(640\to 320\to 160\text{ ms})$ khớp nhịp Nyquist, mọi chuyển tiếp cách mỏ neo $\le 320\text{ ms}$ và \textbf{0 sai lệch train--test}.
+\end{frame}
+
+\begin{frame}{Tiền huấn luyện Flow đa ngữ \& Trọng số SMCC}
+  \lead{Mở khóa năng lực dần (LoRA $\to$ Full-440M) kết hợp trọng số SMCC chỉ dùng lúc huấn luyện.}
+  \vspace{.05cm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.48\textwidth}
+      \tier{1. Lấy mẫu thời gian 3 chế độ (không shortcut)}
+      \begin{itemize}\setlength{\itemsep}{.05cm}\footnotesize
+        \item \textbf{40\% tại $t=0$:} ép mọi vị trí (kể cả Mid/Fine) học dịch trực tiếp từ văn bản, tăng độ sắc ngữ nghĩa.
+        \item \textbf{40\% Uniform} $t \sim U(0, 0{,}96)$.
+        \item \textbf{20\% Staggered Dyadic:} $t_{\text{base}} \cdot [1{,}0;\; 0{,}75;\; 0{,}58] < 0{,}96$ $\implies$ Anchor vẫn có nhiễu, cấm chép hàng xóm bỏ quên Text.
+      \end{itemize}
+      \vspace{.04cm}
+      \tier{2. Mở khóa năng lực dần (Progressive Unlocking)}
+      \begin{itemize}\setlength{\itemsep}{.04cm}\footnotesize
+        \item \textbf{Khởi động LoRA ($r=64$):} 40.4M tham số đa ngữ, giữ nguyên tri thức Đức--Trung--Anh gốc của Qwen3.
+        \item \textbf{Mở khóa toàn mạng (440M):} gộp đại số $W \leftarrow W + \alpha B A$ rồi tinh chỉnh toàn bộ 28 tầng đa ngữ $\to$ chuyên biệt theo từng ngôn ngữ.
+      \end{itemize}
+    \end{column}
+    \begin{column}{.48\textwidth}
+      \tier{3. Trọng số SMCC từ GT 3D (chỉ dùng lúc train)}
+      \par\smallskip
+      {\footnotesize
+      Lấy cảm hứng từ FVS (\emph{Prior-Guided Loss}): tính độ nổi bật hạt nhân ký hiệu \emph{Sign-Motion Core Confidence} (SMCC) $a^\star_m \in (0,1)$ trực tiếp từ GT 3D ($r=1{,}0$):
+      \vspace{-.08cm}
+      \[
+        w_m^{\mathrm{SMCC}} = (1 - \tfrac{\gamma}{2}) + \gamma\,a^\star_m, \qquad \gamma = 0{,}35
+      \]\vspace{-.10cm}
+      Tập trung gradient vào đỉnh giữ ký hiệu và hình tay thay vì đoạn chuyển tiếp mờ --- \textbf{không thêm đầu dự đoán nhiễu lúc suy luận}.}
+      \vspace{.04cm}
+      \begin{block}{Hàm mục tiêu tiền huấn luyện Flow}
+        \footnotesize
+        $\mathcal{L}_{\mathrm{Flow}} = \mathcal{L}_{x_1}^{\mathrm{SMCC}} + 0{,}35\,\mathcal{L}_{\mathrm{vel}} + 0{,}35\,\mathcal{L}_{\mathrm{FK\text{-}3D}}^{\mathrm{SMCC}} + 0{,}20\,\mathcal{L}_{\mathrm{dur}}$\\
+        {\scriptsize($\mathcal{L}_{\mathrm{dur}}$ cập nhật 1 lần/4 bước trên batch ngẫu nhiên để chống overfit.)}
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Mô-đun 3: Phản hồi 3D Vòng kín (\emph{CL-PCF})}
+  \lead{Phơi bày sai số hình học không gian 3D ngay giữa quỹ đạo 6 bước để Qwen3 tự hiệu chỉnh.}
+  \vspace{.02cm}
+  \centering
+  \resizebox{.92\linewidth}{!}{%
+  \begin{tikzpicture}[font=\scriptsize]
+    \node[orangebox,text width=2.45cm,minimum height=1.05cm] (qk1) at (1.0,1.15)
+      {\textbf{Qwen3 (bước $k-1$)}\\Dự đoán $\hat{x}_1^{(k-1)}$};
+    \drawdecoder{4.45}{1.15}{1.65}{0.64}{1.00}{StreamBlueLight}{StreamBlue!75}{\textbf{Decoder}\\{\tiny(Đóng băng)}}
+    \node[fkblock,text width=1.85cm,minimum height=0.95cm] (fk) at (7.35,1.15)
+      {SMPL-X FK\\{\tiny(1 khung/token)}};
+    \node[tealbox,text width=3.6cm,minimum height=1.15cm] (feat) at (11.15,1.15)
+      {\textbf{Đặc trưng 3D Proprioceptive (124-D)}\\{\tiny Body(36) + 7 Landmarks(21) + Palm $SO(3)$(12)}\\{\tiny + 6 Đầu ngón L/R(36) + $v_{\text{wrist}}$(6) + Face(13)}};
+
+    \node[tealbox,text width=3.1cm,minimum height=0.95cm] (prop) at (6.95,-0.95)
+      {\textbf{Adapter MLP Zero-Init}\\$\mathrm{LN}\to\mathrm{Linear}\to\mathrm{SiLU}\to\mathrm{Linear}_0$\\{\tiny(Đồng nhất tuyệt đối tại bước 0)}};
+    \node[orangebox,text width=3.05cm,minimum height=1.05cm] (qk) at (1.95,-0.95)
+      {\textbf{Qwen3 (bước $k$)}\\So sánh ngầm:\\\emph{Đích Text} vs \emph{Trạng thái 3D}};
+    \node[bluebox,text width=2.05cm,minimum height=0.82cm] (txt) at (-1.35,-0.95)
+      {\textbf{Đích ngữ nghĩa}\\Từ Text $y$};
+
+    \draw[stagearrow] (qk1.east) -- node[above,font=\tiny]{$\hat{x}_1^{(k-1)}$} (3.62,1.15);
+    \draw[stagearrow] (5.28,1.15) -- (fk.west);
+    \draw[stagearrow] (fk.east) -- (feat.west);
+    \draw[fbarrow] (feat.south) |- (prop.east);
+    \node[font=\tiny\bfseries,text=StreamTeal,below] at (9.95,-1.04) {Phản hồi 3D ($k=1\dots 5$)};
+    \draw[fbarrow] (prop.west) -- node[above,font=\tiny,text=StreamTeal]{$+e_{\text{prop}}^{(k)}$} (qk.east);
+    \draw[dataarrow] (txt.east) -- (qk.west);
+    \draw[stagearrow] (qk1.south) -- node[right,font=\tiny]{$y_m^{(k)}$} (qk.north -| qk1.south);
+  \end{tikzpicture}}
+  \par\vspace{.10cm}\raggedright
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.48\textwidth}
+      \tier{Tại sao chỉ nhìn latent $y_t$ là không đủ?}
+      \par\smallskip
+      {\scriptsize Latent là mã nén góc quay khớp phi tuyến: xoay vai $5^\circ$ + khuỷu $5^\circ$ đẩy cổ tay lệch $10\text{ cm}$ so với mặt. Qwen3 nhìn latent không biết tay có chạm mũi hay tay nghỉ có bị treo không.}
+    \end{column}
+    \begin{column}{.48\textwidth}
+      \tier{Cơ chế sửa lỗi không cần GT lúc suy luận}
+      \par\smallskip
+      {\scriptsize \textbf{CL-PCF} bày thẳng khoảng cách 3D tay--mũi, hướng lòng bàn tay và ngón tay vào cùng cửa sổ attention với Text. Huấn luyện E2E 3D (có GT 3D) dạy Qwen3 tự đối chiếu \emph{đích Text} vs \emph{trạng thái 3D hiện tại} để sửa.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Huấn luyện End-to-End 6 bước trên 3D}
+  \lead{Lan truyền ngược xuyên toàn bộ quỹ đạo 6 bước ($K_{\mathrm{detach}}=0$) để triệt tiêu tích lũy lỗi.}
+  {\footnotesize\vspace{-.08cm}
+  \begin{align*}
+    \mathcal{L}_{\mathrm{E2E}}
+    &= \underbrace{\mathcal{L}_{\mathrm{DTW}}^{\mathrm{4\text{-}chereme}} + 0{,}25\,\mathcal{L}_{\mathrm{dyn}}}_{\text{Đồng bộ 4-Chereme \& động học}}
+     + \underbrace{\lambda_{\mathrm{env}}\mathcal{L}_{\mathrm{env}}^{\mathrm{SO(3)}} + \mathcal{L}_{\mathrm{ES}}^{(M=2)}}_{\text{Chống Regression-to-Mean}}
+     + \underbrace{\lambda_{\mathrm{sem}}\mathcal{L}_{\mathrm{Reader}}}_{\text{Ngữ nghĩa (0 rò rỉ)}}
+     + \underbrace{\lambda_{\mathrm{fl}}\mathcal{L}_{\mathrm{flow}} + 0{,}25\,\mathcal{L}_{\mathrm{dur}} + \lambda_{\mathrm{sp}}\mathcal{L}_{\mathrm{L2\text{-}SP}}}_{\text{Giữ trường Flow, độ dài \& đa ngữ}}
+  \end{align*}}
+  \vspace{-.22cm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.48\textwidth}
+      \begin{itemize}\setlength{\itemsep}{.04cm}\scriptsize
+        \item \textbf{Single-Path Chereme-Bound DTW:} dùng \textbf{một đường gióng hàng chung} (55\% Exact Danskin DTW + 45\% Soft-DTW Divergence) cho thân, chuỗi tay, 7 landmark, $SO(3)$ lòng bàn tay, hình tay chuẩn hóa \& 13-D finger geo; tăng trọng số tại đỉnh giữ ký hiệu.
+        \item \textbf{Physical Wrist-Drop Resting-Arm:} phát hiện tay nghỉ qua độ hạ cổ tay vật lý $y_{\text{wrist}} - y_{\text{neck}} < -0{,}34\text{ m}$ (miễn nhiễm rung $4\text{ mm}$), kèm phạt bản lề treo tay lên cao.
+        \item \textbf{Phân bổ trọng số độc lập:} nhánh ngón tay chỉ chia trong quỹ nhánh tay, không cắt bớt gradient thân trên.
+      \end{itemize}
+    \end{column}
+    \begin{column}{.48\textwidth}
+      \begin{itemize}\setlength{\itemsep}{.04cm}\scriptsize
+        \item \textbf{Chống suy biến về trung bình:}
+          (a) \emph{Full-$SO(3)$ Orientation Envelope} khớp độ lệch chuẩn \& peak-90 của cổ tay, bàn tay, lòng bàn tay $SO(3)$, hình ngón và nghiêng đầu;
+          (b) \emph{Strictly Proper $M=2$ Energy-Score} đẩy 2 mẫu sinh độc lập tách nhau có chặn trên.
+        \item \textbf{Train-Only Contrastive Sign Reader:} bộ đọc đối chiếu mức từ--khung (kiểu FILIP) huấn luyện \textbf{thuần trên tập train}, hoàn toàn không chạm SiCLIP hay tập val/test.
+        \item \textbf{Decoder luôn đóng băng:} chặn hoàn toàn trôi xoắn trục ngón tay.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}

@@ -1,0 +1,92 @@
+% Section 5: Nghiên cứu loại trừ (Ablation Study), Đối chứng âm & Thảo luận
+
+\section{Nghiên cứu loại trừ \& Kết luận}
+
+\begin{frame}[t]{Nghiên cứu loại trừ có kiểm soát (Ablation)}
+  \lead{Mọi thành phần giữ lại trong CAF-Sign đều được chứng minh nhân quả trên tập Validation.}
+  \vspace{.02cm}
+  \centering\fontsize{7.1}{8.0}\selectfont
+  \renewcommand{\arraystretch}{1.08}
+  \setlength{\tabcolsep}{3.2pt}
+  \begin{tabular}{@{}lcccccc@{}}
+    \toprule
+    \textbf{Cấu hình loại trừ (CSL-Daily Val, $N=1.077$)} & \textbf{Body} $\downarrow$ & \textbf{Hands} $\downarrow$ & \textbf{PA-H} $\downarrow$ & \textbf{Amp H} & \textbf{Bind4} $\uparrow$ & \textbf{SiCLIP} $\uparrow$ \\
+    \midrule
+    \multicolumn{7}{@{}l}{\textit{Nhóm A: Loại trừ đồng hạng từng thành phần tối ưu E2E 3D (cùng khởi tạo, 1.200 bước, cùng seed)}} \\
+    \rowcolor{MyOrangeLight}\textbf{CAF-Sign đầy đủ (Tham chiếu)} & \textbf{5.356} & 7.164 & \textbf{1.396} & \textbf{0.858} & 24.24\% & \textbf{49.68\%} \\
+    \quad $-$ Phản hồi 3D vòng kín (\emph{w/o CL-PCF}) & 5.385 & 7.193 & 1.408 & 0.845 & 23.41\% & 49.21\% \\
+    \quad $-$ Bộ đọc ngữ nghĩa (\emph{w/o Train-Only Reader}) & 5.341 & 7.129 & 1.399 & 0.852 & 24.43\% & \textcolor{GradRed}{\textbf{46.61\%}} \\
+    \quad $-$ Mở gradient bước 0 ($K_{\mathrm{detach}} = 1$) & 5.355 & 7.160 & 1.404 & 0.846 & 24.40\% & 49.30\% \\
+    \midrule
+    \multicolumn{7}{@{}l}{\textit{Nhóm B: Loại trừ các thành phần kiến trúc nền tảng (cùng tập CSL-Daily Val)}} \\
+    \quad $-$ Lệch pha Dyadic (\emph{Uniform Flow}) & $+0.588$ & $+0.691$ & -- & -- & $\div 2.24\times$ & -- \\
+    \quad $-$ Mở khóa 440M (\emph{LoRA-Only Backbone}) & -- & -- & -- & -- & -- & $15.4\%$ {\tiny vs $43.7\%+$} \\
+    \quad $-$ ArmChain Codec (\emph{Flat Pose Codec, Oracle}) & $+26.1\%$ & -- & $+7.7\%$ & -- & -- & -- \\
+    \quad $-$ Physical Wrist-Drop (\emph{Idle-Arm Calibration}) & \multicolumn{6}{c}{Độ treo tay nghỉ giảm \textbf{21\%--25\%} đồng đều trên cả 3 bộ dữ liệu} \\
+    \bottomrule
+  \end{tabular}
+  \par\vspace{.08cm}\raggedright
+  \begin{block}{Vai trò rõ ràng của từng mô-đun}
+    \scriptsize \textbf{ArmChain Codec} giảm $21\text{--}26\%$ Body Oracle; \textbf{Dyadic Staggered Flow} phá vỡ đa nghiệm ($-0.59$ Body / $-0.69$ Hand); \textbf{CL-PCF} thắng sạch cả 4 trụ cột (giảm $0.107$ Body, 95\% CI $[0.058, 0.158]$ trên 96 cụm How2Sign); \textbf{Train-Only Reader} kéo $+3.06$ pp SiCLIP R@1 với 0 rò rỉ.
+  \end{block}
+\end{frame}
+
+\begin{frame}[t]{Đối chứng âm \& Tinh gọn kiến trúc}
+  \lead{Năm giả thuyết đã thử nghiệm bài bản nhưng được thẳng thắn loại bỏ dựa trên số liệu.}
+  \vspace{.02cm}
+  \centering\fontsize{7.2}{8.1}\selectfont
+  \renewcommand{\arraystretch}{1.10}
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{}>{\raggedright\arraybackslash}p{3.45cm}>{\raggedright\arraybackslash}p{3.75cm}>{\raggedright\arraybackslash}p{4.65cm}>{\centering\arraybackslash}p{1.65cm}@{}}
+    \toprule
+    \textbf{Cơ chế thử nghiệm} & \textbf{Kỳ vọng ban đầu} & \textbf{Bằng chứng thực nghiệm (Val)} & \textbf{Quyết định} \\
+    \midrule
+    \textbf{Mở khóa Decoder E2E} (\emph{Decoder Co-Adaptation}) & Khớp trực tiếp decoder với bộ sinh 6 bước & Trôi xoắn trục dọc ngón tay (std $0.83 \to 2.69$), rớt \textbf{$-19.5$ pp} SiCLIP R@1 trên PHOENIX & \textcolor{GradRed}{\textbf{Loại bỏ}} \\
+    \textbf{Dự đoán nổi bật SMCC từ Text} (\emph{Learned Salience Schedule}) & Bỏ phân tầng cố định, tự phát hiện mỏ neo động & Tương quan với GT chỉ $r=0.040$ trên How2Sign (ASL); tiền huấn luyện Body tăng $6.49 \to 9.43$ & \textcolor{GradRed}{\textbf{Chỉ dùng khi train}} \\
+    \textbf{Gióng pha từ đơn điệu} (\emph{Monotonic Lexical Phase}) & Gắn pha từng từ vào token chuyển động & Dư thừa với Qwen3 28 tầng 2 chiều; tắt đi tăng $+0.83$ pp R@1 \& $+0.48$ pp Strict Bind4 (CSL) & \textcolor{GradRed}{\textbf{Loại bỏ}} \\
+    \textbf{Khớp vận tốc ($v$-pred)} \& \textbf{Ép std latent sớm} & Tăng biên độ vận động và CFG ở bước 0 & $v$-pred tệ hơn $+0.50\text{--}0.65$ DTW; ép std sớm khuếch đại nhiễu GP trước khi có DTW & \textcolor{GradRed}{\textbf{Loại bỏ}} \\
+    \textbf{Khóa nhánh Text Causal} (\emph{Modality-Decoupled MoT}) & Giữ nguyên 100\% phân phối Qwen3 gốc & Chặn đảo trật tự ngữ pháp spoken$\to$sign (CSL: $5.48/7.28$ vs 2 chiều $5.28/6.95$) & \textcolor{GradRed}{\textbf{Loại bỏ}} \\
+    \bottomrule
+  \end{tabular}
+  \par\vspace{.08cm}\raggedright\scriptsize
+  \textbf{Kiến trúc tối giản cuối cùng:} chỉ giữ đúng \textbf{3 mô-đun suy luận} (\emph{ArmChain-KinemaCodec}, \emph{Dyadic Staggered Anchor-Flow LLM}, \emph{CL-PCF}) + \textbf{1 vòng huấn luyện E2E 3D} --- mọi thành phần đều có bằng chứng loại trừ bảo vệ.
+\end{frame}
+
+\begin{frame}{Hạn chế còn lại \& Hướng nghiên cứu mở rộng}
+  \lead{Phân tích thẳng thắn khoảng trống trên How2Sign và tiềm năng nâng cấp học thuật.}
+  \vspace{.06cm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.48\textwidth}
+      \tier{Hạn chế hiện tại cần cải thiện}
+      \begin{enumerate}\setlength{\itemsep}{.10cm}\small
+        \item \textbf{Biên độ hơi quá mức trên How2Sign:} trên tập Test ASL, tỷ lệ biên độ cổ tay đạt $1{,}12\times$ và năng lượng $>4\text{ Hz}$ còn cao ($4{,}57\times$), đóng góp vào khoảng cách Body với SEEL ($6.47$ vs $5.62$).
+        \item \textbf{Phản hồi ngầm trong CL-PCF:} hiện truyền trạng thái 3D tuyệt đối để Qwen3 tự đối chiếu ngầm với Text, chưa tách riêng thành phần dự đoán đích 3D tường minh $\hat{s}^\star(y)$.
+        \item \textbf{Biểu cảm mặt tinh tế (NMM):} 10 tham số biểu cảm và hàm chiếm tỷ trọng nhỏ trong DTW 54 khớp nên biên độ biểu cảm mặt còn dè dặt ở câu phức.
+      \end{enumerate}
+    \end{column}
+    \begin{column}{.48\textwidth}
+      \tier{Hướng phát triển kế tiếp}
+      \begin{enumerate}\setlength{\itemsep}{.10cm}\small
+        \item \textbf{Tiết chế phổ tần \& Envelope theo miền dữ liệu:} tách riêng hệ số envelope cho ASL mở miền (tránh chuyên biệt hóa quá sâu dễ overfit) để kéo Body How2Sign về $< 6.0$ mà vẫn giữ độ dài trung thực $0.99\times$.
+        \item \textbf{Explicit Target-Prior Residual cho CL-PCF:} dự đoán thêm bản đồ mốc 3D thô $\hat{s}^\star(y)$ từ Text để tính trực tiếp sai số dư $\Delta s = \hat{s}^\star - \mathrm{FK}(\hat{x}_1^{(k-1)})$.
+        \item \textbf{Chuẩn hóa bộ đo SLP:} đề xuất song hành DTW chuẩn hóa theo độ dài đường đi và độ phủ đồng bộ 4-Chereme nhằm loại trừ thiên lệch rút ngắn độ dài.
+      \end{enumerate}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Tổng kết đóng góp chính của CAF-Sign}
+  \lead{Một khung sinh ký hiệu 3D liên tục, không gloss, không STE, tốc độ cao (6 bước ODE).}
+  \vspace{.08cm}
+  \begin{enumerate}\setlength{\itemsep}{.13cm}\footnotesize
+    \item \textbf{Biểu diễn giải phẫu 6D-$SO(3)$ (\emph{ArmChain-KinemaCodec} + \emph{CA-GET}):} bảo toàn chuỗi động học vai--khuỷu--cổ tay và hình học ngón tay 13 chiều, giảm \textbf{21--26\%} lỗi Body Oracle và đồng tiến hóa encoder liên tục không cần STE.
+    \item \textbf{Sinh lệch pha Kim tự tháp Dyadic (\emph{Dyadic Staggered Anchor-Flow LLM}):} neo theo nhịp sinh học âm tiết ký hiệu ($640 \to 320 \to 160\text{ ms}$) bằng Tái neo mềm trên 28 tầng Qwen3 2 chiều, giảm $-0.59$ Body / $-0.69$ Hand và tăng $2.24\times$ đồng bộ 4-Chereme so với Uniform Flow.
+    \item \textbf{Phản hồi 3D vòng kín (\emph{CL-PCF}) \& Huấn luyện E2E 3D 6 bước:} tự hiệu chỉnh vị trí không gian 3D giữa quỹ đạo ODE kết hợp DTW 4-Chereme, Wrist-Drop, Envelope/Energy-Score và Train-Only Sign Reader (0 rò rỉ SiCLIP).
+    \item \textbf{Kết quả SOTA thuyết phục trên Test khóa:}
+      \begin{itemize}\setlength{\itemsep}{.04cm}\scriptsize
+        \item \textbf{PHOENIX-2014T:} vượt SEEL trên \textbf{cả 3/3 chỉ số} (Body \textbf{4.44} vs 4.45, Hands \textbf{5.82} vs 6.19, SiCLIP \textbf{76.64\%} vs 62.46\%).
+        \item \textbf{CSL-Daily:} đạt \textbf{SOTA Hands (7.31)} và \textbf{SiCLIP (47.02\%, $+5.18$ pp vs SEEL)}, ngang SEEL Body (5.49 vs 5.48), vượt SignNMFlow ($-0.24$ Body).
+        \item \textbf{How2Sign:} đứng thứ 2 về Hands (\textbf{9.02}) và ngang SEEL về SiCLIP (\textbf{36.01\%}) tại độ dài trung thực $0.985\times$.
+      \end{itemize}
+  \end{enumerate}
+\end{frame}

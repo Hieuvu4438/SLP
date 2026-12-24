@@ -1,0 +1,168 @@
+% Section 1: Bài toán, chẩn đoán vấn đề và tổng quan kiến trúc CAF-Sign
+
+\begin{frame}{Bài toán Sinh Ngôn ngữ Ký hiệu 3D}
+  \lead{Dịch trực tiếp câu văn bản đa ngôn ngữ sang chuỗi chuyển động 3D SMPL-X đầy đủ (không dùng Gloss).}
+  \vspace{.10cm}
+  \centering
+  \begin{tikzpicture}[scale=0.94,transform shape]
+    \node[bluebox,text width=3.2cm,minimum height=1.18cm] (in) at (0,0)
+      {\textbf{Đầu vào}\\Câu văn bản $y$ + mã ngôn ngữ $\ell$\\{\scriptsize(DE / ZH / EN)}};
+    \node[orangebox,text width=3.5cm,minimum height=1.18cm] (mod) at (5.0,0)
+      {\textbf{CAF-Sign}\\Mô hình sinh đa ngôn ngữ\\{\scriptsize(Gloss-Free, 6 bước ODE)}};
+    \node[tealbox,text width=4.1cm,minimum height=1.18cm] (out) at (10.5,0)
+      {\textbf{Đầu ra 3D SMPL-X}\\Chuỗi $X \in \mathbb{R}^{T \times 133}$\\{\scriptsize Thân trên (30) + Tay L/R (90) + Mặt (13)}};
+    \draw[stagearrow] (in.east) -- (mod.west);
+    \draw[stagearrow] (mod.east) -- (out.west);
+  \end{tikzpicture}
+  \par\vspace{.26cm}\raggedright
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.48\textwidth}
+      \tier{Bốn thành tố âm vị học (Stokoe Cheremes)}
+      \begin{itemize}\setlength{\itemsep}{.06cm}\small
+        \item \textbf{Vị trí (Location):} cổ tay so với mũi, cổ, vai, thân.
+        \item \textbf{Hướng (Orientation):} khung quay $SO(3)$ lòng bàn tay.
+        \item \textbf{Hình tay (Handshape):} duỗi, xoè, chụm từng ngón.
+        \item \textbf{Chuyển động (Movement):} quỹ đạo \& nhịp giữ--chuyển.
+      \end{itemize}
+    \end{column}
+    \begin{column}{.48\textwidth}
+      \tier{Thách thức cốt lõi của bài toán}
+      \begin{itemize}\setlength{\itemsep}{.06cm}\small
+        \item \textbf{Đa phương thức (1-nhiều):} cùng một câu có nhiều cách ký về nhịp điệu, vị trí và biên độ hợp lệ.
+        \item \textbf{Không có nhãn Gloss:} phải tự học đảo trật tự ngữ pháp (nói $\to$ ký hiệu) và độ dài chuỗi $T$.
+        \item \textbf{Độ chính xác mi-li-mét:} lệch vài độ ở vai/khuỷu làm sai nghĩa hoàn toàn ở đầu ngón tay.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Bốn nút cổ chai của các phương pháp hiện tại}
+  \lead{Vì sao điểm DTW-JPE có thể tốt nhưng ký hiệu sinh ra vẫn sai nghĩa và kém tự nhiên?}
+  \vspace{.06cm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.48\textwidth}
+      \begin{block}{1. Suy biến về trung bình \& bẫy độ dài DTW}
+        \footnotesize
+        Tối ưu MSE hay lấy trung bình đa nghiệm kéo tay về vùng ngực trung tính, làm ngón tay co mềm. Thậm chí rút ngắn độ dài chuỗi ($0{,}64\times$ GT) vẫn giúp tổng tích lũy DTW giảm giả tạo dù mỗi khung hình sai lớn.
+      \end{block}
+      \vspace{.08cm}
+      \begin{block}{2. Đứt gãy chuỗi động học Vai--Khuỷu--Cổ tay}
+        \footnotesize
+        Mã hóa 133 góc axis-angle phẳng gặp kỳ dị góc quay và bỏ qua liên kết vật lý vai $\to$ khuỷu $\to$ cổ tay, khiến tay nghỉ hay bị treo lơ lửng và bàn tay đặt lệch mốc cơ thể.
+      \end{block}
+    \end{column}
+    \begin{column}{.48\textwidth}
+      \begin{block}{3. Mất đồng bộ 4 thành tố Chereme}
+        \footnotesize
+        Đánh giá hay tối ưu tách rời thân và tay cho phép mô hình đặt đúng vị trí cổ tay ở khung $t_1$ nhưng đúng hình tay ở khung $t_2$ --- vi phạm ngữ nghĩa ký hiệu đòi hỏi cả 4 yếu tố đồng khớp trên \emph{cùng một khung}.
+      \end{block}
+      \vspace{.08cm}
+      \begin{block}{4. Lệch mục tiêu hai pha \& Nút cổ chai lượng tử}
+        \footnotesize
+        Các hệ VQ rời rạc (SOKE, MaDiS) chịu sai số lượng tử ngón tay và gradient thiên lệch nếu dùng STE; còn tách rời codec khỏi bộ sinh khiến latent tối ưu tái tạo nhưng khó sinh bằng mô hình ngôn ngữ.
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Bằng chứng thực nghiệm dẫn đường thiết kế}
+  \lead{Chẩn đoán định lượng \& trực quan trên ba bộ dữ liệu trước khi xây dựng kiến trúc.}
+  \vspace{.06cm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.50\textwidth}
+      \tier{Bẫy rút ngắn độ dài trên How2Sign (DTW tích lũy)}
+      \par\smallskip
+      {\fontsize{7.4}{8.6}\selectfont
+      \renewcommand{\arraystretch}{1.15}
+      \setlength{\tabcolsep}{3.5pt}
+      \begin{tabular}{@{}lccc@{}}
+        \toprule
+        \textbf{Phép đo (How2Sign Val)} & \textbf{Tỷ lệ dài} & \textbf{Lỗi/bước} & \textbf{Body} \\
+        \midrule
+        MaDiS (cắt sớm EOS) & 0.635$\times$ & 4.69 cm & 6.58 \\
+        Mô hình trung thực độ dài & \textbf{0.97--0.99$\times$} & \textbf{3.86 cm} & 6.39 \\
+        \bottomrule
+      \end{tabular}}
+      \par\smallskip
+      {\footnotesize
+      Rút ngắn độ dài giảm đường đi DTW $\sim 22\%$, che giấu sai số từng khung cao hơn $+21{,}5\%$. Do đó CAF-Sign \textbf{giữ chặt độ dài trung thực} ($\approx 0{,}95\text{--}1{,}01\times$).}
+    \end{column}
+    \begin{column}{.46\textwidth}
+      \tier{Giao thức đánh giá 4 trụ cột}
+      \begin{enumerate}\setlength{\itemsep}{.06cm}\footnotesize
+        \item \textbf{Hình học chuẩn (SOKE):} Body/Hands DTW-JPE, PA-Hand, SEEL 54-joint.
+        \item \textbf{Độ chân thực vật lý:} tỷ lệ biên độ, peak-90, phương sai hình tay, phổ tần Hann (24/25 Hz) \& treo tay nghỉ.
+        \item \textbf{Đồng bộ 4-Chereme:} tỷ lệ khung khớp đồng thời vị trí--hướng--hình tay--tương quan song thủ.
+        \item \textbf{Ngữ nghĩa độc lập:} SiCLIP R@1/R@5/R@10 (tuyệt đối không dùng khi train).
+      \end{enumerate}
+    \end{column}
+  \end{columns}
+  \vspace{.14cm}
+  \begin{block}{Triết lý thiết kế CAF-Sign (Chống Over-Engineering)}
+    \footnotesize Mỗi mô-đun chỉ giải quyết đúng một nút cổ chai vật lý/ngữ nghĩa đã đo được, và phải chứng minh được lợi ích qua thí nghiệm loại trừ (ablation); các ý tưởng không hiệu quả được thẳng thắn loại bỏ.
+  \end{block}
+\end{frame}
+
+\begin{frame}{Tổng quan kiến trúc thống nhất CAF-Sign}
+  \lead{Ba mô-đun suy luận cốt lõi + một cơ chế huấn luyện End-to-End 3D (0 chi phí suy luận).}
+  \vspace{.02cm}
+  \centering
+  \resizebox{.99\linewidth}{!}{%
+  \begin{tikzpicture}[font=\scriptsize]
+    % --- Background stage grouping ---
+    \begin{scope}[on background layer]
+      \node[draw=MyOrange!45,fill=MyOrangeLight!25,rounded corners=4pt,inner sep=6pt,fit={(3.1,2.92) (10.55,-2.35)}] (grpgen) {};
+      \node[anchor=north west,font=\tiny\bfseries,text=DeepOrange] at ([xshift=3pt,yshift=-3pt]grpgen.north west)
+        {MÔ-ĐUN 2 \& 3: SINH LIÊN TỤC 6 BƯỚC ODE + PHẢN HỒI 3D VÒNG KÍN};
+      \node[draw=StreamSlate!45,fill=StreamSlateLight!35,rounded corners=4pt,inner sep=6pt,fit={(11.3,2.92) (16.25,-2.35)}] (grpdec) {};
+      \node[anchor=north west,font=\tiny\bfseries,text=StreamSlate] at ([xshift=3pt,yshift=-3pt]grpdec.north west)
+        {MÔ-ĐUN 1: GIẢI MÃ 6D-SO(3)};
+    \end{scope}
+
+    % --- Text Input, Duration, GP Prior (evenly spaced with crisp arrow shafts!) ---
+    \node[bluebox,text width=2.25cm,minimum height=0.84cm] (txt) at (0.85,1.68)
+      {\textbf{Văn bản $y$}\\+ ngôn ngữ $\ell$};
+    \node[amberbox,text width=2.25cm,minimum height=0.86cm] (dur) at (0.85,0.06)
+      {\textbf{Duration Field}\\Dự đoán $\widehat{M}$ token\\{\tiny(khớp phương sai)}};
+    \node[slatebox,text width=2.25cm,minimum height=0.84cm] (gp) at (0.85,-1.56)
+      {\textbf{Smooth GP Prior}\\$\epsilon_0 \sim \mathcal{GP}(0, K_\ell)$};
+
+    % --- Dyadic Staggered Flow LLM (wider gaps for clean labels!) ---
+    \node[orangebox,text width=3.05cm,minimum height=1.45cm] (qwen) at (5.05,0.72)
+      {\textbf{Bidirectional Qwen3}\\28 tầng Transformer (440M)\\{\tiny Packing: $[y \mid \text{SEP}_\ell \mid \tilde{z}_t]$}\\{\tiny AdaLN theo $(t_m, s_m)$}};
+    \node[amberbox,text width=2.45cm,minimum height=1.35cm] (sched) at (9.05,0.72)
+      {\textbf{Dyadic Schedule}\\6 bước Soft Re-Anchor\\{\tiny Anchor 640ms $\to$ Mid 320ms}\\{\tiny $\to$ Fine 160ms}};
+
+    % --- CL-PCF Feedback Loop ---
+    \node[tealbox,text width=3.8cm,minimum height=0.92cm] (clpcf) at (6.95,-1.55)
+      {\textbf{CL-PCF (Phản hồi 3D)}\\Adapter MLP zero-init ($124\to1024$)\\{\tiny Bổ sung sai lệch 3D vào bước $k\ge 1$}};
+
+    % --- Frozen ArmChain Decoder + FK (clean spacing!) ---
+    \drawdecoder{12.55}{0.72}{1.85}{0.95}{1.70}{StreamBlueLight}{StreamBlue!75}{\textbf{ArmChain}\\\textbf{Decoder}\\{\tiny(Đóng băng)}}
+    \node[fkblock,text width=1.65cm,minimum height=1.05cm] (fk) at (15.10,0.72)
+      {Matrix-Direct\\SMPL-X FK};
+    \node[tealbox,text width=3.95cm,minimum height=0.95cm] (state3d) at (13.80,-1.55)
+      {\textbf{Trạng thái Chereme 3D}\\Body, 7 Landmarks, $SO(3)$ Palm,\\Canonical Hands + 13-D Finger};
+
+    % --- Arrows ---
+    \draw[dataarrow] (txt.east) -- ++(0.45,0) |- (qwen.west);
+    \draw[dataarrow] (txt.south) -- (dur.north);
+    \draw[dataarrow] (dur.south) -- (gp.north);
+    \draw[dataarrow] (gp.east) -| ($(qwen.south west)+(0.45,0)$);
+    \draw[stagearrow] (qwen.east) -- node[above,font=\tiny]{$\hat{x}_1^{(k)}$} (sched.west);
+    \draw[stagearrow] (sched.east) -- node[above,font=\tiny]{$\hat{z}_1$} (11.62,0.72);
+    \draw[stagearrow] (13.48,0.72) -- node[above,font=\tiny]{6D} (fk.west);
+    \draw[dataarrow] (fk.south) -- (state3d.north -| fk.south);
+    % Feedback loop
+    \draw[fbarrow] (state3d.west) -- node[above,font=\tiny,text=StreamTeal]{$s_{\mathrm{3D}}^{(k-1)}$ ($k=1..5$)} (clpcf.east);
+    \draw[fbarrow] (clpcf.north) -- ++(0,0.35) -| ($(qwen.south)+(0.25,0)$);
+    % Loop back from sched to qwen (cleanly BELOW group label!)
+    \draw[stagearrow] (sched.north) -- ++(0,0.42) -| node[pos=0.25,above,font=\tiny,text=DeepOrange]{Cập nhật Euler $y_m^{(k+1)}$} (qwen.north);
+  \end{tikzpicture}}
+  \par\vspace{.10cm}\raggedright\footnotesize
+  \textbf{Quy trình huấn luyện 4 pha liên thông:}
+  \textbf{(1)} ArmChain-KinemaCodec 6D-$SO(3)$ $\to$
+  \textbf{(2)} Tiền huấn luyện Flow đa ngữ (LoRA $\to$ Full-440M + trọng số SMCC) $\to$
+  \textbf{(3)} Đồng tiến hóa Encoder không STE (\emph{CA-GET}) $\to$
+  \textbf{(4)} Tinh chỉnh E2E 6 bước trong không gian 3D.
+\end{frame}

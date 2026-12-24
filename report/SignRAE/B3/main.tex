@@ -1,0 +1,190 @@
+% Seminar YIRLoDT (B3): CAF-Sign -- Chereme-Anchored Co-Evolving Flow for 3D Sign Language Production
+% Compile with Tectonic or LuaLaTeX/XeLaTeX from this directory.
+\documentclass[aspectratio=169,10pt]{beamer}
+\usetheme{Madrid}
+\usefonttheme{professionalfonts}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T5]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage{vntex}
+  \input{glyphtounicode}
+  \pdfgentounicode=1
+\else
+  \usepackage{fontspec}
+  \IfFontExistsTF{Lato}{\setsansfont{Lato}}{%
+    \IfFontExistsTF{Latin Modern Sans}{\setsansfont{Latin Modern Sans}}{%
+      \IfFontExistsTF{DejaVu Sans Condensed}{\setsansfont{DejaVu Sans Condensed}}{\setsansfont{DejaVu Sans}}}}
+\fi
+\usepackage{amsmath,amssymb,array,booktabs,graphicx,colortbl,multirow,tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,shapes.geometric,fit,backgrounds}
+
+% --- YIRLoDT Brand Palette + Academic Multi-Stream Accents ---
+\definecolor{MyOrange}{RGB}{230,85,10}
+\definecolor{MyOrangeLight}{RGB}{254,243,237}
+\definecolor{DeepOrange}{RGB}{164,58,8}
+\definecolor{Ink}{RGB}{42,40,38}
+\definecolor{Muted}{RGB}{88,81,76}
+\definecolor{Rule}{RGB}{224,215,210}
+
+\definecolor{StreamTeal}{RGB}{15,118,110}
+\definecolor{StreamTealLight}{RGB}{236,253,245}
+\definecolor{StreamBlue}{RGB}{30,64,175}
+\definecolor{StreamBlueLight}{RGB}{239,246,255}
+\definecolor{StreamAmber}{RGB}{180,83,9}
+\definecolor{StreamAmberLight}{RGB}{254,249,195}
+\definecolor{StreamSlate}{RGB}{71,85,105}
+\definecolor{StreamSlateLight}{RGB}{241,245,249}
+\definecolor{GradRed}{RGB}{185,28,28}
+
+\usecolortheme[named=MyOrange]{structure}
+\setbeamercolor{normal text}{fg=Ink,bg=white}
+\setbeamercolor{palette primary}{bg=MyOrange,fg=white}
+\setbeamercolor{palette secondary}{bg=MyOrange!80!black,fg=white}
+\setbeamercolor{palette tertiary}{bg=MyOrange!60!black,fg=white}
+\setbeamercolor{frametitle}{bg=MyOrangeLight,fg=DeepOrange}
+\setbeamercolor{block title}{bg=MyOrangeLight,fg=DeepOrange}
+\setbeamercolor{block body}{bg=MyOrangeLight!45!white,fg=Ink}
+\setbeamercolor{item projected}{bg=DeepOrange,fg=white}
+\setbeamerfont{frametitle}{size=\fontsize{13.5}{15}\selectfont,series=\bfseries}
+\setbeamersize{text margin left=0.65cm,text margin right=0.65cm}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{items}[circle]
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamertemplate{headline}{}
+
+\setbeamertemplate{frametitle}{%
+  \nointerlineskip
+  \begin{beamercolorbox}[wd=\paperwidth,leftskip=.65cm,rightskip=.65cm]{frametitle}%
+    \vbox to 1.05cm{\vfil\hbox to \dimexpr\paperwidth-1.30cm\relax{%
+      \parbox[c]{10.9cm}{\usebeamerfont{frametitle}\insertframetitle}\hfill
+      \raisebox{-.5\height}{\includegraphics[width=3.15cm]{yirlodt-logo.png}}}\vfil}%
+  \end{beamercolorbox}%
+  \nointerlineskip{\color{MyOrange}\hrule height .9pt}%
+}
+
+\setbeamertemplate{footline}{%
+  \leavevmode\hbox{%
+    \begin{beamercolorbox}[wd=.26\paperwidth,ht=2.6ex,dp=1.15ex,leftskip=.65cm]{palette tertiary}%
+      \fontsize{7}{8}\selectfont Vũ Đình Hiếu \enspace $\cdot$ \enspace YIRLoDT
+    \end{beamercolorbox}%
+    \begin{beamercolorbox}[wd=.59\paperwidth,ht=2.6ex,dp=1.15ex,center]{palette secondary}%
+      \fontsize{7}{8}\selectfont\insertsectionhead
+    \end{beamercolorbox}%
+    \begin{beamercolorbox}[wd=.15\paperwidth,ht=2.6ex,dp=1.15ex,right,rightskip=.65cm]{palette tertiary}%
+      \fontsize{7}{8}\selectfont\insertframenumber\,/\,\inserttotalframenumber
+    \end{beamercolorbox}}%
+}
+
+\title{Sign Language Production}
+\subtitle{CAF-Sign: Chereme-Anchored Co-Evolving Flow for 3D Sign Generation}
+\author{Vũ Đình Hiếu}
+\institute{Young Innovation Research Laboratory on Digital Technology (YIRLoDT) -- PTIT}
+\date{Tháng 12/2026}
+
+\newcommand{\coverbranding}{%
+  \begin{tikzpicture}[remember picture,overlay]
+    \node[anchor=north east,inner sep=0pt] at ([xshift=-.65cm,yshift=-.54cm]current page.north east)
+      {\includegraphics[width=4.55cm]{yirlodt-logo.png}};
+    \draw[MyOrange,line width=.7pt] ([xshift=.72cm,yshift=1.04cm]current page.south west)
+      -- ([xshift=-.72cm,yshift=1.04cm]current page.south east);
+    \node[anchor=south west,inner sep=0pt,DeepOrange,font=\fontsize{8}{10}\selectfont\bfseries]
+      at ([xshift=.72cm,yshift=.51cm]current page.south west)
+      {YOUNG INNOVATION RESEARCH LABORATORY ON DIGITAL TECHNOLOGY (YIRLoDT) -- PTIT};
+  \end{tikzpicture}%
+}
+
+\newcommand{\lead}[1]{{\normalsize\bfseries\color{DeepOrange}#1\par}\vspace{.08cm}}
+\newcommand{\hint}[1]{{\footnotesize\color{Muted}#1\par}}
+\newcommand{\tier}[1]{{\small\bfseries\color{DeepOrange}#1}}
+\newcommand{\methodpoint}[2]{\par\textbf{#1.}\enspace #2\par}
+\newcommand{\best}[1]{\textbf{#1}}
+\newcommand{\second}[1]{\textit{#1}}
+
+% --- Paper-Grade TikZ Component Styles (Trapezoid Enc/Dec, Frozen, Physics FK, Transformer, Feedback) ---
+\tikzset{
+  stagebox/.style={draw=Rule,rounded corners=2.5pt,fill=white,minimum height=0.95cm,align=center,inner sep=4pt,font=\footnotesize},
+  orangebox/.style={stagebox,draw=MyOrange!85,line width=0.8pt,fill=MyOrangeLight},
+  tealbox/.style={stagebox,draw=StreamTeal!85,line width=0.8pt,fill=StreamTealLight},
+  bluebox/.style={stagebox,draw=StreamBlue!75,line width=0.8pt,fill=StreamBlueLight},
+  amberbox/.style={stagebox,draw=StreamAmber!80,line width=0.8pt,fill=StreamAmberLight},
+  slatebox/.style={stagebox,draw=StreamSlate!70,line width=0.75pt,fill=StreamSlateLight},
+  frozenbox/.style={stagebox,draw=StreamBlue!70,densely dashed,line width=0.85pt,fill=StreamBlueLight!85},
+  fkblock/.style={draw=StreamBlue!85,double,double distance=1pt,rounded corners=2pt,fill=StreamBlueLight,align=center,inner sep=4pt,font=\scriptsize\bfseries},
+  lossbox/.style={draw=GradRed!80,rounded corners=2pt,fill=GradRed!8,align=center,inner sep=3.5pt,font=\scriptsize},
+  stagearrow/.style={-{Latex[length=2mm,width=1.4mm]},semithick,draw=DeepOrange},
+  dataarrow/.style={-{Latex[length=2mm,width=1.4mm]},semithick,draw=StreamSlate},
+  fbarrow/.style={-{Latex[length=2mm,width=1.4mm]},thick,densely dashed,draw=StreamTeal},
+  gradarrow/.style={-{Latex[length=2mm,width=1.4mm]},thick,densely dotted,draw=GradRed},
+  tensor/.style={text=Muted,font=\scriptsize,align=center},
+  badge/.style={rounded corners=1.5pt,inner xsep=3pt,inner ysep=1.2pt,font=\tiny\bfseries}
+}
+
+% Helper macros for standard paper Trapezoid Encoder (narrows L->R) & Decoder (expands L->R)
+% Usage: \drawencoder{cx}{cy}{w}{hL}{hR}{fill}{draw}{label}
+\newcommand{\drawencoder}[8]{%
+  \path[fill=#6,draw=#7,line width=0.85pt,rounded corners=1.5pt]
+    ($(#1,#2)+(-#3/2,-#4/2)$) -- ($(#1,#2)+(-#3/2,#4/2)$)
+    -- ($(#1,#2)+(#3/2,#5/2)$) -- ($(#1,#2)+(#3/2,-#5/2)$) -- cycle;
+  \node[align=center,font=\scriptsize,text=Ink] at (#1,#2) {#8};
+}
+\newcommand{\drawdecoder}[8]{%
+  \path[fill=#6,draw=#7,line width=0.85pt,rounded corners=1.5pt]
+    ($(#1,#2)+(-#3/2,-#4/2)$) -- ($(#1,#2)+(-#3/2,#4/2)$)
+    -- ($(#1,#2)+(#3/2,#5/2)$) -- ($(#1,#2)+(#3/2,-#5/2)$) -- cycle;
+  \node[align=center,font=\scriptsize,text=Ink] at (#1,#2) {#8};
+}
+
+\begin{document}
+
+% --- Cover Slide ---
+{\setbeamertemplate{background}{\coverbranding}
+\begin{frame}[plain]
+  \vspace*{.62cm}
+  \hspace*{.07cm}\begin{minipage}{14.2cm}
+    {\fontsize{27}{32}\selectfont\bfseries\inserttitle\par}
+    \vspace{.24cm}
+    {\Large\bfseries\color{DeepOrange}\insertsubtitle\par}
+    \vspace{.35cm}
+    {\small\color{Muted}Báo cáo chuyên đề phương pháp (Seminar buổi 3) -- Thiết kế kiến trúc, hàm mục tiêu và thực nghiệm đa ngôn ngữ\par}
+    \vspace{.62cm}
+    {\normalsize Người trình bày\quad\textbf{\insertauthor}\par}
+    \vspace{.16cm}
+    {\normalsize Thời gian\quad\insertdate\par}
+  \end{minipage}
+\end{frame}
+}
+
+% --- Outline ---
+\section{Bài toán và động lực}
+\begin{frame}{Nội dung trình bày}
+  \large
+  \begin{enumerate}\setlength{\itemsep}{.25cm}
+    \item \textbf{Bài toán, chẩn đoán vấn đề \& động lực nghiên cứu}
+    \item \textbf{Mô-đun 1:} \emph{ArmChain-KinemaCodec} \& Đồng tiến hóa Encoder liên tục (\emph{CA-GET})
+    \item \textbf{Mô-đun 2 \& 3:} \emph{Dyadic Staggered Anchor-Flow LLM} \& Phản hồi 3D vòng kín (\emph{CL-PCF})
+    \item \textbf{Huấn luyện End-to-End 3D} với Soft/Exact DTW 4-Chereme \& Contrastive Reader
+    \item \textbf{So sánh định lượng (Test) \& đánh giá vật lý 4 trụ cột}
+    \item \textbf{Nghiên cứu loại trừ (Ablation Study), đối chứng âm \& thảo luận mở rộng}
+  \end{enumerate}
+\end{frame}
+
+\input{problem.tex}
+\input{codec.tex}
+\input{flow.tex}
+\input{results.tex}
+\input{ablation.tex}
+
+% --- Closing Slide ---
+{\setbeamertemplate{background}{\coverbranding}
+\begin{frame}[plain]
+  \centering
+  {\Huge\bfseries\color{DeepOrange} Cảm ơn đã lắng nghe!\par}
+  \vspace{.40cm}
+  {\large Vũ Đình Hiếu\par}
+  \medskip
+  \href{mailto:yirlodt@ptit.edu.vn}{yirlodt@ptit.edu.vn}
+\end{frame}
+}
+
+\end{document}

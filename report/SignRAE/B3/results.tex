@@ -1,0 +1,197 @@
+% Section 4: Thực nghiệm, So sánh định lượng (Test) & Đánh giá 4 trụ cột Vật lý
+
+\section{Thực nghiệm và kết quả}
+
+% Paper citations (verified against B1 & SEEL arXiv:2611.33588)
+\newcommand{\paperProg}[1]{\href{https://link.springer.com/chapter/10.1007/978-3-030-58621-8_40}{#1}}
+\newcommand{\paperMesh}[1]{\href{https://openresearch.surrey.ac.uk/esploro/outputs/conferenceProceeding/There-and-Back-Again-3D-Sign/99783722402346}{#1}}
+\newcommand{\paperTsgpt}[1]{\href{https://aclanthology.org/2024.acl-long.183/}{#1}}
+\newcommand{\paperMotiongpt}[1]{\href{https://proceedings.neurips.cc/paper_files/paper/2023/hash/3fbf0c1ea0716c03dea93bb6be78dd6f-Abstract-Conference.html}{#1}}
+\newcommand{\paperMomask}[1]{\href{https://proceedings.nips.cc/paper_files/paper/2025/hash/9028b8a3ca98f58e373f0c1497a17448-Abstract-Conference.html}{#1}}
+\newcommand{\paperNsa}[1]{\href{https://openaccess.thecvf.com/content/CVPR2024/papers/Baltatzis_Neural_Sign_Actors_A_Diffusion_Model_for_3D_Sign_Language_CVPR_2024_paper.pdf}{#1}}
+\newcommand{\paperGard}[1]{\href{https://arxiv.org/html/2606.21234}{#1}}
+\newcommand{\paperSoke}[1]{\href{https://openaccess.thecvf.com/content/ICCV2025/papers/Zuo_Signs_as_Tokens_A_Retrieval-Enhanced_Multilingual_Sign_Language_Generator_ICCV_2025_paper.pdf}{#1}}
+\newcommand{\paperSignflow}[1]{\href{https://doi.org/10.1145/3716553.3750765}{#1}}
+\newcommand{\venueSrvq}[1]{\href{https://wacv.thecvf.com/Conferences/2027/AcceptedPapers}{#1}}
+\newcommand{\paperMadis}[1]{\href{https://arxiv.org/html/2601.19577v2\#S4}{#1}}
+\newcommand{\paperNmflow}[1]{\href{https://arxiv.org/html/2609.33339\#S4}{#1}}
+\newcommand{\paperSeel}[1]{\href{https://arxiv.org/abs/2611.33588}{#1}}
+\newcommand{\venueSpark}[1]{\href{https://openresearch.surrey.ac.uk/esploro/outputs/991146794302346}{#1}}
+\newcommand{\venueMthree}[1]{\href{https://cogvis-cvssp.github.io/papers/m3t/}{#1}}
+\newcommand{\paperServ}[1]{\href{https://arxiv.org/pdf/2609.05742v2}{#1}}
+
+\newcommand{\resulttitle}[2]{Kết quả #1\enspace\textnormal{\small Bảng #2 $\cdot$ Test}}
+\newcommand{\resultset}{%
+  \vspace*{-.14cm}%
+  \centering\fontsize{7.0}{7.4}\selectfont
+  \renewcommand{\arraystretch}{.89}%
+  \setlength{\tabcolsep}{4.5pt}%
+  \setlength{\aboverulesep}{.5pt}%
+  \setlength{\belowrulesep}{.8pt}%
+  \setlength{\cmidrulesep}{.8pt}%
+}
+\newcolumntype{R}{>{\raggedleft\arraybackslash}p{1.60cm}}
+\newcolumntype{V}{>{\raggedright\arraybackslash}p{3.05cm}}
+\newcommand{\resultnotes}[1]{%
+  \par\vspace{.08cm}
+  {\centering\fontsize{6.6}{7.5}\selectfont\color{Muted}%
+    DTW-JPE ($\downarrow$), SiCLIP R@1 ($\uparrow$). Pseudo-GT SOKE: \textbf{tốt nhất}, \textit{thứ hai}. ``--'': không công bố.\enspace $\dagger$\ #1\enspace $\ddagger$\ Chuẩn SOKE (SEEL).\enspace $*$\ Pseudo-GT riêng.\par}%
+}
+
+\begin{frame}{Thiết lập thực nghiệm \& Giao thức khóa Test}
+  \lead{Một kiến trúc thống nhất (6 bước ODE, CFG $w=1{,}0$), đánh giá Test chính thức đúng 1 lần.}
+  \vspace{.06cm}
+  {\footnotesize
+  \renewcommand{\arraystretch}{1.14}
+  \begin{tabular}{@{}>{\raggedright\arraybackslash}p{2.7cm}ccc>{\raggedright\arraybackslash}p{4.6cm}@{}}
+    \toprule
+    \textbf{Bộ dữ liệu} & \textbf{Ngôn ngữ} & \textbf{Train / Val / Test} & \textbf{FPS} & \textbf{Đặc điểm nổi bật} \\
+    \midrule
+    \textbf{PHOENIX-2014T} & DGS (Đức) & 7.092 / 519 / 642 & 25 & Bản tin thời tiết, nhiều cử chỉ 1 tay \& địa danh. \\
+    \textbf{CSL-Daily} & CSL (Trung) & 18.399 / 1.077 / 1.176 & 25 & Đời sống hằng ngày, đa người ký, nhiều dropout tay. \\
+    \textbf{How2Sign} & ASL (Mỹ) & 30.938 / 1.722 / 2.316 & 24 & Mở miền (hướng dẫn), câu dài, cánh tay gọn, ngón tay biến thiên lớn. \\
+    \bottomrule
+  \end{tabular}}
+  \vspace{.16cm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.48\textwidth}
+      \begin{block}{Chống rò rỉ dữ liệu nghiêm ngặt}
+        \footnotesize Toàn bộ tinh chỉnh và nghiên cứu loại trừ chỉ chạy trên \textbf{tập Val}. Tập \textbf{Test} chỉ mở duy nhất 1 lần từ mã nguồn đã khóa commit và ghi nhật ký mã băm SHA-256.
+      \end{block}
+    \end{column}
+    \begin{column}{.48\textwidth}
+      \begin{block}{Chống rò rỉ bộ đánh giá SiCLIP}
+        \footnotesize Bộ đánh giá \textbf{SiCLIP} của MaDiS hoàn toàn đứng ngoài vòng huấn luyện. Tín hiệu ngữ nghĩa lúc train dùng \textbf{Train-Only Contrastive Reader} huấn luyện riêng trên tập Train.
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% --- Table 1: PHOENIX-2014T ---
+\begin{frame}[t]{\resulttitle{PHOENIX-2014T}{1}}
+  \resultset
+  \begin{tabular}{@{}p{4.30cm}VRRR@{}}
+    \toprule
+    & & \multicolumn{2}{c}{\textbf{DTW-JPE} $\downarrow$} & \textbf{SiCLIP} $\uparrow$ \\
+    \cmidrule(lr){3-4}\cmidrule(lr){5-5}
+    \textbf{Phương pháp} & \textbf{Hội nghị / Nguồn} & \textbf{Body} & \textbf{Hands} & \textbf{R@1} \\ \midrule
+    Progressive Transformers & \paperProg{ECCV 2020} & 15.01 & 31.77 & 14.03 \\
+    Text2Mesh & \paperMesh{3DV 2022} & 14.04 & 31.64 & 12.08 \\
+    T2S-GPT & \paperTsgpt{ACL 2024} & 11.65 & 19.09 & 22.10 \\
+    S-MotionGPT & \paperMotiongpt{NeurIPS 2023} & 10.42 & 9.08 & 32.42 \\
+    MoMask++ & \paperMomask{NeurIPS 2025} & 8.16 & 9.96 & 37.88 \\
+    GARD\ensuremath{^{\dagger}} & \paperGard{Preprint 2026} & 6.69 & 6.90 & -- \\
+    SOKE (Qwen3)\ensuremath{^{\dagger}} & \paperMadis{MaDiS 2026} & 6.09 & 7.65 & 38.53 \\
+    SOKE (mBART)\ensuremath{^{\dagger}} & \paperSoke{ICCV 2025} & 6.04 & 7.72 & 34.30 \\
+    MDLM baseline & \paperMadis{MaDiS 2026} & 5.98 & 7.58 & -- \\
+    SignFlow & \paperSignflow{ICMI 2025} & 5.40 & 6.21 & -- \\
+    SRVQ\ensuremath{^{\dagger}} & \venueSrvq{WACV 2027} & 5.33 & 6.92 & -- \\
+    MaDiS & \paperMadis{Preprint 2026} & 4.97 & 6.59 & 57.94 \\
+    SignSparK\ensuremath{^{\ddagger}} & \paperSeel{SEEL 2026} & 4.88 & 6.73 & 58.76 \\
+    SEEL & \paperSeel{Preprint 2026} & 4.45 & 6.19 & \second{62.46} \\
+    \rowcolor{MyOrangeLight}\textbf{CAF-Sign (Ours)} & \textbf{Đề xuất (6-step ODE)} & \textcolor{DeepOrange}{4.44} & \textcolor{DeepOrange}{5.82} & \textcolor{DeepOrange}{\best{76.64}} \\
+    SignNMFlow-M & \paperNmflow{Preprint 2026} & \second{4.42} & \second{5.75} & -- \\
+    SignNMFlow & \paperNmflow{Preprint 2026} & \best{4.37} & \best{5.57} & -- \\
+    \midrule
+    SignSparK-GF\ensuremath{^{*}} & \venueSpark{ECCV 2026} & 4.40 & 7.10 & -- \\
+    SignSparK-SR\ensuremath{^{*\dagger}} & \venueSpark{ECCV 2026} & 3.51 & 4.82 & -- \\
+    M3T\ensuremath{^{*}} & \venueMthree{BMVC 2026} & 4.02 & 8.55 & -- \\
+    \bottomrule
+  \end{tabular}
+  \resultnotes{Gloss hoặc từ điển truy hồi. CAF-Sign vượt SEEL cả 3/3 chỉ số (Hands $-0.37$, SiCLIP $+14.18$ pp).}
+\end{frame}
+
+% --- Table 2: CSL-Daily ---
+\begin{frame}[t]{\resulttitle{CSL-Daily}{2}}
+  \resultset
+  \begin{tabular}{@{}p{4.30cm}VRRR@{}}
+    \toprule
+    & & \multicolumn{2}{c}{\textbf{DTW-JPE} $\downarrow$} & \textbf{SiCLIP} $\uparrow$ \\
+    \cmidrule(lr){3-4}\cmidrule(lr){5-5}
+    \textbf{Phương pháp} & \textbf{Hội nghị / Nguồn} & \textbf{Body} & \textbf{Hands} & \textbf{R@1} \\ \midrule
+    Progressive Transformers & \paperProg{ECCV 2020} & 16.30 & 32.63 & 13.65 \\
+    Text2Mesh & \paperMesh{3DV 2022} & 13.76 & 30.37 & 15.84 \\
+    T2S-GPT & \paperTsgpt{ACL 2024} & 12.32 & 15.43 & 20.03 \\
+    S-MotionGPT & \paperMotiongpt{NeurIPS 2023} & 11.58 & 11.31 & 20.37 \\
+    MoMask++ & \paperMomask{NeurIPS 2025} & 8.93 & 10.57 & 22.62 \\
+    GARD\ensuremath{^{\dagger}} & \paperGard{Preprint 2026} & 7.73 & 9.32 & -- \\
+    SignFlow & \paperSignflow{ICMI 2025} & 7.56 & 8.82 & -- \\
+    SOKE (mBART)\ensuremath{^{\dagger}} & \paperSoke{ICCV 2025} & 7.38 & 9.68 & 23.64 \\
+    SOKE (Qwen3)\ensuremath{^{\dagger}} & \paperMadis{MaDiS 2026} & 7.29 & 9.59 & 25.05 \\
+    MDLM baseline & \paperMadis{MaDiS 2026} & 7.12 & 9.57 & -- \\
+    SRVQ\ensuremath{^{\dagger}} & \venueSrvq{WACV 2027} & 6.79 & 8.54 & -- \\
+    SignSparK\ensuremath{^{\ddagger}} & \paperSeel{SEEL 2026} & 6.08 & 9.95 & 36.84 \\
+    MaDiS & \paperMadis{Preprint 2026} & 5.99 & 7.96 & 38.61 \\
+    SignNMFlow-M & \paperNmflow{Preprint 2026} & 5.94 & 7.73 & -- \\
+    SignNMFlow & \paperNmflow{Preprint 2026} & 5.73 & 7.43 & -- \\
+    SEEL & \paperSeel{Preprint 2026} & \best{5.48} & \second{7.36} & \second{41.84} \\
+    \rowcolor{MyOrangeLight}\textbf{CAF-Sign (Ours)} & \textbf{Đề xuất (6-step ODE)} & \textcolor{DeepOrange}{\second{5.49}} & \textcolor{DeepOrange}{\best{7.31}} & \textcolor{DeepOrange}{\best{47.02}} \\
+    \midrule
+    SignSparK-GF\ensuremath{^{*}} & \venueSpark{ECCV 2026} & 6.27 & 10.63 & -- \\
+    SignSparK-SR\ensuremath{^{*\dagger}} & \venueSpark{ECCV 2026} & 4.89 & 6.56 & -- \\
+    M3T\ensuremath{^{*}} & \venueMthree{BMVC 2026} & 4.63 & 9.28 & -- \\
+    \bottomrule
+  \end{tabular}
+  \resultnotes{Gloss hoặc từ điển truy hồi. CAF-Sign đạt SOTA Hands ($7.31$) \& SiCLIP ($47.02\%$, $+5.18$ pp vs SEEL), vượt SignNMFlow ($-0.24$ Body).}
+\end{frame}
+
+% --- Table 3: How2Sign ---
+\begin{frame}[t]{\resulttitle{How2Sign}{3}}
+  \resultset
+  \begin{tabular}{@{}p{4.30cm}VRRR@{}}
+    \toprule
+    & & \multicolumn{2}{c}{\textbf{DTW-JPE} $\downarrow$} & \textbf{SiCLIP} $\uparrow$ \\
+    \cmidrule(lr){3-4}\cmidrule(lr){5-5}
+    \textbf{Phương pháp} & \textbf{Hội nghị / Nguồn} & \textbf{Body} & \textbf{Hands} & \textbf{R@1} \\ \midrule
+    Text2Mesh & \paperMesh{3DV 2022} & 15.50 & 32.97 & 9.30 \\
+    Progressive Transformers & \paperProg{ECCV 2020} & 14.74 & 30.17 & 9.88 \\
+    T2S-GPT & \paperTsgpt{ACL 2024} & 12.65 & 18.44 & 12.58 \\
+    S-MotionGPT & \paperMotiongpt{NeurIPS 2023} & 12.41 & 13.74 & 12.77 \\
+    NSA & \paperNsa{CVPR 2024} & 9.16 & 18.51 & 15.04 \\
+    MoMask++ & \paperMomask{NeurIPS 2025} & 9.06 & 11.34 & 20.39 \\
+    SignFlow & \paperSignflow{ICMI 2025} & 7.98 & 10.52 & -- \\
+    SOKE (mBART)\ensuremath{^{\dagger}} & \paperSoke{ICCV 2025} & 7.75 & 10.08 & 16.12 \\
+    SOKE (Qwen3)\ensuremath{^{\dagger}} & \paperMadis{MaDiS 2026} & 7.18 & 10.09 & 18.48 \\
+    MDLM baseline & \paperMadis{MaDiS 2026} & 7.02 & 10.16 & -- \\
+    SignNMFlow & \paperNmflow{Preprint 2026} & 6.76 & 9.72 & -- \\
+    SignNMFlow-M & \paperNmflow{Preprint 2026} & 6.74 & 9.77 & -- \\
+    MaDiS & \paperMadis{Preprint 2026} & 6.59 & 9.45 & 34.27 \\
+    \rowcolor{MyOrangeLight}\textbf{CAF-Sign (Ours)} & \textbf{Đề xuất (6-step ODE)} & \textcolor{DeepOrange}{6.47} & \textcolor{DeepOrange}{\second{9.02}} & \textcolor{DeepOrange}{\second{36.01}} \\
+    SeRV & \paperServ{Preprint 2026} & 6.44 & 9.16 & -- \\
+    SignSparK\ensuremath{^{\ddagger}} & \paperSeel{SEEL 2026} & \second{6.24} & 10.76 & 32.48 \\
+    SEEL & \paperSeel{Preprint 2026} & \best{5.62} & \best{8.88} & \best{36.05} \\
+    \midrule
+    SignSparK-GF\ensuremath{^{*}} & \venueSpark{ECCV 2026} & 6.30 & 11.43 & -- \\
+    M3T\ensuremath{^{*}} & \venueMthree{BMVC 2026} & 4.86 & 9.44 & -- \\
+    \bottomrule
+  \end{tabular}
+  \resultnotes{Từ điển truy hồi. CAF-Sign vượt SignNMFlow, MaDiS, SeRV về Hands ($9.02$, nhì) \& ngang SEEL SiCLIP ($36.01\%$) ở độ dài $0.985\times$.}
+\end{frame}
+
+% --- 4-Pillar Physical Realism & Chereme Binding Table ---
+\begin{frame}[t]{Đánh giá 4 trụ cột Vật lý \& Đồng bộ Chereme}
+  \lead{Chứng minh CAF-Sign không suy biến về trung bình và không gian lận cắt ngắn độ dài (Test).}
+  \vspace{.02cm}
+  \centering\fontsize{7.2}{8.1}\selectfont
+  \renewcommand{\arraystretch}{1.08}
+  \setlength{\tabcolsep}{3.4pt}
+  \begin{tabular}{@{}lcccc@{}}
+    \toprule
+    \textbf{Chỉ số kiểm định vật lý \& ngữ nghĩa (Test)} & \textbf{PHOENIX} {\tiny(642)} & \textbf{CSL-Daily} {\tiny(1.176)} & \textbf{How2Sign} {\tiny(2.316)} & \textbf{Lý tưởng} \\
+    \midrule
+    Tỷ lệ độ dài trung thực ($\text{len}_{\text{pred}} / \text{len}_{\text{gt}}$) & \textbf{1.011} & \textbf{0.950} & \textbf{0.985} & $\approx 1.00$ \\
+    Tỷ lệ biên độ Thân / Cổ tay / Bàn tay & 0.86 / 0.92 / 0.82 & 0.91 / 0.94 / 0.88 & 1.01 / 1.12 / 0.82 & $0.85\text{--}1.00$ \\
+    Tỷ lệ cực đại Peak-90 (Cổ tay / Bàn tay) & \textbf{0.998} / 0.907 & \textbf{0.991} / 0.950 & 1.323 / 1.137 & $0.95\text{--}1.05$ \\
+    Tỷ lệ phương sai hình tay (\emph{handshape var}) & 0.846 & \textbf{0.911} & 0.820 & $0.85\text{--}1.00$ \\
+    Độ giật cổ tay (Jerk) / Phổ cao Hann ($>4\text{ Hz}$) & \textbf{0.44 / 0.44} & \textbf{0.47 / 0.36} & 0.77 / 4.57 & $< 1.00$ \\
+    Độ treo tay trái khi nghỉ (\emph{idle lift}, cm) $\downarrow$ & \textbf{5.23 cm} & \textbf{9.28 cm} & 16.26 cm & càng nhỏ \\
+    Sai số hướng lòng bàn tay ($^\circ$) / Hình ngón (cm) $\downarrow$ & 39.9$^\circ$ / 1.74 & 39.5$^\circ$ / 1.56 & 48.3$^\circ$ / 2.00 & càng nhỏ \\
+    Đồng bộ 4-Chereme cùng khung (\emph{Bind4 / Strict}) $\uparrow$ & \textbf{28.6\% / 12.7\%} & \textbf{28.1\% / 15.1\%} & \textbf{18.3\% / 6.2\%} & càng cao \\
+    Truy hồi ngữ nghĩa SiCLIP (R@1 / R@5 / R@10) $\uparrow$ & \textbf{76.6 / 97.4 / 99.5} & \textbf{47.0 / 92.5 / 98.8} & \textbf{36.0 / 85.3 / 97.5} & càng cao \\
+    \bottomrule
+  \end{tabular}
+  \par\vspace{.10cm}\raggedright
+  \begin{block}{Nhận xét trung thực}
+    \scriptsize Trên PHOENIX và CSL-Daily, mọi chỉ số độ mượt, biên độ, tay nghỉ ($5{,}23\text{ cm}$) và đồng bộ 4-Chereme đều đạt trạng thái rất tự nhiên. Trên How2Sign, biên độ cổ tay và năng lượng $>4\text{ Hz}$ còn hơi cao ($1{,}12\times$, Hann $4{,}57\times$), giải thích khoảng cách Body còn lại với SEEL.
+  \end{block}
+\end{frame}

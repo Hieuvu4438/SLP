@@ -1,0 +1,186 @@
+% Section 2: Module 1 -- ArmChain-KinemaCodec & Continuous Anchor-GET
+
+\section{Mô-đun 1: ArmChain-KinemaCodec \& CA-GET}
+
+\begin{frame}{Vì sao cần Codec giải phẫu 6D-$SO(3)$?}
+  \lead{Biểu diễn phẳng 133 trục--góc (axis-angle) phá vỡ hình học xoay và đứt gãy chuỗi cánh tay.}
+  \vspace{.08cm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.48\textwidth}
+      \tier{Bốn hạn chế của biểu diễn SMPL-X thô}
+      \begin{enumerate}\setlength{\itemsep}{.08cm}\small
+        \item \textbf{Kỳ dị xoay axis-angle:} đạo hàm gián đoạn tại góc $\theta \approx 0$ và bọc góc $\pm\pi$.
+        \item \textbf{Đứt liên kết động học:} vai--khuỷu--cổ tay bị ghép chung vào một vector thân, làm sai lệch cánh tay đòn.
+        \item \textbf{Ngón tay dễ co rụp:} 15 khớp góc xoay ngón tay che lấp độ duỗi đầu ngón, độ xoè và điểm chạm ngón cái.
+        \item \textbf{Nhiễu dữ liệu:} mất tracking (zero-dropout) hai tay trong CSL-Daily làm nhiễu encoder.
+      \end{enumerate}
+    \end{column}
+    \begin{column}{.48\textwidth}
+      \tier{Giải pháp của ArmChain-KinemaCodec}
+      \begin{enumerate}\setlength{\itemsep}{.08cm}\small
+        \item \textbf{Xoay liên tục 6D-$SO(3)$ + Matrix-Direct FK:} giải mã trực tiếp ma trận xoay $R \in SO(3)^{41}$ không đi qua hàm Rodrigues kỳ dị.
+        \item \textbf{Luồng Arm-Chain $SE(3)$ chuyên biệt:} gom trọn chuỗi đòn--vai--khuỷu--cổ tay + 6 vector xương cánh tay + 7 landmark + khung lòng bàn tay $SO(3)$.
+        \item \textbf{Hình học ngón tay 13 chiều:} trích trực tiếp 5 độ duỗi đầu ngón, 4 khoảng xoè và 4 khoảng chụm ngón cái.
+        \item \textbf{Token thay thế dropout học được:} nhận diện khung zero-fill và loại khỏi loss tay.
+      \end{enumerate}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Kiến trúc 4 luồng ArmChain-KinemaCodec}
+  \lead{Bốn nhánh Encoder hình thang nén về latent 128 chiều (stride 4 = 160 ms), giải mã phân cấp.}
+  \vspace{.04cm}
+  \centering
+  \resizebox{.99\linewidth}{!}{%
+  \begin{tikzpicture}[font=\scriptsize]
+    % --- Inputs (Left) ---
+    \node[slatebox,text width=2.2cm,minimum height=0.68cm] (inB) at (0, 2.05) {\textbf{Thân / Đầu / Mặt}\\{\tiny 6D(4)+Jaw+Expr+3D}};
+    \node[orangebox,text width=2.2cm,minimum height=0.68cm] (inA) at (0, 0.72) {\textbf{Chuỗi cánh tay}\\{\tiny Sh--Elb--Wri+7LM+$SO(3)$}};
+    \node[tealbox,text width=2.2cm,minimum height=0.68cm] (inL) at (0,-0.62) {\textbf{Tay trái (L-Hand)}\\{\tiny 15$\times$6D + 13D Finger}};
+    \node[amberbox,text width=2.2cm,minimum height=0.68cm] (inR) at (0,-1.96) {\textbf{Tay phải (R-Hand)}\\{\tiny 15$\times$6D + 13D Finger}};
+
+    % --- Trapezoid Encoders (narrowing L -> R) ---
+    \drawencoder{2.65}{ 2.05}{1.7}{0.76}{0.48}{StreamSlateLight}{StreamSlate}{\textbf{Enc Thân}\\{\tiny Res+RoPE}}
+    \drawencoder{2.65}{ 0.72}{1.7}{0.76}{0.48}{MyOrangeLight}{MyOrange}{\textbf{Enc Cánh tay}\\{\tiny Res+RoPE}}
+    \drawencoder{2.65}{-0.62}{1.7}{0.76}{0.48}{StreamTealLight}{StreamTeal}{\textbf{Enc Tay L}\\{\tiny Res+RoPE}}
+    \drawencoder{2.65}{-1.96}{1.7}{0.76}{0.48}{StreamAmberLight}{StreamAmber}{\textbf{Enc Tay R}\\{\tiny Res+RoPE}}
+
+    % --- Cross-Chereme Fusion ---
+    \node[orangebox,text width=1.65cm,minimum height=4.45cm] (fuse) at (4.78,0.05)
+      {\textbf{Cross-}\\\textbf{Chereme}\\\textbf{Attention}\\[4pt]{\tiny $\times 2$ tầng}\\{\tiny khớp đồng bộ}\\{\tiny 4 bộ phận}\\{\tiny theo thời gian}};
+
+    % --- Color-coded 4-stream Latent Cylinder ---
+    \node[fill=StreamSlateLight,draw=StreamSlate,minimum width=1.35cm,minimum height=0.88cm,font=\tiny\bfseries,align=center] (zB) at (7.05, 1.48) {$z_{\text{body}}$\\32-D};
+    \node[fill=MyOrangeLight,draw=MyOrange,minimum width=1.35cm,minimum height=0.88cm,font=\tiny\bfseries,align=center] (zA) at (7.05, 0.54) {$z_{\text{arm}}$\\32-D};
+    \node[fill=StreamTealLight,draw=StreamTeal,minimum width=1.35cm,minimum height=0.88cm,font=\tiny\bfseries,align=center] (zL) at (7.05,-0.40) {$z_{\text{lh}}$\\32-D};
+    \node[fill=StreamAmberLight,draw=StreamAmber,minimum width=1.35cm,minimum height=0.88cm,font=\tiny\bfseries,align=center] (zR) at (7.05,-1.34) {$z_{\text{rh}}$\\32-D};
+    \node[font=\tiny\bfseries,text=DeepOrange,above=5pt of zB] {Latent $z \in \mathbb{R}^{M\times 128}$};
+
+    % --- Global Temporal Decoder Trunk ---
+    \node[bluebox,text width=1.65cm,minimum height=4.1cm] (dtr) at (9.15,0.05)
+      {\textbf{Global}\\\textbf{RoPE}\\\textbf{Decoder}\\[4pt]{\tiny 4 khối}\\{\tiny Transformer}\\{\tiny (512-D)}};
+
+    % --- Hierarchical Trapezoid Decoders (expanding L -> R) ---
+    \drawdecoder{11.65}{ 2.05}{1.8}{0.48}{0.76}{StreamSlateLight}{StreamSlate}{\textbf{Dec Thân}\\{\tiny Cổ, Đầu, Mặt}}
+    \drawdecoder{11.65}{ 0.72}{1.8}{0.48}{0.76}{MyOrangeLight}{MyOrange}{\textbf{Dec Cánh tay}\\{\tiny Vai--Khuỷu--Cổ tay}}
+    \drawdecoder{11.65}{-0.62}{1.8}{0.48}{0.76}{StreamTealLight}{StreamTeal}{\textbf{Dec Tay L}\\{\tiny 15 khớp 6D}}
+    \drawdecoder{11.65}{-1.96}{1.8}{0.48}{0.76}{StreamAmberLight}{StreamAmber}{\textbf{Dec Tay R}\\{\tiny 15 khớp 6D}}
+
+    % --- Matrix-Direct SMPL-X FK ---
+    \node[fkblock,text width=1.65cm,minimum height=4.25cm] (fk) at (14.0,0.05)
+      {\textbf{Matrix-}\\\textbf{Direct}\\\textbf{SMPL-X}\\\textbf{FK}\\[4pt]{\tiny $R \in SO(3)^{41}$}\\{\tiny $\downarrow$}\\{\tiny Khớp 3D}\\{\tiny \& Pose 133}};
+
+    % --- Arrows ---
+    \foreach \s/\y in {inB/2.05, inA/0.72, inL/-0.62, inR/-1.96} {
+      \draw[dataarrow] (\s.east) -- (1.80,\y);
+      \draw[dataarrow] (3.50,\y) -- (fuse.west |- 0,\y);
+    }
+    \draw[stagearrow] (fuse.east |- zB) -- (zB.west);
+    \draw[stagearrow] (fuse.east |- zA) -- (zA.west);
+    \draw[stagearrow] (fuse.east |- zL) -- (zL.west);
+    \draw[stagearrow] (fuse.east |- zR) -- (zR.west);
+
+    \draw[stagearrow] (zB.east) -- (dtr.west |- zB);
+    \draw[stagearrow] (zA.east) -- (dtr.west |- zA);
+    \draw[stagearrow] (zL.east) -- (dtr.west |- zL);
+    \draw[stagearrow] (zR.east) -- (dtr.west |- zR);
+
+    \foreach \y in {2.05, 0.72, -0.62, -1.96} {
+      \draw[stagearrow] (dtr.east |- 0,\y) -- (10.75,\y);
+      \draw[stagearrow] (12.55,\y) -- (fk.west |- 0,\y);
+    }
+    % Hierarchical conditioning arrows (Torso -> Arm -> Hands)
+    \draw[fbarrow] (11.65,1.65) -- (11.65,1.12);
+    \draw[fbarrow] (11.65,0.32) -- (11.65,-0.22);
+    \draw[fbarrow] (11.65,-1.02) -- (11.65,-1.56);
+  \end{tikzpicture}}
+  \par\vspace{.10cm}\raggedright\footnotesize
+  \textbf{Thiết kế phân cấp sinh học:} Không có kết nối tắt từ encoder sang decoder. Nhánh giải mã cánh tay nhận điều kiện từ $(z_{\text{body}}, z_{\text{arm}})$; hai nhánh bàn tay nhận điều kiện từ $(z_{\text{arm}}, z_{\text{lh/rh}})$ để khớp chặt tư thế cánh tay và hình tay.
+\end{frame}
+
+\begin{frame}{Hàm mục tiêu Codec \& Kiểm chứng Oracle}
+  \lead{Huấn luyện trực tiếp bằng hình học 3D qua Matrix-Direct FK thay vì chỉ tái tạo góc quay.}
+  {\small
+  \begin{align*}
+    \mathcal{L}_{\mathrm{codec}}
+    &= \mathcal{L}_{\mathrm{SO(3)}} + \lambda_{\mathrm{body}}\mathcal{L}_{\mathrm{body}}
+     + \lambda_{\mathrm{arm}}\mathcal{L}_{\mathrm{arm\text{-}chain}}
+     + \lambda_{\mathrm{lm}}\mathcal{L}_{\mathrm{landmarks}} \\
+    &\quad + \lambda_{\mathrm{palm}}\mathcal{L}_{\mathrm{palm\text{-}SO(3)}}
+     + \lambda_{\mathrm{hand}}\bigl(\mathcal{L}_{\mathrm{canon}} + \mathcal{L}_{\mathrm{finger\text{-}13D}}\bigr)
+     + \lambda_{\mathrm{vel}}\mathcal{L}_{\mathrm{vel}}
+  \end{align*}}
+  \vspace{-.12cm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.59\textwidth}
+      \tier{Cổng kiểm định Oracle (cùng kích thước latent 128-D)}
+      \par\smallskip
+      {\fontsize{7.2}{8.4}\selectfont
+      \renewcommand{\arraystretch}{1.12}
+      \setlength{\tabcolsep}{2.8pt}
+      \begin{tabular}{@{}llccc@{}}
+        \toprule
+        \textbf{Bộ dữ liệu} & \textbf{Codec (128-D)} & \textbf{Body} $\downarrow$ & \textbf{PA-H} $\downarrow$ & \textbf{SiCLIP} $\uparrow$ \\
+        \midrule
+        \multirow{2}{*}{PHOENIX} & Flat Pose Codec & 0.679 & 0.223 & 66.67\% \\
+        & \cellcolor{MyOrangeLight}\textbf{ArmChain Codec} & \cellcolor{MyOrangeLight}\textbf{0.522} {\tiny(-23\%)} & \cellcolor{MyOrangeLight}\textbf{0.210} {\tiny(-6\%)} & \cellcolor{MyOrangeLight}64.93\% \\
+        \midrule
+        \multirow{2}{*}{CSL-Daily} & Flat Pose Codec & 0.632 & 0.196 & -- \\
+        & \cellcolor{MyOrangeLight}\textbf{ArmChain Codec} & \cellcolor{MyOrangeLight}\textbf{0.501} {\tiny(-21\%)} & \cellcolor{MyOrangeLight}\textbf{0.182} {\tiny(-7\%)} & \cellcolor{MyOrangeLight}-- \\
+        \midrule
+        \multirow{2}{*}{How2Sign} & Flat Pose Codec & 0.713 & 0.322 & 35.13\% \\
+        & \cellcolor{MyOrangeLight}\textbf{ArmChain Codec} & \cellcolor{MyOrangeLight}\textbf{0.527} {\tiny(-26\%)} & \cellcolor{MyOrangeLight}\textbf{0.291} {\tiny(-10\%)} & \cellcolor{MyOrangeLight}\textbf{35.19\%} \\
+        \bottomrule
+      \end{tabular}}
+    \end{column}
+    \begin{column}{.38\textwidth}
+      \tier{Chi tiết kỹ thuật quan trọng}
+      \begin{itemize}\setlength{\itemsep}{.06cm}\scriptsize
+        \item \textbf{Chịu nhiễu latent:} thêm nhiễu Gaussian $\sigma = 0{,}05$ vào $z$ lúc train để decoder ổn định khi nhận latent sinh từ Flow.
+        \item \textbf{Giảm mạnh lỗi thân \& tay:} giữ nguyên 128 chiều, chỉ nhờ tách 4 luồng giải phẫu đã giảm \textbf{21--26\%} lỗi Body và \textbf{6--10\%} PA-Hand trên cả 3 ngôn ngữ.
+        \item \textbf{Tốc độ bảo toàn:} tỷ lệ tốc độ tái tạo đạt $0{,}97\text{--}1{,}00\times$ GT.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Đồng tiến hóa Encoder liên tục (\emph{CA-GET})}
+  \lead{Thích ứng không gian latent của Encoder theo bộ sinh không cần STE, không gây trôi Decoder.}
+  \vspace{.04cm}
+  \centering
+  \resizebox{.96\linewidth}{!}{%
+  \begin{tikzpicture}[font=\scriptsize]
+    \node[slatebox,text width=1.9cm,minimum height=1.1cm] (x) at (0,0) {Pose thật\\$X \in \mathbb{R}^{T\times 133}$};
+    \drawencoder{2.55}{0}{1.75}{1.15}{0.72}{MyOrangeLight}{MyOrange}{\textbf{Encoder $E_\phi$}\\{\tiny(Đang học)}}
+    \node[amberbox,text width=2.2cm,minimum height=1.15cm] (mask) at (5.4,0) {\textbf{Trộn Mỏ neo}\\Giữ $z_\phi$ tại Anchor\\Nhiễu GP tại phần còn lại};
+    \node[frozenbox,text width=2.3cm,minimum height=1.15cm] (llm) at (8.4,0) {\textbf{Flow LLM $G$}\\{\tiny(Đóng băng trọng số,}\\{\tiny truyền input-grad)}};
+    \drawdecoder{11.2}{0}{1.75}{0.72}{1.15}{StreamBlueLight}{StreamBlue!75}{\textbf{Decoder $D$}\\{\tiny(Đóng băng)}}
+    \node[lossbox,text width=2.0cm,minimum height=1.15cm] (lget) at (13.75,0) {\textbf{Loss 3D FK}\\$\mathcal{L}_{\mathrm{GET\text{-}3D}}(\tilde{X}, X)$};
+
+    % Reconstruction anchor branch (top)
+    \node[lossbox,text width=2.4cm,minimum height=0.72cm] (lrec) at (6.9,1.55) {\textbf{Neo tái tạo + Drift}\\$\mathcal{L}_{\mathrm{rec}} + \lambda_d \|z_\phi - z_0\|_2^2$};
+
+    \draw[dataarrow] (x.east) -- (1.67,0);
+    \draw[stagearrow] (3.42,0) -- node[pos=0.65,above,font=\tiny]{$z_\phi$} (mask.west);
+    \draw[stagearrow] (mask.east) -- (llm.west);
+    \draw[stagearrow] (llm.east) -- node[above,font=\tiny]{$\hat{u}$} (10.32,0);
+    \draw[stagearrow] (12.08,0) -- (lget.west);
+
+    % Anchor to rec (tapped cleanly left of z_phi label!)
+    \draw[dataarrow] (3.65,0) |- (lrec.west);
+    \draw[dataarrow] (lrec.east) -| (11.2,0.58);
+
+    % Gradient path back ONLY to Encoder E_phi!
+    \draw[gradarrow] (lget.south) -- ++(0,-0.65) -| node[pos=0.25,below,font=\tiny\bfseries,text=GradRed]{Gradient 3D liên tục truyền qua $D$ và $G$ đóng băng về duy nhất $E_\phi$ (0 STE, 0 Jensen gap)} (2.55,-0.58);
+  \end{tikzpicture}}
+  \par\vspace{.02cm}
+  {\small\vspace{-.10cm}
+  \[
+    \mathcal{L}_{\mathrm{CA\text{-}GET}}(\phi)
+    = \mathcal{L}_{\mathrm{rec}}\bigl(D(E_\phi(X)), X\bigr)
+    + \lambda_{\mathrm{get}}\,\mathcal{L}_{\mathrm{3D\text{-}FK}}\bigl(D(u_\phi), X\bigr)
+    + \lambda_{\mathrm{drift}}\,\|E_\phi(X) - E_0(X)\|_2^2
+  \]\vspace{-.10cm}}
+  \raggedright\footnotesize
+  \textbf{Ưu điểm so với GET rời rạc (SEEL):} Vì latent của CAF-Sign \emph{liên tục}, gradient đi thẳng qua $G$ và $D$ đóng băng về $E_\phi$ với \textbf{sai lệch gradient bằng 0} (không xấp xỉ softmax hay STE), giúp $E_\phi$ nén chuyển động thành các mỏ neo mà bộ sinh dự đoán mượt và chính xác nhất.
+\end{frame}
