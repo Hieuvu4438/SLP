@@ -56,5 +56,14 @@ third_party/SignSparK_BT/
 # Independent upstream checkout for FlashMo research.
 third_party/FlashMo/
 
+# Independent upstream checkout for MotionBERT.
+third_party/MotionBERT/
+
 # Local reference PDFs (never commit large paper PDFs)
 methods/motion_alignment/docs/papers/
+/docs/slp_redesign/sources/*.pdf
+/methods/chereme_anchor_flow/docs/52259_When_Frequency_Meets_Sig.pdf
+
+# Generated local research previews and report build output
+/docs/slp_redesign/figures/*.mp4
+/report/SignRAE/B3/main.pdf
