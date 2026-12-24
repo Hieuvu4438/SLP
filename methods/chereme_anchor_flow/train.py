@@ -1042,6 +1042,15 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
     part_w = part_w / part_w.mean()
     uniform = bool(args.uniform_only or ck0.get("uniform_only", False))
 
+    ses = None  # CAF-SES: optional sign-level supervision, training only
+    if args.ses_arm:
+        from .ses.loss import SignLoss
+
+        ses = SignLoss(
+            args.ses_arm, train, torch.load(args.ses_windows, map_location="cpu", weights_only=False), dev,
+            ratio=float(args.ses_ratio), reader=args.ses_reader, seed=int(args.seed), balance=float(args.ses_balance),
+        )
+
     def _decode_s2(y_gen: Tensor, pm: Tensor, s2m: Tensor) -> dict[str, Tensor]:
         dec = codec.decode(scale.inverse(y_gen, pm), pm, fk)
         pr_r = dec.rot41.float()[:, 0::2]
@@ -1142,6 +1151,11 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
             bsz, m_len, dim = y.shape
             pmf = pm.float()
             gst = unpack_chereme_state(s3)
+            if int(args.ckpt_above) > 0:  # checkpoint only the batches that would not fit
+                if m_len + tids.shape[1] > int(args.ckpt_above):
+                    llm.qwen.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+                else:
+                    llm.qwen.gradient_checkpointing_disable()
 
             with torch.amp.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=(dev.type == "cuda")):
                 td_tr = None
@@ -1201,6 +1215,8 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
 
                 # Backward rollout losses first so peak VRAM stays low and MoT mot_mask shapes are 100% grad-ckpt safe!
                 loss_roll = l_dtw + l_rep + float(args.env_weight) * l_env + float(args.sem_weight) * l_sem
+                if ses is not None:
+                    loss_roll = loss_roll + ses(st_ab, gst2, s2m2, ix, y_ab, l_dtw)
             (loss_roll / accum).backward()
 
             with torch.amp.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=(dev.type == "cuda")):
@@ -1267,6 +1283,8 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
 
         torch.nn.utils.clip_grad_norm_(qwen_p + head_p + dec_p, 1.0)
         opt.step()
+        if ses is not None:
+            ses.step()
 
         with torch.no_grad():
             if l2sp_ref:
@@ -1283,12 +1301,13 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
                     dec_ema_shadow[n].mul_(ema_d).add_(p.detach().float(), alpha=1.0 - ema_d)
 
         if (step + 1) % 100 == 0 and (step + 1) % int(args.interval) != 0:
-            print(f"s4[{args.corpus}] step={step+1:4d} dtw={tdtw:.4f} rep={trep:.4f} env={tenv:.4f} sem={tsem:.4f} fl={tfl:.4f} ({time.monotonic()-t0:.1f}s)", flush=True)
+            print(f"s4[{args.corpus}] step={step+1:4d} dtw={tdtw:.4f} rep={trep:.4f} env={tenv:.4f} sem={tsem:.4f} fl={tfl:.4f} ({time.monotonic()-t0:.1f}s)" + (f" ses={ses.log}" if ses is not None else ""), flush=True)
 
         if (step + 1) % int(args.interval) == 0 or step + 1 == int(args.steps):
             vdtw, vdyn, vaw, vahw = _eval_val()
             vscore = vdtw + 0.25 * vdyn
-            if vscore < best_val:
+            snap = args.save_every > 0 and (step + 1) % args.save_every == 0 and step + 1 < int(args.steps)
+            if snap or ((step + 1 == int(args.steps)) if args.save_last else (vscore < best_val)):
                 best_val = vscore
                 best_step = step + 1
                 bk = _swap_ema(True)
@@ -1304,7 +1323,7 @@ def cmd_train_stage4(args: argparse.Namespace) -> None:
                 if args.co_adapt_decoder:
                     save_payload["codec"] = {k: v.detach().cpu().clone() for k, v in codec.state_dict().items()}
                     save_payload["codec_cfg"] = codec.config_dict()
-                atomic_save(save_payload, args.out_dir / f"{args.out_name}.pt")
+                atomic_save(save_payload, args.out_dir / f"{args.out_name}{f'_{step + 1}' if snap else ''}.pt")
                 _swap_ema(False, bk)
             print(
                 f"s4[{args.corpus}] step={step+1:4d} dtw={tdtw:.4f} rep={trep:.4f} env={tenv:.4f} sem={tsem:.4f} "
@@ -1524,6 +1543,14 @@ def main() -> None:
     p4.add_argument("--dec-rec-weight", type=float, default=0.30)
     p4.add_argument("--grad-ckpt", action="store_true")
     p4.add_argument("--seed", type=int, default=0)
+    p4.add_argument("--ckpt-above", type=int, default=0, help="checkpoint only batches with more text+motion tokens than this")
+    p4.add_argument("--save-last", action="store_true", help="save the final EMA weights, no selection on validation clips")
+    p4.add_argument("--save-every", type=int, default=0, help="with --save-last: also keep EMA snapshots every this many steps (a multiple of --interval)")
+    p4.add_argument("--ses-arm", default="", help="sign-level loss, see ses/loss.py; empty = off")
+    p4.add_argument("--ses-windows", type=Path, default=None)
+    p4.add_argument("--ses-reader", type=Path, default=None)
+    p4.add_argument("--ses-balance", type=float, default=0.5, help="frequency exponent of the per-sign weight; 0 weighs every use the same")
+    p4.add_argument("--ses-ratio", type=float, default=0.15, help="gradient norm of the sign loss over that of the DTW loss")
 
     pe = sub.add_parser("eval-val")
     pe.add_argument("--codec-pt", type=Path, required=True)
