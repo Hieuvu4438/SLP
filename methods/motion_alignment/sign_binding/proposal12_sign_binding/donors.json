@@ -1,0 +1,17 @@
+{
+  "phoenix": {
+    "groups": 42,
+    "clips": 285,
+    "largest": 63
+  },
+  "csl": {
+    "groups": 6533,
+    "clips": 18354,
+    "largest": 6
+  },
+  "how2sign": {
+    "groups": 208,
+    "clips": 416,
+    "largest": 2
+  }
+}

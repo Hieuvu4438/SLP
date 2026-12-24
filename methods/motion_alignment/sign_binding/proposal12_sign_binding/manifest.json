@@ -1,0 +1,55 @@
+{
+  "commits": {
+    ".": "f73eb44f3ec49c1d7b9851c547fa409817ec8f0f",
+    "third_party/MaDiS": "071828ea1b94530dc7ff0a6c009c0a7c6d1f0784",
+    "third_party/SOKE": "5cbc55d84b5a7cbf05a9cf020c468052e8d94d00"
+  },
+  "torch": "2.11.0+cu128",
+  "numpy": "2.2.6",
+  "gpu": "NVIDIA RTX 5880 Ada Generation",
+  "corpora": {
+    "phoenix": {
+      "n": 519,
+      "ids_hash": "9ecfcf0153f366a35e5340e4c7895129246991711fd36c69042584790b985a1f",
+      "body_hand_R1_diff_vs_archived_val": [
+        3.225122213734721e-08,
+        -1.0442053532955242e-07,
+        0.0
+      ]
+    },
+    "csl": {
+      "n": 1077,
+      "ids_hash": "3174a00f3c995586b293bee23310938e6a48bea1428124de5ed697e283dea756",
+      "body_hand_R1_diff_vs_archived_val": [
+        5.0693089725939444e-08,
+        -5.2296148744801485e-08,
+        0.0
+      ]
+    },
+    "how2sign": {
+      "n": 1722,
+      "ids_hash": "6f5a633bfa3d31d8daa3629ce38ae014d8dbba954c196c5f955cd2558e95d745",
+      "body_hand_R1_diff_vs_archived_val": [
+        2.8944086238880118e-08,
+        -7.367894383492057e-08,
+        0.0
+      ]
+    }
+  },
+  "sha256": {
+    "outputs/motion_alignment/unipropflow/uni_codec_cget.pt": "5a2b3676bc54bcd914e8f9b847a0367964dbafb427584f086d06b59c7cdcc3fd",
+    "third_party/MaDiS/hf_assets/siclip.ckpt": "bddb5a789951af7c9a9fa22a3e75f7b96f0327e229edb0d12ccd669280988a94",
+    "outputs/motion_alignment/bidiflow_llm/phoenix/bidiflow_qwen_phoenix_s2.pt": "8f0a761a31fd8b4ea3f3421dfd17dc53a741723811446d01fc0657810fd98fa5",
+    "outputs/motion_alignment/phase_v2/a4.npz": "89ee0f829679ddd99492fb8f690399e564abaf4f61f37217f1d1e024a72bae63",
+    "outputs/motion_alignment/phase_v2/p07.npz": "185bf5277d9a06112c9ab4c812aebe08e692081b13113a431be45faf02e2b7ce",
+    "outputs/motion_alignment/proposal12_val/phoenix.npz": "3a86d8a36be8326bc5ef335d79edb19f9c60b1d5267c8483d300e49fcdf14b74",
+    "outputs/motion_alignment/bidiflow_llm/csl/bidiflow_qwen_csl_s2_v2.pt": "e60de3c07f6a01c6dc9b36a5e5702d4065ce71e053cbff764ba804ae0ed37745",
+    "outputs/motion_alignment/a4p5_csl_h2s_20261217/source/outputs/runs/csl_frozen_a4_val/motion_alignment/seed0_20261217-150132-229161/predictions.npz": "025b7d4d697873c95eb8b542ccfe92a9321b71e3e9933efa08c24296f0fa9abe",
+    "outputs/motion_alignment/a4p5_csl_h2s_20261217/source/outputs/runs/csl_frozen_planner5_val/motion_alignment/seed0_20261217-150132-368283/predictions.npz": "2437a480a580242f18da54a235547b17c6b71b99d7d940495a289d83a87a0a45",
+    "outputs/motion_alignment/proposal12_val/csl.npz": "36b0c5cbf719844ec3706ce05d3872f8077286e0f3ca0223ed0fa879c982e93b",
+    "outputs/motion_alignment/bidiflow_llm/how2sign/bidiflow_qwen_h2s_s2.pt": "22534e92ce78c15bf6d9f231e7bebebd9fafd1cc4de92388cdd0617537993ca2",
+    "outputs/motion_alignment/a4p5_csl_h2s_20261217/source/outputs/runs/how2sign_frozen_a4_val/motion_alignment/seed0_20261218-021434-059272/predictions.npz": "320a9d3e11760d893021669935be8c42283e47564d6e48160f6c08328f4ceadc",
+    "outputs/motion_alignment/a4p5_csl_h2s_20261217/source/outputs/runs/how2sign_frozen_planner5_val/motion_alignment/seed0_20261218-021434-197382/predictions.npz": "3560e0ef4864e29122e90405eb33dfbdbe1ed592b05f3d6d112bf58e5c7da796",
+    "outputs/motion_alignment/proposal12_val/how2sign.npz": "b51add42d229b8f55d7e4f51302e64f8893663d549fcb458e6044158cf217fa7"
+  }
+}
