@@ -499,25 +499,31 @@ def chereme_bound_soft_dtw_divergence(
     lref = float(length_scale_ref)
     len_w = (lengths.to(device=dev, dtype=torch.float32) / lref).clamp(0.5, 2.5) if lref > 0.0 else None
 
-    def _div(xy: Tensor, xx: Tensor, yy: Tensor) -> Tensor:
-        sd_vec = (
-            banded_soft_dtw(xy, lengths, gamma=gamma, band=eff_band)
-            - 0.5 * (banded_soft_dtw(xx, lengths, gamma=gamma, band=eff_band) + banded_soft_dtw(yy, lengths, gamma=gamma, band=eff_band))
-        ).clamp_min(0.0)
+    # One recursion over all cost matrices: same values as separate calls, about 10x fewer kernels
+    mats = [c_xy_w, c_xx, c_yy_w]
+    if part_aux_weight > 0.0:
+        mats += [cb_xy, cb_xx, cb_yy, ch_xy, ch_xx, ch_yy]
+        if float(finger_aux_share) > 0.0:
+            mats += [cf_xy, cf_xx, cf_yy]
+    sd_all = iter(banded_soft_dtw(torch.cat([q.float() for q in mats]), lengths.repeat(len(mats)), gamma=gamma, band=eff_band).chunk(len(mats)))
+
+    def _div(xy: Tensor) -> Tensor:
+        d_xy, d_xx, d_yy = next(sd_all), next(sd_all), next(sd_all)
+        sd_vec = (d_xy - 0.5 * (d_xx + d_yy)).clamp_min(0.0)
         sd = (sd_vec * len_w).mean() if len_w is not None else sd_vec.mean()
         if ew > 0.0:
             return (1.0 - ew) * sd + ew * exact_danskin_dtw(xy, lengths, length_scale_ref=lref)
         return sd
 
-    sdtw_coupled = _div(c_xy_w, c_xx, c_yy_w)
+    sdtw_coupled = _div(c_xy_w)
     if part_aux_weight > 0.0:
-        sdtw_body = _div(cb_xy, cb_xx, cb_yy)
-        sdtw_hand = _div(ch_xy, ch_xx, ch_yy)
+        sdtw_body = _div(cb_xy)
+        sdtw_hand = _div(ch_xy)
         fs = float(finger_aux_share)
         bs = float(body_aux_share)
         hand_rem = max(0.0, 1.0 - bs)
         if fs > 0.0:
-            sdtw_fin = _div(cf_xy, cf_xx, cf_yy)
+            sdtw_fin = _div(cf_xy)
             # finger_aux_share splits ONLY the hand share (never steals from body_aux_share!)
             f_w = min(hand_rem, fs)
             hs_w = max(0.0, hand_rem - f_w)
