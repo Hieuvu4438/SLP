@@ -1,0 +1,12 @@
+{
+  "schema": "pdf_read_preflight/1",
+  "verdict": "PASS",
+  "file": "methods/chereme_anchor_flow/docs/52259_When_Frequency_Meets_Sig.pdf",
+  "sha256": "41fcac239ba05af54205d8f118d9e42786a4ab764d1ff050f16f482b3876fbda",
+  "declared_page_count": 20,
+  "enumerated_page_count": 20,
+  "reader_page_count": 20,
+  "warnings": [],
+  "generated_at": "2026-12-22T11:38:46.558454+00:00",
+  "tool": "pdf_read_preflight/1.0.0"
+}

@@ -1,0 +1,16 @@
+pairs, groups 280 280
+T mean gap 17.685714285714287 median gap 12.0
+P mean gap 0.0 median gap 0.0
+near_g mean gap 4.0142216875 median gap 2.595191
+near_p mean gap 0.9288532200000001 median gap 0.534136000000001
+R_up_g mean gap 3.808699437078571 median gap 3.3042567000000007
+R_up_p mean gap 0.4569219324821428 median gap 0.3360832500000004
+near_g col_0  False  True 
+row_0              
+False    141     43
+True      14     82
+near_p col_0  False  True 
+row_0              
+False    206      5
+True       4     65
+gap delta (-3.0853684675000004, -3.6371323522232144, -2.5606862541607143, 0.0001)

@@ -1,0 +1,49 @@
+f172f1a2b7dd83f2b6d4f5506b6ef8389216b1fe
+3.13.5 | packaged by Anaconda, Inc. | (main, Jun 12 2025, 16:09:02) [GCC 11.2.0] 12.8
+torch 2.11.0+cu128
+transformers 5.5.4
+smplx 0.1.28
+numpy 2.2.6
+pandas 2.3.3
+scipy 1.17.1
+scikit-learn 1.8.0
+numba 0.67.0
+phoenix body full audit minus archive 0.0001073234212780605
+phoenix hand full audit minus archive 0.00041847971053154964
+phoenix 189 body 4.8848403460617815 4.884840268419338
+phoenix 189 hand 5.713739753431076 5.713739702872836
+phoenix 189 body_step 3.6728122902720166 3.672812231894239
+phoenix 189 hand_step 4.274386645416552 4.274386617670393
+csl body full audit minus archive 0.00015422210582194396
+csl hand full audit minus archive 3.320730048184117e-05
+csl 339 body 3.39450779027411 3.3945077907916463
+csl 339 hand 4.5198968929564085 4.519897010199307
+csl 339 body_step 5.222319677344784 5.222319678140995
+csl 339 hand_step 5.769550072777541 5.769550230263642
+how2sign body full audit minus archive 0.00010072254904436306
+how2sign hand full audit minus archive 0.00044466348792226995
+how2sign 1347 body 14.710490681245654 14.71049019206875
+how2sign 1347 hand 21.921216212375462 21.921216717774335
+how2sign 1347 body_step 4.391191248133031 4.391191102110075
+how2sign 1347 hand_step 5.669612126211364 5.66961224889027
+outputs/chereme_anchor_flow/v20/caget/chereme_codec_caget.pt 257344e6a4b9d2385efdc3055c932dffd55d7e08b6dcc9176fda71a2afd1474b
+{'codec_cfg': {'stride': 4, 'latent_dims': [32, 32, 32, 32], 'enc_width': 256, 'dec_width': 512, 'heads': 8, 'dec_blocks': 4, 'dropout': 0.1, 'arm_chain_v2': True}}
+outputs/chereme_anchor_flow/v22/stage2/caf_v22_s2b_full.pt 6e7897de8292e2c1ed85e8817f14d7a8aab6f82c8e3bda4d39feba63f8cfc584
+{'llm_cfg': {'latent_dim': 128, 'train_mode': 'full_transformer', 'lora_r': 64, 'lora_alpha': 128.0, 'lora_dropout': 0.05, 'gp_ell': 1.15, 'use_proprio_feedback': False, 'proprio_dim': 124, 'use_lexical_phase': True, 'use_adaptive_anchors': False, 'pred_type': 'x1'}, 'uniform_only': False, 'step': 6000}
+outputs/chereme_anchor_flow/v23/stage4/phoenix/caf_v23_s4_phoenix.pt 112f4679ca5f417da28817656da48ee27cacd4df53d3b0363abff352cad87238
+{'llm_cfg': {'latent_dim': 128, 'train_mode': 'full_transformer', 'lora_r': 64, 'lora_alpha': 128.0, 'lora_dropout': 0.05, 'gp_ell': 1.15, 'use_proprio_feedback': True, 'proprio_dim': 124, 'use_lexical_phase': True, 'use_adaptive_anchors': False, 'pred_type': 'x1'}, 'uniform_only': False, 'step': 800, 'rollout_steps': 6}
+outputs/chereme_anchor_flow/v23/stage4/csl/caf_v23_s4_csl.pt 18509bc3b7173620ae9cf2cee6fd64b215c1ffc7194503707e7c6a93b37a105b
+{'llm_cfg': {'latent_dim': 128, 'train_mode': 'full_transformer', 'lora_r': 64, 'lora_alpha': 128.0, 'lora_dropout': 0.05, 'gp_ell': 1.15, 'use_proprio_feedback': True, 'proprio_dim': 124, 'use_lexical_phase': True, 'use_adaptive_anchors': False, 'pred_type': 'x1'}, 'uniform_only': False, 'step': 2400, 'rollout_steps': 6}
+outputs/chereme_anchor_flow/v23/stage4/how2sign/caf_v23_s4_how2sign.pt 36d07193960314515bbec9186279b1077ed64db5bc69fbca2006b1aef49b803d
+{'llm_cfg': {'latent_dim': 128, 'train_mode': 'full_transformer', 'lora_r': 64, 'lora_alpha': 128.0, 'lora_dropout': 0.05, 'gp_ell': 1.15, 'use_proprio_feedback': True, 'proprio_dim': 124, 'use_lexical_phase': True, 'use_adaptive_anchors': False, 'pred_type': 'x1'}, 'uniform_only': False, 'step': 1200, 'rollout_steps': 6}
+outputs/caf_audit14/phoenix_189.mp4 {'width': 1440, 'height': 900, 'r_frame_rate': '25/1', 'nb_frames': '112'}
+outputs/caf_audit14/phoenix_294.mp4 {'width': 1440, 'height': 900, 'r_frame_rate': '25/1', 'nb_frames': '136'}
+outputs/caf_audit14/phoenix_108.mp4 {'width': 1440, 'height': 900, 'r_frame_rate': '25/1', 'nb_frames': '156'}
+outputs/caf_audit14/csl_339.mp4 {'width': 1440, 'height': 900, 'r_frame_rate': '25/1', 'nb_frames': '64'}
+outputs/caf_audit14/csl_651.mp4 {'width': 1440, 'height': 900, 'r_frame_rate': '25/1', 'nb_frames': '160'}
+outputs/caf_audit14/csl_747.mp4 {'width': 1440, 'height': 900, 'r_frame_rate': '25/1', 'nb_frames': '108'}
+outputs/caf_audit14/csl_1053.mp4 {'width': 1440, 'height': 900, 'r_frame_rate': '25/1', 'nb_frames': '88'}
+outputs/caf_audit14/how2sign_1347.mp4 {'width': 1440, 'height': 900, 'r_frame_rate': '24/1', 'nb_frames': '308'}
+outputs/caf_audit14/how2sign_197.mp4 {'width': 1440, 'height': 900, 'r_frame_rate': '24/1', 'nb_frames': '192'}
+outputs/caf_audit14/how2sign_269.mp4 {'width': 1440, 'height': 900, 'r_frame_rate': '24/1', 'nb_frames': '208'}
+outputs/caf_audit14/how2sign_343.mp4 {'width': 1440, 'height': 900, 'r_frame_rate': '24/1', 'nb_frames': '176'}
