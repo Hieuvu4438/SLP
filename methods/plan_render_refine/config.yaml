@@ -1,0 +1,99 @@
+# Plan -> render -> refine. Every value was chosen on training folds or validation, never on test.
+eval:
+  metrics: [soke_dtw_jpe_all, soke_dtw_jpe_body, soke_dtw_jpe_hand,
+            soke_dtw_pa_jpe_all, soke_dtw_pa_jpe_body, soke_dtw_pa_jpe_hand,
+            soke_dtw_pa_jpe_body_ua, soke_speed_ratio_body, soke_speed_ratio_hand]
+  primary_metric: soke_dtw_jpe_hand
+  higher_is_better: false
+
+train:
+  deterministic: false         # cuDNN autotuning; seeds are still fixed
+
+method:
+  device: auto
+  language_model: facebook/mbart-large-cc25
+  plan: auto                   # what is rendered in order; no gloss is read by the first four
+                               #   words  content words of the sentence, as spoken
+                               #   self   signs named by the data themselves (names.py)
+                               #   auto   self if the sentences were signed at least twice on average, so that one clip can
+                               #          confirm what another one shows; else words
+                               #   whole  no plan, the renderer reads the sentence only
+                               #   gloss  annotated signs, needs gloss in training
+  windows: null                # file with the signs' frames per training clip ({corpus} is replaced); null = read them off the motion
+  signer_labels: true          # who signs the training clips is known in training (never at inference); false = nobody knows
+  debug_limit: null            # first N training clips, for smoke runs
+  save_planner: false          # 0.7 GB per fold; needed to decode other sentences later without training again
+  trained: null                # folder of a finished run: its networks are loaded instead of trained (another `decode`)
+  again: null                  # with `trained`: refiner = train the refiner again; renderer = the renderers and the refiner, on
+                               # the signs and plans of the finished run; nets = only the renderers that it lacks (`renderer.nets`)
+
+  reader: {epochs: 40, batch: 32}
+
+  names:                       # plan: self or words
+    least: 5                   # names of fewer training clips have no entry of their own, only their meaning
+    meaning: true              # every planned sign also gets the language-model state of its word in the sentence
+    hide: 0.15                 # share of the entries hidden in training, so that the meaning is learned
+    discover: {rounds: 3, folds: 3, epochs: 16, apart: 2, strong: 0.6, weak: 0.3, near: 0.35}   # plan: self; two signs begin
+                               # at least 2 x 4 frames from each other; the last three say when two names are one sign
+
+  planner: {folds: 5, epochs: 12, batch: 32, lr: 3.0e-5, label_smoothing: 0.2}
+
+  renderer:
+    width: 512
+    layers: 8
+    heads: 8
+    dropout: 0.1
+    arms: true                 # signing pose + rest pose + probability of rest for each arm
+    shapes: 64                 # classes of hand shapes per hand, whose probabilities are rendered too; 0 = fingers are only averaged
+    text: false                # cross-attention to the sentence (always on unless plan = gloss)
+    nets: 2                    # renderers from different random starts, whose mean is shown
+    steps: 4000
+    batch: 64
+    lr: 3.0e-4                 # constant after the warm-up
+    warmup: 500
+    average: 0.5               # the weights are averaged over this last part of the steps; 0 = falling learning rate instead
+    predicted_plans: 0.5       # share of training clips rendered from the plan of a planner that has not seen them
+    hide_sign: 0.05
+    hide_signer: 0.15
+    hide_word: 0.1
+    weights: {pose: 1.0, joint: 1.0, choice: 1.0, speed: 1.0, state: 0.1, shape: 0.2, duration: 0.2}
+
+  refiner:
+    kind: transport            # transport = carries the rendering to real motion and is told nothing about the sentence |
+                               # sample    = draws a motion for the plan, the sentence and the signer (ablation: layers 8, folds 0, own 1)
+    folds: 2                   # so many more renderers, each trained without its part of the sentences, show the training clips: like
+                               # the renderings in use, these are of sentences that the renderer has not seen. 0 = the final renderer
+    own: 0.0                   # share of these renderings in the style of the clip's signer; the others are the mean of the signers
+    hide_signer: 0.3           # sample: share of the clips whose signer the refiner is not told, as for a new text
+    steady: 0.24               # the refiner's targets are low-passed at so many cycles per frame (6 Hz at 25 frames/s): the pose
+                               # tracker shakes above that; what a sign reader finds stays the same. 0 = as they are
+    start: 0.2                 # the flow starts at the rendering + this much noise, in units of the residual's spread (sample: 1)
+    width: 384                 # transport: two networks of this size, one for trunk, arms and face, one for the fingers
+    heads: 6
+    window: 16                 # steps of 2 frames that every step sees on both sides
+    layers: 6
+    steps: 4000                # 0 = no refiner
+    batch: 64
+    lr: 3.0e-4
+    warmup: 500
+    second: 0.25               # transport: a random share of the steps stands at a second noise level (Self-Flow); 0 = one level for the clip
+    weights: {pose: 1.0, joint: 1.0, speed: 1.0}
+
+  decode:
+    signer: share              # share = average over the training signers (text only) | hidden | <signer name>
+    share_power: 0.5           # weight of a signer = (share of the training clips) ** this; who signs a new text is not known
+    certain: true              # treat every planned sign as certain
+    gain: 1.0                  # restore the amplitude lost by averaging the signers (0 = off)
+    shape: 0.7                 # fingers: this share from the likeliest real hand shape, the rest from the rendered mean
+    cut: 0.2                   # probability above which a hand is shown as out of sight; null = mix by probability
+    refine_steps: 25           # 0 = the rendering as it is
+    slow: [1, 0, 0]            # Hz, for trunk + arms, fingers, face: movement slower than this stays as rendered, for the sentence does not
+                               # tell where and in which posture somebody signs. 0 = only the mean posture of the clip stays: as lively
+                               # as real motion, for the arms at a larger distance to the reference
+    meet: [0.12, 0.22]         # where the wrists come closer than this (metres: wholly, not at all), the slow movement of the arms is
+                               # transported too, as hands that meet in different places never meet in the mean; null = off
+    fade: 5                    # frames over which the motion returns to the rendering at both ends of a clip, where slow and fast cannot
+                               # be told apart (an arm that is being lowered would fall); 0 = off
+    tau: 0.7                   # sample: spread of the starting noise (1 = as trained, 0 = as rendered)
+    seed: 0
+    batch: 32

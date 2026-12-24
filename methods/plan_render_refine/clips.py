@@ -1,0 +1,134 @@
+"""Training clips as flat tensors on the device; batches are cut and time-stretched there without Python loops."""
+
+from __future__ import annotations
+
+import copy
+import gzip
+import pickle
+import re
+from collections import Counter
+from pathlib import Path
+
+import numpy as np
+import torch
+from scipy.signal import butter, sosfiltfilt
+from torch import Tensor
+
+START, END, WHOLE = "<s>", "</s>", "<clip>"
+FINGERS = (slice(30, 75), slice(75, 120))  # left, right
+
+
+def signers(corpus: str, names: list[str], root: str | Path) -> list[str]:
+    """signer of every TRAIN clip: from the training annotations (PHOENIX) or the clip name (CSL-Daily, How2Sign)"""
+    if corpus == "phoenix":
+        f = Path(root) / "phoenix14t.train"
+        with (gzip.open if f.read_bytes()[:2] == b"\x1f\x8b" else open)(f, "rb") as h:
+            who = {r["name"]: r["signer"] for r in pickle.load(h)}
+        return [who[n] for n in names]
+    found = [re.search(r"_P(\d+)_" if corpus == "csl" else r"-(\d+)-rgb", n) for n in names]
+    return [m.group(1) if m else "?" for m in found]
+
+
+def steady(x: np.ndarray, seen: np.ndarray, cut: float) -> np.ndarray:
+    """motion [T,133] without the shaking of the pose tracker: zero-phase low-pass at `cut` cycles per frame
+
+    The fingers are first carried across the frames in which the hand was not found [T,2]; there they keep their pose.
+    """
+    if len(x) < 16 or not cut:
+        return x
+    y, t = x.astype(np.float64), np.arange(len(x))
+    for s, u in enumerate(FINGERS):
+        k = np.flatnonzero(seen[:, s])
+        if 0 < len(k) < len(x):
+            y[:, u] = np.stack([np.interp(t, k, c) for c in y[k, u].T], 1)
+    y = sosfiltfilt(butter(2, 2 * cut, output="sos"), y, axis=0, padlen=min(12, len(x) - 1)).astype(np.float32)
+    for s, u in enumerate(FINGERS):
+        y[~seen[:, s], u] = x[~seen[:, s], u]
+    return y
+
+
+class Clips:
+    """x [N,133] normalised SOKE vectors, ok [N,2] hand found by the tracker, items = signs with their frames"""
+
+    def __init__(self, targets, texts: list[str], who: list[str], joints, unnormalise, device: str):
+        seqs = [np.asarray(t, np.float32) for t in targets]
+        self.len = np.array([len(s) for s in seqs])
+        self.off = np.r_[0, np.cumsum(self.len)]
+        x = torch.from_numpy(np.concatenate(seqs))
+        self.x = x.to(device)
+        self.ok = torch.cat([unnormalise(self.x[s : s + 65536])[:, 30:120].reshape(-1, 2, 45).abs().amax(-1) >= 1e-5 for s in range(0, len(x), 65536)])
+        self.texts, self.device, self.joints = texts, device, joints
+        self.signers = sorted(set(who))
+        self.signer = torch.tensor([self.signers.index(w) for w in who], device=device)
+        self.share = np.bincount(self.signer.cpu().numpy(), minlength=len(self.signers)) / len(who)
+        self.more: dict[str, Tensor] = {}  # further values per frame
+        self.shape: Tensor | None = None  # class of the shape of both hands per frame [N,2]
+
+    def steady(self, cut: float) -> Clips:
+        """the same clips without the shaking of the pose tracker"""
+        c, x, ok = copy.copy(self), self.x.cpu().numpy(), self.ok.cpu().numpy()
+        c.x = torch.from_numpy(np.concatenate([steady(x[a:b], ok[a:b], cut) for a, b in zip(self.off[:-1], self.off[1:])])).to(self.device)
+        return c
+
+    def moved(self, ids, x: list[Tensor], ok: list[Tensor], windows, signer: Tensor, **more: list[Tensor]) -> Clips:
+        """the sentences `ids` with other motion, items and signers; `more` = further values per frame"""
+        c, join = copy.copy(self), lambda v: torch.cat(v).to(self.device)
+        c.texts, c.len = [self.texts[i] for i in ids], np.array([len(v) for v in x])
+        c.off, c.x, c.ok, c.signer = np.r_[0, np.cumsum(c.len)], join(x), join(ok), signer.to(self.device)
+        c.more, c.shape = {k: join(v) for k, v in more.items()}, None
+        c.set_items(windows, vocab=self.vocab)
+        return c
+
+    def set_items(self, windows: list[list[tuple[str, int, int]]] | None, least: int = 1, vocab: list[str] | None = None) -> None:
+        """signs with frames; the still parts before the first and after the last sign become items of their own; signs in
+        fewer than `least` places have no entry in the vocabulary"""
+        n = self.len
+        if windows is None:  # no sign annotation at all: one item covers the clip
+            items = [[(START, 0, 1), (WHOLE, 1, int(k) - 1), (END, int(k) - 1, int(k))] for k in n]
+        else:
+            items = [[(START, 0, max(1, w[0][1]))] + [(g, max(1, a), e) for g, a, e in w] + [(END, w[-1][2], int(k))] if w else [] for w, k in zip(windows, n)]
+        self.items = items
+        count = Counter(g for w in items for g, *_ in w)
+        self.vocab = vocab or sorted(g for g, k in count.items() if k >= least)
+        self.index = {g: k for k, g in enumerate(self.vocab)}
+        self.keep = np.array([i for i, w in enumerate(items) if w])
+        size = max(len(w) for w in items)
+        g, a = np.full((len(items), size), len(self.vocab)), np.full((len(items), size), 1e7)
+        for i, w in enumerate(items):
+            g[i, : len(w)], a[i, : len(w)] = [self.index.get(q[0], len(self.vocab)) for q in w], [q[1] for q in w]
+        self.count = np.array([len(w) for w in items])
+        self.g, self.a = torch.as_tensor(g, device=self.device), torch.as_tensor(a, device=self.device)
+
+    def batch(self, ids: np.ndarray, rng: np.random.Generator, stretch: float = 0.15) -> dict[str, Tensor]:
+        dev, t = self.device, lambda v: torch.as_tensor(v, device=self.device)
+        full = self.len[ids]
+        m = np.clip(np.round(full * np.exp(rng.uniform(-stretch, stretch, len(ids)))), 32, 480).astype(int)
+        size, k = (int(m.max()) + 3) // 4 * 4, int(self.count[ids].max())
+        n, old, cnt, i = t(m), t(full.astype(np.float64)), t(self.count[ids]), t(ids)
+        item = torch.arange(k, device=dev)[None] < cnt[:, None]
+        a = (self.a[i, :k] * (n / old)[:, None]).round()
+        e = torch.cat((a[:, 1:], a[:, -1:]), 1).scatter(1, cnt[:, None] - 1, n[:, None].double())
+        e = torch.maximum(e, a + 1)
+        fr = torch.arange(size, device=dev)[None].expand(len(ids), -1)
+        mask = fr < n[:, None]
+        own = torch.searchsorted(a.contiguous(), fr.double().contiguous(), right=True) - 1
+        own = torch.minimum(own.clamp_min(0), cnt[:, None] - 1) * mask
+        p = fr * ((old - 1) / (n - 1).clamp_min(1))[:, None]
+        lo = torch.minimum(p.floor(), (old[:, None] - 2).clamp_min(0))
+        w, base = ((p - lo) * mask).float()[..., None], t(self.off[ids])[:, None]
+        src = (base + lo.long()) * mask
+        x, *more = ((1 - w) * v[src] + w * v[(src + 1).clamp_max(len(v) - 1)] for v in (self.x, *self.more.values()))
+        with torch.no_grad():
+            body, hands = self.joints(x)
+        return dict(g=self.g[i, :k], item=item, a=(a * item).long(), e=(e * item).long(), own=own, mask=mask,
+                    frames=n, signer=self.signer[i], x=x, body=body, hands=hands, ok=self.ok[src], **dict(zip(self.more, more)),
+                    **({} if self.shape is None else dict(shape=self.shape[src])))
+
+
+def buckets(clips: Clips, size: int, rng: np.random.Generator, ids: np.ndarray | None = None):
+    """endless batches of clips of similar length, from all clips or from `ids`"""
+    while True:
+        o = rng.permutation(clips.keep if ids is None else ids)
+        o = o[np.argsort(clips.len[o] + rng.uniform(-12, 12, len(o)))]
+        parts = [o[s : s + size] for s in range(0, max(1, len(o) - size + 1), size)]
+        yield from (parts[k] for k in rng.permutation(len(parts)))

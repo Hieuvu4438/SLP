@@ -1,0 +1,73 @@
+"""Hand shape as a choice.
+
+The mean of two hand shapes is a half-open hand that nobody signs with. So the renderer also gives, for every frame and
+hand, the probability of each class of a code book of real hands. Probabilities, unlike poses, can be averaged over the
+signers; then the likeliest class is shown.
+"""
+
+from __future__ import annotations
+
+import torch
+from torch import Tensor
+
+from .layers import smooth
+from .renderer import LEFT, RIGHT
+
+
+class HandShapes:
+    """per hand: centre [2,K,60] finger joints seen from the palm, pose [2,K,45] finger channels of a real frame near it"""
+
+    def __init__(self, joints, k: int = 0, state: dict | None = None, device: str = "cpu"):
+        self.joints, self.k = joints, k
+        if state:
+            self.centre, self.pose, self.inside = (state[n].to(device) for n in ("centre", "pose", "inside"))
+            self.k = self.centre.shape[1]
+
+    def state(self) -> dict:
+        return dict(centre=self.centre.cpu(), pose=self.pose.cpu(), inside=self.inside.cpu())
+
+    def points(self, x: Tensor) -> Tensor:
+        """[...,133] -> [...,2,60] joints of both hands from the wrist, the arms held in one pose"""
+        still = torch.zeros_like(x)
+        still[..., 30:120] = x[..., 30:120]
+        return self.joints(still)[1][..., 1:, :].flatten(-2)
+
+    @torch.no_grad()
+    def fit(self, x: Tensor, ok: Tensor, seed: int = 0, frames: int = 100_000, rounds: int = 25) -> HandShapes:
+        """k-means on frames x [N,133] in which the hand was found, ok [N,2]"""
+        gen, out = torch.Generator().manual_seed(seed), []
+        for s, u in enumerate((LEFT, RIGHT)):
+            ids = ok[:, s].nonzero()[:, 0]
+            ids = ids[torch.randperm(len(ids), generator=gen)[:frames].to(ids.device)]
+            z = torch.cat([self.points(x[q])[:, s] for q in ids.split(8192)])
+            c = z[:1]  # k-means++
+            d = (z - c).pow(2).sum(-1)
+            while len(c) < min(self.k, len(z)):
+                c = torch.cat((c, z[torch.multinomial(d.cpu() + 1e-9, 1, generator=gen).to(z.device)]))
+                d = torch.minimum(d, (z - c[-1:]).pow(2).sum(-1))
+            for _ in range(rounds):
+                own = torch.cat([torch.cdist(q, c).argmin(1) for q in z.split(65536)])
+                n = torch.bincount(own, minlength=len(c)).clamp_min(1)
+                c = torch.where(torch.bincount(own, minlength=len(c))[:, None] > 0, torch.zeros_like(c).index_add_(0, own, z) / n[:, None], c)
+            d = torch.cat([torch.cdist(q, c) for q in z.split(65536)])
+            out.append((c, x[ids[d.argmin(0)]][:, u], d.min(1).values.pow(2).mean()))
+        self.centre, self.pose, self.inside = (torch.stack(v) for v in zip(*out))
+        return self
+
+    @torch.no_grad()
+    def fit_score(self, x: Tensor) -> Tensor:
+        """[B,T,133] -> [B,T,2,K], 0 for a frame at the centre of a class, about -1 at the usual distance inside a class"""
+        p = self.points(x)
+        return -torch.stack([torch.cdist(p[..., s, :].flatten(0, -2), self.centre[s]).pow(2).view(*p.shape[:-2], -1) / self.inside[s] for s in (0, 1)], -2)
+
+    def classes(self, x: Tensor) -> Tensor:
+        """[N,133] -> [N,2]"""
+        return torch.cat([self.fit_score(q).argmax(-1) for q in x.split(8192)])
+
+    def fingers(self, score: Tensor, seen: Tensor) -> Tensor:
+        """score [B,T,2,K] -> finger channels [B,T,90] of the best class in every frame where the hand is seen [B,T,2], else 0
+
+        The fingers move from shape to shape in about 5 frames.
+        """
+        k = score.argmax(-1)
+        return torch.cat([smooth(smooth(self.pose[s][k[..., s]], seen[..., s], 5), seen[..., s], 3) for s in (0, 1)], -1)
