@@ -1,0 +1,41 @@
+"""Score checkpoints of the sign-anchored model on validation, with the clip lengths of V23.
+
+usage: score.py <corpus> <run> [plan: own | shuffled | oracle | glossplan | core = signs and the ways between them, see core_plans.py | crowd<P> = mean of P signers | crowd<P>x<K> = in the first K steps only | bare = the prototypes without the flow]   -> outputs/caf_improve/pred, scores in outputs/slp_redesign/scores.jsonl
+"""
+
+import json
+import sys
+
+import kit
+import numpy as np
+from common import load, split
+
+from methods.articulator_flow.infer import Generator
+
+ask = [a[5:] for a in sys.argv[1:] if a.startswith("sure=")]  # how clear the signs should be, for networks that know evidence: 3 | usual | none
+c, run, kind = ([a for a in sys.argv[1:] if not a.startswith("sure=") and a != "calm"] + ["own"])[:3]
+va = split(c)
+free = load(f"{c}_free")
+g = Generator(f"outputs/caf_improve/ckpt/{c}/{run}.pt")
+plans, who = None, {}
+if kind.startswith("crowd"):
+    who = dict(zip(("crowd", "together"), map(int, kind[5:].split("x"))))
+if kind == "bare":
+    who = dict(bare=True)
+if g.planned:
+    plans = json.load(open(f"outputs/caf_improve/plans/{c}.json"))["val"]
+    if kind in ("oracle", "glossplan", "core"):  # the true signs, or those of a planner that learned from glosses, in the names of the network, see oracle_plan.py; diagnosis only
+        plans = json.load(open(f"outputs/caf_improve/plans/{c}_{kind}.json"))["val"]
+    if kind == "shuffled":  # the plan of another sentence: what does the text alone still carry?
+        plans = [plans[i] for i in np.random.default_rng(0).permutation(len(plans))]
+if ask:
+    who["sure"] = None if ask[0] == "none" else ask[0] if ask[0].startswith("usual") else float(ask[0])
+if "calm" in sys.argv:
+    who["calm"] = True
+    ask[0] += "calm"
+p = g(va.inputs, plans, frames=[len(free[i]) for i in range(len(va.inputs))], **who)
+name = f"anchor_{run}" + ("" if kind == "own" else f"_{kind}") + (f"_{ask[0]}" if ask else "")
+np.savez(f"outputs/caf_improve/pred/{c}_{name}.npz", **{str(i): x for i, x in enumerate(p)})
+s = kit.Scorer(c)
+s(name, p)
+np.savez(f"outputs/caf_improve/pred/{c}_{name}_clips.npz", n=s.n, **s.last)
