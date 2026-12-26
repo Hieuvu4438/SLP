@@ -15,6 +15,7 @@ SLP/
 ├── src/slp/                   # SHARED library (stable, tested)
 │   ├── data/                  # dataset loaders + fixed splits
 │   ├── evaluation/            # the ONLY place metrics are computed
+│   ├── planning/              # which signs a sentence asks for, found without glosses
 │   ├── tracking/              # run dirs, provenance (git, config, logs)
 │   ├── utils/                 # seeding, logging, git
 │   ├── method.py              # BaseMethod interface (fit / predict)

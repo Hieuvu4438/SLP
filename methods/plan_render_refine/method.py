@@ -15,6 +15,7 @@ from slp.data import Split
 from slp.evaluation.smplx_fk import soke_stats
 from slp.method import BaseMethod
 from slp.paths import PROJECT_ROOT
+from slp.planning import plan_kind
 from slp.skeleton_fk import SkeletonFK
 from torch import Tensor, nn
 from torch.nn import functional as F
@@ -490,11 +491,6 @@ class Method(BaseMethod):
             if net is not None:
                 net.load_state_dict(w)
                 net.eval().requires_grad_(False)
-
-
-def plan_kind(setting: str, texts: list[str]) -> str:
-    """auto: names from the data themselves need sentences that several people signed, so that one clip confirms another"""
-    return setting if setting != "auto" else "self" if len(texts) >= 2 * len(set(texts)) else "words"
 
 
 def restore(outputs: list[Tensor], weights: list[float], mask: Tensor, gain: float) -> Tensor:

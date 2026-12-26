@@ -25,11 +25,11 @@ Evidence and design choices: `docs/slp_redesign/` (01 diagnosis, 02 literature, 
 ## Method
 | File | Content |
 |---|---|
-| `content.py` | content words of a sentence (stop words from nltk, German and English stems, Chinese cut by jieba) |
+| `content.py` -> `slp.planning.words` | content words of a sentence (stop words from nltk, German and English stems, Chinese cut by jieba) |
 | `sentence.py` | frozen mBART states: whole sentence, meaning of every planned sign; clip length by ridge regression |
-| `names.py` | the data write their own gloss: a CTC reader and a word-to-sign table teach each other |
-| `signs.py` | the CTC reader (motion -> names) and forced alignment: frames of every sign in the TRAIN clips |
-| `planner.py` | mBART with whole signs as output symbols; K-fold cross-fitting; joint beam search of the K models |
+| `names.py` -> `slp.planning.names` | the data write their own gloss: a CTC reader and a word-to-sign table teach each other |
+| `signs.py` -> `slp.planning.reader` | the CTC reader (motion -> names) and forced alignment: frames of every sign in the TRAIN clips |
+| `planner.py` -> `slp.planning.planner` | mBART with whole signs as output symbols; K-fold cross-fitting; joint beam search of the K models |
 | `clips.py` | training clips on the GPU, time stretching, signers (from TRAIN annotations or clip names) |
 | `renderer.py` | plan -> frames -> pose. Each arm has a signing pose, a rest pose and a probability of rest |
 | `warping.py`, `losses.py` | losses along the optimal DTW path of the body and of each hand |
