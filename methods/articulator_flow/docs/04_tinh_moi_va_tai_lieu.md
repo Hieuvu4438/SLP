@@ -154,3 +154,13 @@ Ba lượt tìm hôm nay không thấy bài sinh ký hiệu nào vừa ước l�
 **Chưa thấy bài nào nêu** (tìm có giới hạn, không phải bằng chứng là chưa ai làm): sai số bàn tay tính từ cổ tay thưởng cho ngón gập khi hướng lòng bàn tay không chắc; và một loss DTW mà đơn vị của từng phần là khoảng cách giữa hai câu khác nhau, có trừ sai số tới clip của câu khác.
 
 **Phát biểu dự kiến, nếu vòng 48c đạt:** *Tối ưu thẳng thước DTW-JPE cho điểm tốt nhất nhưng bằng hai mẹo: động tác nhỏ lại và ngón tay gập lại. Chúng tôi đo mỗi bộ phận từ bộ phận mang nó, tính bằng đơn vị "một câu khác", và trừ đi phần gần với câu khác; một hệ số thay cho khoảng 25.*
+
+## 4.11 Động tác co nhỏ, và so các hệ ở cùng biên độ (tra ngày 27/12, 03:32; mới đọc qua kết quả tìm)
+
+| Bài | Nội dung liên quan | Hệ quả |
+|---|---|---|
+| [Saunders và cộng sự, 2021](https://arxiv.org/abs/2103.06982) | Nêu rõ hiện tượng: học hồi quy thì ra trung bình của nhiều dáng đúng, động tác nhạt đi. Chữa bằng mạng phân biệt và mạng mật độ trộn | Hiện tượng "co về trung bình" **không phải phát hiện của ta**; trích dẫn |
+| [Disentangle and Regularize](https://arxiv.org/abs/2504.06610) (2025) | Tách latent theo bộ phận và chuẩn hoá theo kênh, cũng để giảm co về trung bình | Bài gần nhất về tách bộ phận; ta tách ở mạng flow, không ở codec |
+| [Blau và Michaeli, 2018](https://arxiv.org/abs/1711.06077) | Độ méo và độ tự nhiên đánh đổi nhau với mọi thước độ méo | Khung để đọc bảng: DTW-JPE là độ méo; biên độ và nội dung là độ tự nhiên |
+
+Hai lượt tìm không thấy bài sinh ký hiệu nào dùng số hạng giữ độ trải của chuyển động cùng loss DTW, hay so các hệ sau khi đưa về cùng biên độ và cùng độ dài. Tìm có giới hạn, không phải bằng chứng là chưa ai làm.
