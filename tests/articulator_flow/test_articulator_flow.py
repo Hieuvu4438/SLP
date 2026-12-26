@@ -321,6 +321,11 @@ def test_a_form_in_context_depends_on_its_neighbours_and_its_own_time_only():
     short, other = torch.tensor([[1, 1, 1, 1, 0, 0]]).bool(), torch.tensor([[1, 5, 6, 7, 3, 4]])
     a, b = form(item=short), form(sign=other, item=short)
     assert moved(a[:4], b[:4]) == [] and moved(a[:4], form(n=4)) == []
+    net.form.train(), setattr(net, "training", True)  # while learning a neighbour is false now and then, never the sign itself
+    net.form[1].p = 0.0  # its dropout
+    seen = torch.stack([form() for _ in range(400)])
+    same = (seen - x).abs().amax((-1, -2)) < 1e-5
+    assert 0.5 < same[:, 2].float().mean() < 0.8  # 0.8 for each of the two neighbours
 
 
 def test_a_network_of_all_corpora_tells_the_same_name_apart_by_corpus():

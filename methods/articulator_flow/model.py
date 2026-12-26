@@ -70,6 +70,9 @@ def loosen(qwen: nn.Module, p: float) -> None:
         layer.mlp.register_forward_hook(lambda m, _, out: F.dropout(out, p, m.training))
 
 
+DOUBT = 0.2  # share of the neighbours that are exchanged while forms in context are learned
+
+
 def clarity(evidence: Tensor) -> Tensor:
     """evidence z of every item, nan = not known -> what a network is shown of it [..., 3]"""
     z = evidence.nan_to_num().clamp(-3, 5) / 3
@@ -204,7 +207,8 @@ class SignAnchorFlow(nn.Module):
         what its word pieces suggest, and nothing of the training motion is kept. A network that knows evidence writes how a sign
         looks when it is as surely signed as `evidence` says: a word that the signer left out no longer blurs it. With neighbours
         (`beside`) the form is that of this sign after the one before it and ahead of the one after it, in its time [start, end)
-        in tokens; item [B,K]: where the plan has a sign"""
+        in tokens; item [B,K]: where the plan has a sign. A plan made from a sentence has errors, so in training some neighbours are
+        those of other places: the form learns not to hang on one that may not be there"""
         if self.form is None:
             return None if self.proto is None else self.proto[sign]
         x = self.names(sign, pieces, lang)
@@ -214,8 +218,13 @@ class SignAnchorFlow(nn.Module):
             k, whole = self.beside, (end * item).amax(1, keepdim=True).clamp_min(1.0)
             long = (end - start).clamp_min(0.25).log()
             place = torch.stack([long - 1.0, long - whole.log() + 2.0, start / whole, end / whole], -1)
-            x = F.pad((self.form_in(x) + self.form_place(place.to(x.dtype))) * item[..., None], (0, 0, k, k))
-            x = torch.cat([x[:, q : q + sign.shape[1]] for q in range(2 * k + 1)], -1)
+            x = side = (self.form_in(x) + self.form_place(place.to(x.dtype))) * item[..., None]
+            if self.training:
+                some = item.reshape(-1).nonzero()[:, 0]
+                other = x.reshape(-1, x.shape[-1])[some[torch.randint(len(some), sign.shape, device=x.device)]]
+                side = torch.where((item & (torch.rand(sign.shape, device=x.device) < DOUBT))[..., None], other, x)
+            side = F.pad(side, (0, 0, k, k))
+            x = torch.cat([x if q == k else side[:, q : q + sign.shape[1]] for q in range(2 * k + 1)], -1)
         return self.form(x).float().unflatten(-1, (-1, self.latent_dim))
 
     def source(self, proto: Tensor, start: Tensor, end: Tensor, item: Tensor, tok: Tensor) -> Tensor:
