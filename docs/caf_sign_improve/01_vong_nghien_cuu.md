@@ -1996,3 +1996,30 @@ Lợi ở mọi nhóm: ký hiệu có 0–4 clip 5,0 → 12,4 %, từ 100 clip t
 **Vào mạng** (`--beside 1`): đầu vào của người viết là tên + z + độ dài của ba ký hiệu liền nhau. Phần còn lại của công thức giữ nguyên. Lúc sinh, độ dài lấy từ chính mạng. Thêm `--patience 6`: pha 1 tự dừng khi sáu lần xem liền nhau trên câu để riêng không khá hơn (`form1_a` xấu dần từ bước 2.250 tới 5.750, chạy tiếp là phí).
 **Lo ngại viết trước.** (1) Qwen đã thấy cả dãy, nên bản phác có thể đã học phần này rồi; vòng 42b đã cho thấy mẫu tốt hơn không chắc đem lại bản đủ tốt hơn. (2) Lúc sinh, ký hiệu bên cạnh có thể sai (dãy CSL đúng khoảng 60 %), khi đó dáng của ký hiệu đúng cũng bị kéo sai theo. Vì vậy loss trên câu để riêng chỉ là cửa thứ nhất; cửa thứ hai là điểm validation sau pha 2 với dãy của bộ lập dãy.
 **Quy tắc.** Cửa 1: loss bản phác tốt nhất trên câu để riêng giảm ≥ 0,015 so với `form1_a` (0,646) và loss flow không xấu hơn (0,371). Đạt thì chạy pha 2 và chấm như vòng 55. Cửa 2: so với `form1`, Body và Hand không kém hơn 0,01, và Hand ≤ −0,03 hoặc hình học/bộ đọc ≥ +1. Trượt cửa 1: bỏ khỏi công thức.
+
+**Bổ sung 27/12, 06:13, trước khi chạy: hàng xóm sai lúc sinh.** Lo ngại (2) đo được rẻ (`context_forms.py csl … wrong=`): viết dáng từ dãy của bộ lập dãy chưa thấy câu (6.240 ký hiệu, 3.818 có thật trong clip, 57 % hàng xóm bên trái là đúng), độ dài và z thường gặp của từng tên, rồi chấm trên các ký hiệu có thật.
+
+| Người viết dáng | Dãy thật | Dãy của bộ lập dãy |
+|---|---:|---:|
+| tên, độ dài | 33,0 % | 33,8 % |
+| + một hàng xóm mỗi bên, học với hàng xóm luôn đúng | 38,1 % | 34,5 % |
+| + một hàng xóm mỗi bên, học với 20 % hàng xóm bị đổi | **38,5 %** | **35,9 %** |
+| + một hàng xóm mỗi bên, học với 40 % hàng xóm bị đổi | 37,6 % | 36,0 % |
+
+Lo ngại đúng: hàng xóm sai ăn mất gần hết phần lợi (+5,1 còn +0,6). Cho gặp hàng xóm sai lúc học thì giữ được +2,0 và không mất gì khi dãy đúng, nên cách này vào mạng với mức 20 % cố định (`DOUBT`).
+Hai bộ kia (dãy thật, 5 % câu để riêng): PHOENIX tên + độ dài 8,7 %, + hàng xóm học với 20 % bị đổi **11,5 %** (không đổi hàng xóm: lên 10,4 % rồi học thuộc còn 8,3 %); How2Sign 7,3 % và **9,6 %** (chưa đổi hàng xóm). Phần lợi tương đối ở hai bộ này là một phần ba, lớn hơn CSL.
+**Gần nhất trong tài liệu:** GARD ([arXiv 2606.21234](https://arxiv.org/abs/2606.21234)) sinh từng gloss bằng diffusion tự hồi quy, điều kiện là gloss trước và chuyển động trước; cần gloss của người chú thích, chỉ nhìn về trước. Bảng 2 của họ: thêm gloss trước, WER PHOENIX 76,2 → 73,9. Khác ở đây: không cần gloss, viết dáng cả hai phía cùng lúc, và học với hàng xóm sai.
+
+## Vòng 59. Mạng nhớ câu hay hiểu câu? (viết 27/12, 06:31, trước khi train)
+
+**Đo** (`sentence_use.py csl form1_a`, CPU; đúng dãy, biên và z, chỉ đổi câu văn; đơn vị của loss `draft`, 256 clip mỗi nhóm):
+
+| Clip | Dáng viết | Phác với câu của nó | Phác với câu của clip khác | Phác không có câu |
+|---|---:|---:|---:|---:|
+| đã học | 0,704 | **0,508** | 0,671 | 0,657 |
+| chưa thấy (câu cũng chưa thấy) | 0,716 | **0,649** | 0,700 | 0,707 |
+
+Câu văn đáng 0,163 ở clip đã học nhưng chỉ 0,051 ở clip chưa thấy. Vậy khoảng hai phần ba điều mạng lấy từ câu lúc học là nhận ra câu rồi nhớ lại chuyển động. CSL có 6.578 câu cho 18.399 clip, mỗi câu khoảng 10 token, nên câu nào cũng dễ nhận mặt. Dáng viết thì không bị (0,704 và 0,716).
+**Giả thuyết.** Nếu không cho nhận mặt câu, mạng buộc phải học quan hệ từ ↔ chuyển động dùng được ở câu khác.
+**Cách làm** (`--hide-words 0.5`): lúc học, một nửa số clip mất một phần câu, phần bất kỳ từ không mất gì tới chỉ còn một từ; dãy ký hiệu vẫn đủ. Độ dài clip chỉ học từ câu đầy đủ. Lúc sinh câu luôn đầy đủ. So với dropout chung trong Qwen (vòng 57), cách này nhắm đúng đường nhớ vừa đo.
+**Quy tắc.** Chạy trên nền tốt nhất sau vòng 58. Loss bản phác tốt nhất trên câu để riêng giảm ≥ 0,010 và flow không xấu hơn: vào công thức. Giảm < 0,005: bỏ. Ở giữa: nhìn `sentence_use.py`, nhận nếu phần đáng giá của câu trên clip chưa thấy tăng ≥ 0,01. Dự đoán: 0,010–0,020. Vòng 57 (`--loose`) chạy sau trên cùng nền; nếu cả hai đạt thì thử chung một lần.
