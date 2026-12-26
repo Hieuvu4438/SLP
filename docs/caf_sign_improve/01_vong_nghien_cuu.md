@@ -2007,10 +2007,10 @@ Lợi ở mọi nhóm: ký hiệu có 0–4 clip 5,0 → 12,4 %, từ 100 clip t
 | + một hàng xóm mỗi bên, học với 40 % hàng xóm bị đổi | 37,6 % | 36,0 % |
 
 Lo ngại đúng: hàng xóm sai ăn mất gần hết phần lợi (+5,1 còn +0,6). Cho gặp hàng xóm sai lúc học thì giữ được +2,0 và không mất gì khi dãy đúng, nên cách này vào mạng với mức 20 % cố định (`DOUBT`).
-Hai bộ kia (dãy thật, 5 % câu để riêng): PHOENIX tên + độ dài 8,7 %, + hàng xóm học với 20 % bị đổi **11,5 %** (không đổi hàng xóm: lên 10,4 % rồi học thuộc còn 8,3 %); How2Sign 7,3 % và **9,6 %** (chưa đổi hàng xóm). Phần lợi tương đối ở hai bộ này là một phần ba, lớn hơn CSL.
+Hai bộ kia (dãy thật, 5 % câu để riêng): PHOENIX tên + độ dài 8,7 %, + hàng xóm học với 20 % bị đổi **11,5 %** (không đổi hàng xóm: lên 10,4 % rồi học thuộc còn 8,3 %); How2Sign 7,3 % và **9,7 %** (9,6 % khi không đổi hàng xóm). Thấy cả câu bằng transformer (CSL): 37,4 % với dãy thật, 34,8 % với dãy của bộ lập dãy, kém một hàng xóm mỗi bên. Phần lợi tương đối ở hai bộ này là một phần ba, lớn hơn CSL.
 **Gần nhất trong tài liệu:** GARD ([arXiv 2606.21234](https://arxiv.org/abs/2606.21234)) sinh từng gloss bằng diffusion tự hồi quy, điều kiện là gloss trước và chuyển động trước; cần gloss của người chú thích, chỉ nhìn về trước. Bảng 2 của họ: thêm gloss trước, WER PHOENIX 76,2 → 73,9. Khác ở đây: không cần gloss, viết dáng cả hai phía cùng lúc, và học với hàng xóm sai.
 
-## Vòng 59. Mạng nhớ câu hay hiểu câu? (viết 27/12, 06:31, trước khi train)
+## Vòng 59. Mạng nhớ câu hay hiểu câu? (viết 27/12, 06:29, trước khi train)
 
 **Đo** (`sentence_use.py csl form1_a`, CPU; đúng dãy, biên và z, chỉ đổi câu văn; đơn vị của loss `draft`, 256 clip mỗi nhóm):
 
