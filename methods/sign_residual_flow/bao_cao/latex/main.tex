@@ -1,0 +1,711 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[a4paper,margin=2.35cm]{geometry}
+\usepackage{amsmath}
+\usepackage{fontspec}
+\usepackage{unicode-math}
+\setmainfont{texgyretermes}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic]
+\setsansfont{texgyreheros}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic,Scale=0.92]
+\setmathfont{texgyretermes-math.otf}
+\usepackage{float,graphicx,booktabs,array,tabularx,multirow,longtable,enumitem,caption,titlesec}
+\usepackage[table]{xcolor}
+\renewcommand{\topfraction}{.92}\renewcommand{\textfraction}{.06}\renewcommand{\floatpagefraction}{.8}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdftitle={Sinh chuyển động ngôn ngữ ký hiệu từ văn bản bằng mẫu ký hiệu và hiệu chỉnh theo câu},pdfauthor={Vũ Đình Hiếu}}
+
+\definecolor{cam}{RGB}{190,72,8}
+\definecolor{camnhat}{RGB}{253,240,231}
+\definecolor{lam}{RGB}{31,86,130}
+\definecolor{lamnhat}{RGB}{232,241,248}
+\definecolor{luc}{RGB}{38,115,77}
+\definecolor{lucnhat}{RGB}{232,245,237}
+\definecolor{trong}{gray}{0.86}
+
+\renewcommand{\abstractname}{Tóm tắt}
+\renewcommand{\figurename}{Hình}
+\renewcommand{\tablename}{Bảng}
+\renewcommand{\refname}{Tài liệu tham khảo}
+\captionsetup{font=small,labelfont=bf,labelsep=period}
+\titleformat{\section}{\Large\bfseries\color{cam}}{\thesection}{0.7em}{}
+\titleformat{\subsection}{\large\bfseries}{\thesubsection}{0.7em}{}
+\titleformat{\paragraph}[runin]{\bfseries}{}{0pt}{}[.]
+\titlespacing*{\paragraph}{0pt}{1.1ex plus .3ex}{0.6em}
+\setlist{itemsep=2pt,topsep=3pt,leftmargin=1.5em}
+\setlength{\parindent}{0pt}\setlength{\parskip}{5pt plus 1pt}
+\hyphenpenalty=10000\exhyphenpenalty=10000\emergencystretch=3em
+\renewcommand{\arraystretch}{1.13}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\setlength{\tabcolsep}{4.6pt}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\vect}[1]{\symbf{#1}}
+\newcommand{\rong}{}
+\newcommand{\so}[1]{\ifx#1\rong\cellcolor{trong}\else#1\fi}
+\newcommand{\motbd}{\textsuperscript{†}}
+\input{so_lieu}
+
+\title{\bfseries\color{cam} Sinh chuyển động ngôn ngữ ký hiệu từ văn bản\\ bằng mẫu ký hiệu và hiệu chỉnh theo câu}
+\author{Vũ Đình Hiếu\\[2pt]\small YIRLoDT -- PTIT}
+\date{\small Báo cáo kỹ thuật, 25/12/2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+Bài toán là biến một câu văn thành chuỗi tư thế ba chiều của người ra ký hiệu, gồm thân, hai cánh tay, hai bàn tay và khuôn mặt. Khi học trực tiếp từ câu sang chuyển động, mạng dễ sinh ra động tác ``trung bình'': nhìn hợp lý nhưng không phải ký hiệu nào cụ thể. Chúng tôi chia bài toán thành hai câu hỏi dễ hơn. \emph{Ký hiệu này thường được làm thế nào?} được trả lời bằng một kho mẫu, lấy trung bình từ các lần xuất hiện của ký hiệu trong tập huấn luyện. \emph{Trong câu này nó khác đi ra sao?} được trả lời bằng một mạng hiệu chỉnh: mô hình ngôn ngữ Qwen3 0,6 tỉ tham số, đọc hai chiều, dự đoán phần chênh so với mẫu qua sáu bước khớp dòng, và sau mỗi bước được xem lại tư thế ba chiều mình vừa tạo. Toàn bộ hệ thống không dùng nhãn gloss. Trên tập thẩm định, so với mô hình nền có cùng độ dài clip, sai số bàn tay giảm trên cả ba bộ dữ liệu (PHOENIX-2014T $6{,}184\to6{,}134$; CSL-Daily $6{,}976\to6{,}774$; How2Sign $9{,}121\to8{,}926$). Tỉ lệ ký hiệu được nhận ra tăng từ 25,9\,\% lên 39,4\,\% (PHOENIX-2014T) và từ 22,2\,\% lên 45,2\,\% (CSL-Daily). Sai số thân chỉ giảm rõ trên How2Sign. Kết quả tập kiểm tra của mô hình đề xuất chưa có và được để trống trong bản này.
+\end{abstract}
+
+% ====================================================================
+\section{Giới thiệu}
+
+\paragraph{Bài toán}
+Đầu vào là một câu tiếng Đức, tiếng Trung hoặc tiếng Anh. Đầu ra là chuyển động của người ra ký hiệu trong ngôn ngữ ký hiệu tương ứng, biểu diễn bằng tham số của mô hình cơ thể SMPL-X~\cite{smplx}. Mô hình phải tự quyết định clip dài bao nhiêu, làm những ký hiệu nào, theo thứ tự nào, mỗi ký hiệu trong bao lâu, và làm ra sao.
+
+\paragraph{Khó khăn}
+Cùng một câu, mỗi người ra ký hiệu một kiểu, nhanh chậm khác nhau. Nếu chỉ học ánh xạ từ câu sang chuyển động, lời giải an toàn nhất cho hàm mất mát là trung bình của mọi khả năng. Hệ quả là tay di chuyển ít hơn, hình bàn tay nhoè, và người xem không nhận ra ký hiệu. Mô hình nền của chúng tôi mắc đúng lỗi này: trên CSL-Daily chỉ 22,2\,\% ký hiệu được một bộ nhận dạng đọc ra, trong khi với chuyển động của người thật là khoảng 72\,\%.
+
+\paragraph{Ý tưởng}
+Một ký hiệu có dạng quen thuộc, lặp lại qua nhiều câu. Phần thay đổi theo câu (chuyển tiếp từ ký hiệu trước, độ nhanh chậm, vị trí tay) nhỏ hơn nhiều. Vì vậy chúng tôi viết chuyển động thành tổng
+\begin{equation}
+\underbrace{\hat{\vect x}}_{\text{chuyển động}} \;=\; \underbrace{\vect s}_{\text{mẫu của các ký hiệu, trải theo thời gian}} \;+\; \underbrace{\Delta_\theta}_{\text{phần hiệu chỉnh theo câu}}
+\label{eq:ytuong}
+\end{equation}
+Mẫu $\vect s$ đã mang nội dung, nên mạng không phải nhớ lại từng ký hiệu từ đầu. Mạng chỉ học phần $\Delta_\theta$, và khi bắt đầu huấn luyện $\Delta_\theta=\vect 0$, tức mô hình xuất phát từ chính các mẫu.
+
+\paragraph{Các thành phần chính}
+\begin{enumerate}
+\item \textbf{Neo ký hiệu theo thời gian}: mỗi thời điểm của chuyển động được báo rõ nó thuộc ký hiệu nào, đang ở đầu, giữa hay cuối ký hiệu đó.
+\item \textbf{Kho mẫu ký hiệu}: dạng trung bình của từng ký hiệu trên trục thời gian riêng của nó, tính từ tập huấn luyện, và luôn loại clip đang học để mạng không nhìn thấy đáp án.
+\item \textbf{Mạng hiệu chỉnh có phản hồi tư thế}: mô hình ngôn ngữ dự đoán phần chênh so với mẫu qua sáu bước; từ bước hai, nó nhìn thấy vị trí ba chiều của tay và thân trong ước lượng trước đó.
+\end{enumerate}
+
+% ====================================================================
+\section{Tổng quan mô hình}
+\label{sec:tongquan}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{hinh/tong_quan.pdf}
+\caption{\textbf{Tổng quan mô hình.} (a) Chuyển động được nén thành token gồm bốn luồng nhờ bộ mã hoá $\mathcal E$ và khôi phục bằng bộ giải mã $\mathcal D$. (b) Mô hình ngôn ngữ đọc câu và dãy ký hiệu, cho độ dài clip $M$ và thời lượng $d_k$ của từng ký hiệu. (c) Mẫu của các ký hiệu được trải theo thời lượng thành $\vect s$; cùng mô hình ngôn ngữ dự đoán phần hiệu chỉnh $\Delta_\theta$, cộng lại vào mẫu, và lặp sáu bước với phản hồi tư thế. Ví dụ là một câu thẩm định của CSL-Daily: độ dài, thời lượng và chuyển động ở (b), (c) là đầu ra thật của mô hình; chuyển động ở (a) là dữ liệu thật.}
+\label{fig:tongquan}
+\end{figure}
+
+Hình~\ref{fig:tongquan} cho thấy đường đi của dữ liệu. Từ câu văn, \emph{bộ lập dãy ký hiệu} viết ra các ký hiệu cần làm theo thứ tự. \emph{Bộ đọc câu và phân bổ thời lượng} đọc cả câu lẫn dãy ký hiệu, rồi cho biết clip dài bao nhiêu và mỗi ký hiệu chiếm bao nhiêu thời gian. Từ đó có hai thứ được đặt lên trục thời gian: \emph{neo}, cho biết mỗi thời điểm thuộc ký hiệu nào, và \emph{mẫu}, cho biết ký hiệu đó thường trông thế nào. \emph{Mạng hiệu chỉnh} sửa mẫu cho hợp với câu trong sáu bước. Cuối cùng \emph{bộ giải mã chuyển động} đổi kết quả thành tư thế cơ thể.
+
+Mạng không làm việc trực tiếp trên khung hình mà trên \textbf{token chuyển động}: mỗi token là một vector 128 chiều đại diện cho 4 khung liên tiếp (khoảng 0,16 giây). Bảng~\ref{tab:module} liệt kê các module, Bảng~\ref{tab:kyhieu} liệt kê ký hiệu toán học.
+
+\begin{table}[t]
+\caption{Các module, dữ liệu vào ra và kích thước. Trong ngoặc là tên dùng trong các hình. $K$: số ký hiệu trong câu cộng hai đoạn nghỉ ở đầu và cuối; $M$: số token chuyển động; $V$: số mục trong từ điển ký hiệu (828, 1.711 và 3.838 cho PHOENIX-2014T, CSL-Daily và How2Sign).}
+\label{tab:module}
+\small
+\begin{tabularx}{\textwidth}{@{}P{3.1cm}YP{3.45cm}r@{}}
+\toprule
+\textbf{Module} & \textbf{Vai trò} & \textbf{Vào $\to$ ra} & \textbf{Tham số}\\
+\midrule
+Bộ mã hoá--giải mã chuyển động bốn luồng (Motion Tokenizer) & Nén chuyển động thành token và khôi phục lại; đóng băng khi học sinh & $4M\times133 \leftrightarrow M\times128$ & 33.486.306\\
+Bộ lập dãy ký hiệu (Sign Planner) & Viết ra các ký hiệu cần làm, theo thứ tự; nằm ngoài mạng sinh & câu $\to$ dãy tên & (mục~\ref{sec:day})\\
+Mô hình ngôn ngữ dùng chung & Đọc câu, đọc dãy ký hiệu và xử lý token chuyển động & dãy $\times1024$ $\to$ dãy $\times1024$ & 440.467.456\\
+Bảng nhúng từ (đóng băng) & Đổi mảnh từ thành vector & 37.764 mục $\times$ 1024 & 38.670.336\\
+Phân bổ thời lượng (Length, Duration Predictor) & Đoán độ dài clip và thời lượng từng ký hiệu & $\to M,\ d_1,\dots,d_K$ & 1.077.222\\
+Bộ neo ký hiệu (Sign Anchor) & Báo cho mỗi token nó thuộc ký hiệu nào, ở đâu trong ký hiệu & $K\times1024 \to M\times1024$ & 2.110.464\\
+Từ điển ký hiệu & Vector học được, riêng cho từng ký hiệu & $V\times1024$ & $1024\,V$\\
+Kho mẫu ký hiệu (Prototype Bank) & Dạng trung bình của từng ký hiệu; tính sẵn, không học & $V\times6\times128$ & 0 (đệm $768\,V$)\\
+Đầu vào và đầu ra của mạng hiệu chỉnh & Đưa token chuyển động vào mô hình ngôn ngữ và lấy phần hiệu chỉnh ra & $M\times128 \to M\times128$ & 4.681.408\\
+Phản hồi tư thế (3D Pose Feedback) & Cho mạng thấy tư thế nó vừa tạo & $M\times124\to M\times1024$ & 1.177.848\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[t]
+\caption{Ký hiệu toán học.}
+\label{tab:kyhieu}
+\small\centering
+\begin{tabularx}{0.96\textwidth}{@{}lY@{\hspace{1.2em}}lY@{}}
+\toprule
+$\vect x\in\mathbb R^{M\times128}$ & token chuyển động thật (đã chuẩn hoá) & $\vect h_k\in\mathbb R^{1024}$ & trạng thái của ký hiệu thứ $k$\\
+$\hat{\vect x}$ & ước lượng của mạng về $\vect x$ & $d_k$ & thời lượng ký hiệu $k$, tính bằng token\\
+$\vect s$ & mẫu ký hiệu trải theo thời gian & $[b_k,e_k)$ & đoạn thời gian của ký hiệu $k$\\
+$\Delta_\theta$ & phần hiệu chỉnh do mạng dự đoán & $\vect a_m\in\mathbb R^{1024}$ & neo của token $m$\\
+$\vect y_t$ & trạng thái trung gian ở thời điểm $t$ & $\vect P_g\in\mathbb R^{6\times128}$ & mẫu của ký hiệu $g$\\
+$t\in[0,1]$ & tiến độ sinh: 0 là điểm xuất phát, 1 là kết quả & $\vect r$ & phản hồi tư thế\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ====================================================================
+\section{Kiến trúc chi tiết}
+
+\subsection{Biểu diễn chuyển động}
+Mỗi khung hình là 133 số theo định dạng chung của ba bộ dữ liệu~\cite{soke}: 30 số cho 10 khớp thân trên, 45 cho bàn tay trái, 45 cho bàn tay phải, 3 cho hàm và 10 cho biểu cảm khuôn mặt. Góc khớp ở dạng trục--góc. Trong mạng, 41 khớp quay được đổi sang dạng quay sáu chiều (hai cột đầu của ma trận quay), vì dạng này liên tục và dễ học hơn.
+
+\subsection{Bộ mã hoá--giải mã chuyển động bốn luồng}
+\label{sec:mahoa}
+\paragraph{Vai trò}
+Bốn khung liên tiếp gần như giống nhau, nên sinh từng khung vừa thừa vừa khó. Module này nén 4 khung thành một token 128 chiều. Token chia thành bốn luồng 32 chiều: \emph{thân và mặt}, \emph{cánh tay và cổ tay}, \emph{bàn tay trái}, \emph{bàn tay phải}. Nhờ tách luồng, chi tiết ngón tay (nhỏ nhưng quan trọng về nghĩa) không bị chuyển động lớn của thân lấn át.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{hinh/ma_hoa_giai_ma.pdf}
+\caption{\textbf{Bộ mã hoá--giải mã bốn luồng.} (a) Encoder: bốn nhánh riêng, sau đó hai vòng spatial attention (giữa bốn luồng) và temporal attention (theo thời gian). Số trên mũi tên là số đặc trưng mỗi khung. (b) Decoder: bốn luồng được ghép thành một chuỗi, qua bốn khối temporal attention, rồi tách lại thành bốn nhánh. Ô màu phía trên mỗi nhánh là phần token của $\vect x$ được ghép thẳng vào nhánh đó.}
+\label{fig:codec}
+\end{figure}
+
+\paragraph{Bộ mã hoá (encoder)} (Hình~\ref{fig:codec}a) Mỗi luồng nhận các đặc trưng hình học của bộ phận đó cùng với sai phân theo thời gian của chúng (Bảng~\ref{tab:codecin}). Mỗi nhánh gồm một lớp tuyến tính đưa về 256 chiều, các khối convolution 1D, hai lần ghép cặp khung kề nhau (giảm độ dài 4 lần) và hai khối temporal attention. Sau đó bốn luồng trao đổi thông tin qua hai vòng, mỗi vòng gồm spatial attention rồi temporal attention. Bốn đầu ra tuyến tính cho bốn vector 32 chiều. Khi dữ liệu mất dấu một bàn tay, đặc trưng của bàn tay đó được thay bằng một vector học được, để mạng không học theo tư thế sai.
+
+\paragraph{Spatial và temporal attention} Cả hai đều là self-attention: $\vect Q$, $\vect K$, $\vect V$ là ba phép chiếu tuyến tính của cùng một đầu vào đã chuẩn hoá $\vect H$,
+\begin{equation}
+\vect Q=\vect H\vect W_Q,\quad \vect K=\vect H\vect W_K,\quad \vect V=\vect H\vect W_V,\qquad
+\mathrm{Attention}(\vect Q,\vect K,\vect V)=\mathrm{softmax}\!\Big(\frac{\vect Q\vect K^{\top}}{\sqrt{32}}\Big)\vect V ,
+\end{equation}
+với 8 head, mỗi head 32 chiều. Hai loại chỉ khác ở các token tạo nên $\vect H$:
+\begin{itemize}
+\item \textbf{Spatial attention}: $\vect H$ là bốn token thân, cánh tay, tay trái, tay phải của \emph{cùng một thời điểm}; ma trận trọng số là $4\times4$. Nhờ đó token tay phải lấy được thông tin về cánh tay và thân. Mỗi luồng được cộng một vector học được để mạng phân biệt bộ phận.
+\item \textbf{Temporal attention}: $\vect H$ là $M$ token của \emph{cùng một luồng}; ma trận trọng số là $M\times M$, nhìn cả trước lẫn sau. Thứ tự thời gian được đưa vào $\vect Q$ và $\vect K$ bằng mã hoá vị trí quay (RoPE). Bốn luồng dùng chung trọng số của lớp này.
+\end{itemize}
+
+\begin{table}[t]
+\caption{Đầu vào của bốn luồng mã hoá. Tổng số chiều đã gồm cả sai phân thời gian (gấp đôi).}
+\label{tab:codecin}
+\small
+\begin{tabularx}{\textwidth}{@{}P{2.9cm}Yrr@{}}
+\toprule
+\textbf{Luồng} & \textbf{Đặc trưng mỗi khung} & \textbf{Số chiều} & \textbf{Token}\\
+\midrule
+Thân và mặt & góc quay cổ, đầu, xương đòn (24), hàm (6), biểu cảm (10), 8 mốc ba chiều (24) & $2\times64=128$ & 32\\
+Cánh tay, cổ tay & góc quay (48), vector dọc cánh tay (18), 7 mốc vị trí (21), hướng lòng bàn tay (12), mức hoạt động (2), cờ mất dấu tay (2) & $2\times103=206$ & 32\\
+Mỗi bàn tay & góc quay ngón (90), 6 điểm ngón trong hệ toạ độ bàn tay (18), hình học ngón (13), mức hoạt động (1) & $2\times122=244$ & 32\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Bộ giải mã (decoder)} (Hình~\ref{fig:codec}b)
+Bốn luồng được ghép thành một token 128 chiều, chiếu lên 512 chiều rồi qua bốn khối temporal attention (8 head, mỗi head 64 chiều) để tạo ngữ cảnh chung. Decoder không có spatial attention, vì các bộ phận đã được trộn ở phép chiếu. Bốn nhánh sau đó khôi phục từng bộ phận theo thứ tự giải phẫu bằng cách ghép ngữ cảnh với token gốc: nhánh thân dùng token thân; nhánh cánh tay dùng token cánh tay và thân; mỗi nhánh bàn tay dùng token của bàn tay đó và cánh tay. Mỗi nhánh upsample một token thành 4 khung (rộng 256), qua hai khối convolution 1D, rồi cho ra góc quay sáu chiều và trực giao hoá thành ma trận quay hợp lệ.
+
+\paragraph{Chuẩn hoá}
+Từng chiều của token được trừ trung bình và chia độ lệch chuẩn tính trên 1.885.220 token huấn luyện. Do đó \emph{vector không chính là chuyển động trung bình}, điều này được dùng ở mục~\ref{sec:mau}.
+
+\subsection{Bộ lập dãy ký hiệu}
+\label{sec:day}
+\paragraph{Vai trò}
+Chuyển câu văn thành dãy tên ký hiệu theo thứ tự thực hiện. Không dùng nhãn gloss do người gán. Module chạy trước, độc lập với mạng sinh.
+
+\paragraph{PHOENIX-2014T và How2Sign} Dãy ký hiệu là các từ mang nội dung của câu: bỏ hư từ, đưa từ về gốc (thuật toán Snowball), gộp các từ lặp liền nhau. Cách này không có tham số học.
+
+\paragraph{CSL-Daily} Thứ tự ký hiệu khác thứ tự từ nhiều hơn, nên tên được tìm từ chính chuyển động. Hai thành phần dạy lẫn nhau trong ba vòng: một \emph{bảng tương ứng từ--ký hiệu} theo mô hình dịch IBM~1~\cite{ibm}, và một \emph{bộ đọc chuyển động} học bằng mất mát CTC~\cite{ctc}. Sau ba vòng còn 1.497 tên. Tiếp theo, năm mạng dịch mBART-large~\cite{mbart} học viết dãy tên từ câu, theo kiểu huấn luyện chéo: mỗi mạng bỏ ra một phần năm số câu. Khi sinh, cả năm mạng cùng bỏ phiếu trong một phép tìm kiếm chùm rộng 5.
+
+\paragraph{Ranh giới thời gian khi huấn luyện} Với clip huấn luyện cần biết mỗi ký hiệu bắt đầu và kết thúc ở đâu. Một bộ đọc chuyển động (81 đặc trưng vào, rộng 384, 5 lớp convolution) được huấn luyện bằng CTC trên các dãy tên ở trên, rồi căn chỉnh cưỡng bức dãy tên với chuyển động. Mỗi ký hiệu kéo dài tới khi ký hiệu sau bắt đầu. Khi sinh, ranh giới do mạng tự đoán.
+
+\subsection{Bộ đọc câu và phân bổ thời lượng}
+\label{sec:doc}
+\paragraph{Vai trò} Hiểu câu, hiểu từng ký hiệu trong ngữ cảnh của câu, và quyết định thời gian.
+
+\paragraph{Mô hình ngôn ngữ} Chúng tôi dùng Qwen3-0.6B~\cite{qwen}: 28 tầng, trạng thái ẩn 1024, feed-forward 3072, 16 head attention (8 head cho $\vect K$ và $\vect V$, mỗi head 128 chiều). Từ vựng được rút còn 37.764 mảnh từ của ba ngôn ngữ. Khác với bản gốc chỉ nhìn về trước, ở đây self-attention là \emph{hai chiều}: mọi vị trí nhìn thấy nhau, vì cả câu và cả chuyển động đều được xử lý cùng lúc.
+
+\paragraph{Lần đọc thứ nhất} Chuỗi vào là [\,câu \,|\, vạch ngăn \,|\, đoạn đầu, ký hiệu 1, \dots, ký hiệu cuối, đoạn cuối\,]. Hai mục ``đoạn đầu'' và ``đoạn cuối'' đại diện cho lúc tay đưa lên và hạ xuống. Mỗi ký hiệu $g$ được biểu diễn bằng
+\begin{equation}
+\vect e_g=\frac1{|W_g|}\sum_{w\in W_g}\mathrm{nhúng}(w)+\vect u_g ,
+\end{equation}
+trong đó $W_g$ là các mảnh từ của tên (tối đa 8), $\vect u_g$ là vector riêng trong từ điển ký hiệu, khởi tạo bằng không. Phần thứ nhất cho mạng biết nghĩa ngay từ đầu; phần thứ hai để học những gì tên không nói được. Ký hiệu xuất hiện trong ít hơn 5 clip dùng chung một mục ``hiếm'' và chỉ phân biệt nhờ tên. Khoảng 97\,\% ký hiệu của tập thẩm định PHOENIX-2014T và CSL-Daily, 93\,\% của How2Sign, có mục riêng.
+
+\paragraph{Độ dài clip} Mỗi mảnh từ đóng góp một thời lượng dương; tổng được cộng một độ lệch tính từ hai cách tóm tắt câu (trung bình và gộp theo trọng số attention), rồi làm tròn và chặn trong 10--100 token (40--400 khung).
+
+\paragraph{Thời lượng ký hiệu} Từ trạng thái $\vect h_k$ của ký hiệu, một mạng hai lớp ($1024\to256\to1$) cho log thời lượng $\ell_k$. Các thời lượng được co giãn để lấp đúng clip:
+\begin{equation}
+d_k=M\,\frac{e^{\ell_k}}{\sum_j e^{\ell_j}},\qquad b_k=\sum_{j<k}d_j,\qquad e_k=b_k+d_k .
+\end{equation}
+
+\subsection{Bộ neo ký hiệu theo thời gian}
+\label{sec:neo}
+\paragraph{Vai trò} Trả lời cho từng token hai câu hỏi: \emph{tôi thuộc ký hiệu nào?} và \emph{tôi đang ở đâu trong ký hiệu đó?} Nếu không có neo, mạng phải tự suy ra sự tương ứng giữa câu và thời gian qua attention, và đây là nơi mô hình nền hay lẫn.
+
+\paragraph{Cách tính} Token $m$ thuộc ký hiệu $k(m)$ có đoạn $[b_k,e_k)$ chứa điểm giữa $m+\tfrac12$. Vị trí tương đối là $u_m=(m+\tfrac12-b_k)/d_k\in[0,1]$. Neo là
+\begin{equation}
+\vect a_m=\mathrm{MLP}\!\left(\big[\,\text{Chuẩn hoá}(\vect h_{k(m)}),\ \{\sin(i\pi u_m),\cos(i\pi u_m)\}_{i=1}^{4},\ \tfrac12\ln d_{k(m)}\,\big]\right).
+\end{equation}
+Đầu vào có $1024+8+1=1033$ chiều; mạng gồm hai lớp $1033\to1024\to1024$. Tám sóng sin và cos cho biết vị trí trong ký hiệu; số cuối cho biết ký hiệu dài hay ngắn. Lớp cuối khởi tạo bằng không, nên lúc bắt đầu neo chưa làm thay đổi mạng nền.
+
+\subsection{Kho mẫu ký hiệu}
+\label{sec:mau}
+\paragraph{Vai trò} Lưu lại ``ký hiệu này thường được làm thế nào''. Đây là phần $\vect s$ trong công thức~\eqref{eq:ytuong}.
+
+\paragraph{Đưa về cùng nhịp} (Hình~\ref{fig:mau}a) Các lần xuất hiện của một ký hiệu dài ngắn khác nhau nên không thể lấy trung bình trực tiếp. Mỗi lần xuất hiện $i$ của ký hiệu $g$ được đọc tại 6 vị trí cách đều (giữa 6 pha bằng nhau) bằng nội suy tuyến tính, cho ma trận $\vect U_i\in\mathbb R^{6\times128}$.
+
+\paragraph{Lấy trung bình} Với $n_g$ lần xuất hiện,
+\begin{equation}
+\vect P_g=\frac{1}{n_g+1}\sum_{i=1}^{n_g}\vect U_i .
+\label{eq:mau}
+\end{equation}
+Số 1 ở mẫu số tương đương thêm một lần xuất hiện có giá trị không, tức chuyển động trung bình. Nhờ đó ký hiệu ít gặp có mẫu thận trọng hơn; ký hiệu hiếm không có mẫu riêng và dùng luôn chuyển động trung bình.
+
+\paragraph{Không nhìn thấy đáp án} Khi huấn luyện trên clip $c$, mọi lần xuất hiện đến từ chính $c$ bị trừ khỏi tổng và khỏi $n_g$ trong công thức~\eqref{eq:mau}. Nếu không, với ký hiệu ít gặp, mẫu sẽ chứa gần nguyên đáp án, và mạng học cách chép lại mẫu thay vì sửa nó.
+
+\paragraph{Trải lên trục thời gian} Token $m$ nhận giá trị nội suy tuyến tính của $\vect P_{g_{k(m)}}$ tại pha $6u_m$. Ghép mọi token lại được $\vect s\in\mathbb R^{M\times128}$ (Hình~\ref{fig:mau}b). Kho mẫu không có tham số học và không đổi trong lúc huấn luyện.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{hinh/mau_va_neo.pdf}
+\caption{\textbf{Kho mẫu và neo ký hiệu}, với số liệu thật của câu ở Hình~\ref{fig:tongquan}. (a) Mỗi lần thực hiện ký hiệu ``ăn'' (eat) trong tập huấn luyện được đọc tại 6 pha rồi lấy trung bình; lần thực hiện thuộc clip đang học bị loại. (b) Từ trên xuống: thời lượng do mô hình đoán; 24 token tô màu theo ký hiệu chứa nó; vị trí $u_m$ tăng từ 0 đến 1 trong mỗi ký hiệu; tư thế ở giữa mỗi ký hiệu theo mẫu; và sau khi hiệu chỉnh. Ở ``mời'' (treat), hai bàn tay ngửa của mẫu được chỉnh thành hai bàn tay nắm hờ.}
+\label{fig:mau}
+\end{figure}
+
+\subsection{Mạng hiệu chỉnh}
+\label{sec:hieuchinh}
+\paragraph{Vai trò} Sửa mẫu thành chuyển động của câu cụ thể: nối các ký hiệu cho mượt, chỉnh vị trí tay theo ngữ cảnh, khôi phục biên độ mà phép lấy trung bình làm mất.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{hinh/mang_hieu_chinh.pdf}
+\caption{\textbf{Mạng hiệu chỉnh.} (a) Một bước: ghép (C) bốn thành phần đầu vào, cộng neo $\vect a$ và phản hồi $\vect r$, đưa cùng câu vào Qwen3, lấy ra $\Delta_\theta$ và cộng với mẫu $\vect s$. LN: layer normalization; MLP: mạng hai lớp; level: nhóm thứ tự của token; $\gamma,\beta$: hệ số nhân và cộng tính từ $t$ và level. (b) Trái: tiến độ $t$ của ba nhóm token. Phải: ước lượng $\hat{\vect x}$ thật của mô hình sau từng bước, tại ký hiệu ``mời'' (treat).}
+\label{fig:hieuchinh}
+\end{figure}
+
+\paragraph{Khớp dòng từ mẫu} Khớp dòng (flow matching)~\cite{flow} đi từ một điểm xuất phát $\vect y_0$ đến dữ liệu $\vect x$ theo đường thẳng $\vect y_t=(1-t)\vect y_0+t\,\vect x$. Thông thường $\vect y_0$ là nhiễu thuần. Ở đây điểm xuất phát đã là mẫu, thêm một ít nhiễu:
+\begin{equation}
+\vect y_0=\vect s+0{,}3\,\vect\varepsilon ,
+\label{eq:y0}
+\end{equation}
+với $\vect\varepsilon$ là nhiễu Gauss được làm trơn theo thời gian (bề rộng 1,15 token, phương sai 1) để không gây rung. Mạng đoán thẳng kết quả sạch, dưới dạng mẫu cộng phần hiệu chỉnh:
+\begin{equation}
+\hat{\vect x}=\vect s+\Delta_\theta\big(\vect y_t,\,t,\,\text{câu},\,\vect a,\,\vect r\big).
+\label{eq:loi}
+\end{equation}
+
+\paragraph{Đầu vào} (Hình~\ref{fig:hieuchinh}a) Với mỗi token, 240 số được ghép lại: $\vect y_t$ (128), mã hoá thời điểm $t$ (64), vị trí trong clip (16) và nhóm thứ tự (32, giải thích dưới đây). Hai lớp $240\to1024\to1024$ đưa về kích thước của mô hình ngôn ngữ, rồi cộng neo $\vect a_m$ và phản hồi tư thế $\vect r_m$. Chuỗi đưa vào Qwen3 là [\,câu \,|\, vector ngôn ngữ \,|\, $M$ token chuyển động\,]. Vector ngôn ngữ (một trong ba) cho biết đang sinh ngôn ngữ ký hiệu nào.
+
+\paragraph{Đầu ra} Trạng thái ở $M$ vị trí cuối được chuẩn hoá, nhân và cộng với hệ số phụ thuộc thời điểm $t$ và nhóm thứ tự, rồi qua hai lớp $1024\to1024\to128$ để cho $\Delta_\theta$. Lớp cuối khởi tạo bằng không, nên trước khi học $\hat{\vect x}=\vect s$.
+
+\paragraph{Sáu bước, từ thưa đến dày} Token được chia thành ba nhóm: cứ bốn token có một token \emph{coarse}, một token \emph{middle} và hai token \emph{fine}. Nhóm coarse tiến nhanh hơn, tạo khung cho các nhóm sau bám theo (Bảng~\ref{tab:lich}). Từ thời điểm $t$ sang $t'$, mỗi token được cập nhật
+\begin{equation}
+\vect y_{t'}=\vect y_t+(t'-t)\,\frac{\hat{\vect x}-\vect y_t}{1-t},
+\label{eq:euler}
+\end{equation}
+và ở bước thứ sáu kết quả là chính $\hat{\vect x}$.
+
+\begin{table}[t]
+\caption{Tiến độ $t$ của ba nhóm token \emph{trước} mỗi bước. Mỗi bước là một lần chạy qua mô hình ngôn ngữ.}
+\label{tab:lich}
+\small\centering
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+\textbf{Nhóm token} & Bước 1 & Bước 2 & Bước 3 & Bước 4 & Bước 5 & Bước 6 & Kết thúc\\
+\midrule
+Coarse (1/4 số token) & 0 & 0,35 & 0,65 & 0,85 & 0,95 & 0,98 & 1\\
+Middle (1/4) & 0 & 0,22 & 0,48 & 0,74 & 0,90 & 0,97 & 1\\
+Fine (1/2) & 0 & 0,16 & 0,36 & 0,64 & 0,85 & 0,95 & 1\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Phản hồi tư thế ba chiều}
+\label{sec:phanhoi}
+\paragraph{Vai trò} Token 128 chiều không cho mạng biết trực tiếp bàn tay đang ở đâu trong không gian. Sai lệch nhỏ ở vai có thể đẩy bàn tay đi xa nhiều centimét. Module này cho mạng ``nhìn'' tư thế mình vừa tạo để sửa ở bước sau.
+
+\paragraph{Cách tính} Sau các bước 1 đến 5, $\hat{\vect x}$ được giải mã và đưa qua mô hình cơ thể SMPL-X để lấy vị trí khớp. Tại mỗi token, lấy một khung đại diện và ghi lại 124 số: 12 khớp thân (36), 7 mốc vị trí (21), hướng hai lòng bàn tay (12), 6 điểm trên mỗi bàn tay trong hệ toạ độ của nó (18\,+\,18), vận tốc hai cổ tay (6) và khuôn mặt (13). Hai lớp $124\to1024\to1024$ biến chúng thành $\vect r_m$, cộng vào đầu vào ở bước tiếp theo. Bước 1 chưa có ước lượng nên không có phản hồi. Khi huấn luyện, đạo hàm không truyền qua nhánh phản hồi.
+
+\subsection{Quy trình sinh một câu}
+\begin{enumerate}[label=\arabic*.]
+\item Bộ lập dãy viết ra các ký hiệu $g_1,\dots,g_K$ từ câu.
+\item Mô hình ngôn ngữ đọc [câu | dãy ký hiệu], cho $M$, $\vect h_k$ và $d_k$.
+\item Tính neo $\vect a$ và trải mẫu thành $\vect s$; lấy $\vect y_0=\vect s+0{,}3\vect\varepsilon$.
+\item Lặp sáu bước: tính $\hat{\vect x}=\vect s+\Delta_\theta$; nếu chưa phải bước cuối thì giải mã để lấy phản hồi $\vect r$ và cập nhật $\vect y$ theo \eqref{eq:euler}.
+\item Bỏ chuẩn hoá $\hat{\vect x}$, giải mã thành $4M$ khung SMPL-X.
+\end{enumerate}
+Tổng cộng mô hình ngôn ngữ chạy bảy lần: một lần đọc và sáu lần hiệu chỉnh. Nhiễu của mỗi câu được cố định theo tên clip, nên kết quả lặp lại được. Khi sinh, mô hình không dùng thông tin về người ra ký hiệu.
+
+\subsection{Số lượng tham số}
+Bảng~\ref{tab:thamso} liệt kê từng khối của mạng sinh. Mô hình ngôn ngữ chiếm khoảng 97--98\,\% số tham số học được; mọi phần thêm vào chỉ khoảng 10--13 triệu.
+
+\begin{table}[t]
+\caption{Tham số của mạng sinh, đếm từ mô hình đã huấn luyện. ``0'' ở cột khởi tạo nghĩa là lớp cuối bắt đầu bằng không; ``nền'' nghĩa là lấy từ mô hình nền.}
+\label{tab:thamso}
+\small
+\begin{tabularx}{\textwidth}{@{}P{3.7cm}P{3.6cm}YP{1.35cm}r@{}}
+\toprule
+\textbf{Khối} & \textbf{Kích thước} & \textbf{Vai trò} & \textbf{Khởi tạo} & \textbf{Tham số}\\
+\midrule
+\multicolumn{5}{@{}l}{\textit{Mô hình ngôn ngữ}}\\
+28 tầng Transformer & ẩn 1024, feed-forward 3072 & hiểu câu; phối hợp các token chuyển động & nền & 440.467.456\\
+\midrule
+\multicolumn{5}{@{}l}{\textit{Đọc câu và phân bổ thời lượng}}\\
+Từ điển ký hiệu & $V\times1024$ & vector riêng của từng ký hiệu & 0 & $1024\,V$\\
+Vạch ngăn & 1024 & tách câu khỏi dãy ký hiệu & ngẫu nhiên & 1.024\\
+Bộ đoán độ dài clip & ẩn 256 & cho $M$ & nền & 811.493\\
+Bộ đoán thời lượng ký hiệu & $1024\to256\to1$ & cho $\ell_k$ & 0 & 264.705\\
+\midrule
+\multicolumn{5}{@{}l}{\textit{Neo ký hiệu}}\\
+Chuẩn hoá trạng thái & 1024 & ổn định thang giá trị của $\vect h_k$ & chuẩn & 2.048\\
+Mạng neo & $1033\to1024\to1024$ & gộp ký hiệu, vị trí và độ dài & 0 & 2.108.416\\
+\midrule
+\multicolumn{5}{@{}l}{\textit{Mạng hiệu chỉnh}}\\
+Vector ngôn ngữ & $3\times1024$ & cho biết ngôn ngữ đích & nền & 3.072\\
+Vector nhóm token & $3\times32$ & phân biệt coarse, middle, fine & nền & 96\\
+Lớp vào & $240\to1024\to1024$ & đưa token chuyển động vào Qwen3 & nền & 1.296.864\\
+Chuẩn hoá đầu ra & 1024 & ổn định trạng thái ra & nền & 2.048\\
+Điều biến theo tiến độ & $96\to1024\to2048$ & chỉnh trạng thái ra theo $t$ và nhóm & nền & 2.198.528\\
+Lớp ra & $1024\to1024\to128$ & cho phần hiệu chỉnh $\Delta_\theta$ & 0 & 1.180.800\\
+\midrule
+\multicolumn{5}{@{}l}{\textit{Phản hồi tư thế}}\\
+Lớp vào của phản hồi & $124\to1024\to1024$ & đổi tư thế thành tín hiệu cho Qwen3 & nền & 1.177.848\\
+\midrule
+\multicolumn{4}{@{}l}{Tổng ngoài mô hình ngôn ngữ, chưa kể từ điển ký hiệu} & 9.046.942\\
+\multicolumn{4}{@{}l}{\textbf{Tổng học được, PHOENIX-2014T} (từ điển 847.872)} & \textbf{450.362.270}\\
+\multicolumn{4}{@{}l}{\textbf{Tổng học được, CSL-Daily} (từ điển 1.752.064)} & \textbf{451.266.462}\\
+\multicolumn{4}{@{}l}{\textbf{Tổng học được, How2Sign} (từ điển 3.930.112)} & \textbf{453.444.510}\\
+\midrule
+\multicolumn{4}{@{}l}{Không học: bảng nhúng từ $37.764\times1024$} & 38.670.336\\
+\multicolumn{4}{@{}l}{Không học: bộ mã hoá--giải mã chuyển động} & 33.486.306\\
+\multicolumn{4}{@{}l}{Không học: kho mẫu (635.904; 1.314.048; 2.947.584 theo thứ tự ba bộ dữ liệu)} & $768\,V$\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ====================================================================
+\section{Huấn luyện}
+\label{sec:huanluyen}
+Quá trình gồm ba chặng nối tiếp (Hình~\ref{fig:huanluyen}). Chặng sau dùng kết quả của chặng trước; ở mọi chặng chỉ học trên tập huấn luyện.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{hinh/huan_luyen.pdf}
+\caption{\textbf{Ba chặng huấn luyện.} Biểu tượng lửa: phần được học; bông tuyết: phần đóng băng. Ở pha 2 của chặng 3, một nửa số câu có dãy gốc vẫn dùng ranh giới thật; $\mathcal L_{\text{flow}}$ và các mất mát độ dài, thời lượng tiếp tục được dùng nhưng không vẽ lại. Mất mát phụ kéo chuyển động về gần câu ở bước cuối chặng 2 cũng được lược bỏ.}
+\label{fig:huanluyen}
+\end{figure}
+
+\subsection{Chặng 1: học biểu diễn chuyển động}
+Bộ mã hoá--giải mã học khôi phục chuyển động, chung cho ba bộ dữ liệu, 20.000 bước, lô 64. Hàm mất mát là
+\begin{equation}
+\mathcal L_{\text{rec}}=\mathcal L_{\text{rot}}+0{,}5\,\mathcal L_{\text{vel}}+0{,}3\,\mathcal L_{133}+0{,}2\,\mathcal L_{\text{expr}}+0{,}85\,\mathcal L_{\text{3D}}+0{,}12\,\mathcal L_{\text{act}} .
+\end{equation}
+$\mathcal L_{\text{rot}}$ là sai số góc quay, ưu tiên cổ tay (hệ số 2,2), khuỷu (1,5) và ngón tay (1,3). $\mathcal L_{\text{3D}}$ là sai số vị trí ba chiều của thân, tay, ngón và hướng lòng bàn tay. Các thành phần còn lại so vận tốc, vector tư thế 133 số, biểu cảm và mức hoạt động của tay. Ở 25\,\% số clip, token được thêm nhiễu nhỏ (0,03) để bộ giải mã chịu được sai số của mạng sinh. Sau đó riêng encoder học thêm 2.000 bước để token dễ đoán hơn đối với mạng sinh, trong khi decoder giữ nguyên; $\mathcal L_{\text{drift}}$ (Hình~\ref{fig:huanluyen}) giữ token không trôi xa bản cũ. Từ đây module này đóng băng.
+
+\subsection{Chặng 2: học mô hình nền}
+Mô hình nền có cùng mô hình ngôn ngữ, lớp vào, lớp ra, bộ đoán độ dài và phản hồi tư thế, nhưng chưa có neo ký hiệu và kho mẫu; nó xuất phát từ nhiễu thuần. Mô hình được học theo bốn bước:
+\begin{enumerate}[label=(\alph*)]
+\item chung cho ba bộ dữ liệu, 10.000 bước, mô hình ngôn ngữ chỉ học qua ma trận hạng thấp (LoRA~\cite{lora}, hạng 64);
+\item chung cho ba bộ dữ liệu, 6.000 bước, mở toàn bộ tham số;
+\item riêng từng bộ dữ liệu, khớp dòng thêm tối đa 2.000, 3.000 và 3.500 bước (PHOENIX-2014T, CSL-Daily, How2Sign);
+\item riêng từng bộ dữ liệu, học qua toàn bộ sáu bước sinh với mất mát so khớp thời gian mềm như ở chặng~3, cộng một mất mát phụ kéo chuyển động về gần câu của nó. Mốc được chọn trên tập thẩm định là bước 800, 2.400 và 1.200.
+\end{enumerate}
+
+\subsection{Chặng 3: học neo, thời lượng và phần hiệu chỉnh}
+Mỗi bộ dữ liệu có một mô hình riêng, xuất phát từ mô hình nền tương ứng. Lớp cuối của đầu ra được đặt về không; neo và từ điển ký hiệu là phần mới. Chặng này gồm hai pha (Bảng~\ref{tab:pha}).
+
+\begin{table}[t]
+\caption{Hai pha của chặng 3. Thiết lập giống nhau cho cả ba bộ dữ liệu, trừ độ dài tham chiếu của phép so khớp thời gian (phụ lục~\ref{pl:sieuthamso}).}
+\label{tab:pha}
+\small
+\begin{tabularx}{\textwidth}{@{}P{3.5cm}YY@{}}
+\toprule
+ & \textbf{Pha 1: khớp trên trục thời gian thật} & \textbf{Pha 2: học qua sáu bước sinh}\\
+\midrule
+Mục đích & học nội dung: ký hiệu nào trông ra sao và khác mẫu thế nào & học đúng cách dùng khi sinh: thời lượng tự đoán, sáu bước, có phản hồi\\
+Số bước, cỡ lô & 3.000 bước, 32 câu & 1.200 bước, 12 câu\\
+Ranh giới ký hiệu & lấy từ căn chỉnh trên clip thật & một nửa số câu có dãy gốc dùng ranh giới thật, còn lại do mạng đoán\\
+Phản hồi tư thế & không & có, từ bước thứ hai\\
+Hàm mất mát & $\mathcal L_{\text{flow}}+0{,}25\mathcal L_{\text{len}}+0{,}2\mathcal L_{\text{dur}}$ & như pha 1 với $0{,}3\mathcal L_{\text{flow}}$, cộng $\mathcal L_{\text{DTW}}+0{,}25\mathcal L_{\text{dyn}}+0{,}12\mathcal L_{\text{amp}}$\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Mất mát khớp dòng} Với $\vect y_t$ trộn từ điểm xuất phát \eqref{eq:y0} và chuyển động thật,
+\begin{equation}
+\mathcal L_{\text{flow}}=\operatorname*{mean}_{m}\Big[(1-\tfrac12t_m)\;\big\|\vect w\odot(\hat{\vect x}_m-\vect x_m)\big\|^2\Big],
+\end{equation}
+trong đó trung bình lấy trên các token hợp lệ, và bình phương trọng số bộ phận tỉ lệ $1:1{,}5:1{,}35:1{,}35$ cho thân, cánh tay, tay trái, tay phải. Thời điểm $t$ được lấy như sau: 40\,\% số câu tại $t=0$, để mạng phải dựa vào câu và mẫu chứ không dựa vào chuyển động thật lẫn trong $\vect y_t$; 40\,\% đều trong $[0;\,0{,}96]$; 20\,\% cho nhóm coarse đi trước như khi sinh.
+
+\paragraph{Mất mát thời lượng} $\mathcal L_{\text{len}}$ so độ dài clip ở thang log và thang tuyến tính, cộng một thành phần giữ độ phân tán trong lô để câu ngắn, câu dài không bị kéo về trung bình. $\mathcal L_{\text{dur}}$ so log thời lượng từng ký hiệu.
+
+\paragraph{Mất mát so khớp thời gian} Hai người cùng ra một câu không trùng nhịp, nên so từng khung sẽ phạt oan. Ở pha 2, chuyển động sinh ra được giải mã thành vị trí ba chiều rồi so với bản thật qua phép so khớp thời gian mềm (soft-DTW~\cite{softdtw}), có trừ phần tự khớp. Chi phí giữa hai khung cộng khoảng cách của thân, các mốc cánh tay, hướng lòng bàn tay, vị trí bàn tay, hình bàn tay, khuôn mặt và mức hoạt động; tất cả dùng \emph{chung một đường khớp}, buộc các bộ phận phải đúng cùng lúc. Các đoạn giữ tư thế, thường mang nghĩa của ký hiệu, được tăng trọng số.
+
+\paragraph{Mất mát động học và biên độ} $\mathcal L_{\text{dyn}}$ so tốc độ và gia tốc trung bình ở nhiều khoảng thời gian. $\mathcal L_{\text{amp}}$ so độ rộng chuyển động, phạt nặng hơn khi mô hình cử động ít hơn người thật. Hai thành phần này chống lại xu hướng co về trung bình.
+
+\paragraph{Học với dãy ký hiệu có lỗi (CSL-Daily)} Khi sinh, dãy ký hiệu do bộ lập dãy đoán nên có lỗi. Vì vậy ở pha 2, một nửa số câu huấn luyện dùng dãy do mạng \emph{chưa từng thấy câu đó} viết ra (nhờ huấn luyện chéo ở mục~\ref{sec:day}). Các câu này không tính $\mathcal L_{\text{flow}}$, vì ranh giới không còn ứng với clip thật. PHOENIX-2014T và How2Sign dùng quy tắc cố định nên dãy khi học và khi sinh cùng loại.
+
+\paragraph{Tối ưu} AdamW, tốc độ học $9\cdot10^{-5}$ cho mô hình ngôn ngữ và $3\cdot10^{-4}$ cho phần còn lại, mỗi pha tăng dần trong 150 bước rồi giảm theo cosin xuống 10\,\%. Trọng số dùng để sinh là trung bình trượt của trọng số huấn luyện. Dữ liệu được co giãn tốc độ ngẫu nhiên $\pm8\,\%$. Trên một GPU RTX 5880 Ada, chặng 3 mất 67 phút (PHOENIX-2014T), 54 phút (CSL-Daily) và 73 phút (How2Sign), tối đa 17\,GB bộ nhớ.
+
+% ====================================================================
+\section{Thực nghiệm}
+\subsection{Dữ liệu}
+\begin{table}[H]
+\caption{Ba bộ dữ liệu. Token và số ký hiệu là trung bình mỗi clip trên tập huấn luyện.}
+\label{tab:dulieu}
+\small\centering
+\begin{tabular}{@{}llrrrcccc@{}}
+\toprule
+\textbf{Bộ dữ liệu} & \textbf{Ngôn ngữ} & \textbf{H. luyện} & \textbf{Thẩm định} & \textbf{Kiểm tra} & \textbf{Khung/s} & \textbf{Token} & \textbf{Ký hiệu} & \textbf{Từ điển}\\
+\midrule
+PHOENIX-2014T~\cite{phoenix} & Đức & 7.092 & 519 & 642 & 25 & 28,3 & 8,87 & 828\\
+CSL-Daily~\cite{csl} & Trung & 18.399 & 1.077 & 1.176 & 25 & 29,3 & 6,75 & 1.711\\
+How2Sign~\cite{how2sign} & Anh & 30.938 & 1.722 & 2.316 & 24 & 37,0 & 8,83 & 3.838\\
+\bottomrule
+\end{tabular}
+\end{table}
+Tư thế SMPL-X và cách chia dữ liệu theo giao thức của SOKE~\cite{soke}; với How2Sign, 31 clip có tư thế ước lượng hỏng được loại bỏ.
+
+\subsection{Thước đo}
+\begin{itemize}
+\item \textbf{Sai số thân} và \textbf{sai số tay} (DTW-JPE~\cite{soke}, càng thấp càng tốt). Hai chuyển động được khớp thời gian bằng DTW; sai số là \emph{tổng} khoảng cách khớp dọc đường khớp, trung bình theo clip. Thân gồm 12 khớp thân trên, gióng theo khung chậu; tay gồm 21 điểm mỗi bàn tay, gióng theo cổ tay, trung bình hai tay. Vì là tổng, clip ngắn có lợi, nên luôn cần xem kèm \textbf{tỉ lệ độ dài} (clip sinh ra so với clip thật).
+\item \textbf{Ký hiệu nhận ra} (\%, càng cao càng tốt): tỉ lệ ký hiệu mà một bộ nhận dạng đọc được từ chuyển động. Bộ này học từ gloss và \emph{chỉ dùng để chấm điểm}. Với người thật đạt khoảng 70\,\% (PHOENIX-2014T) và 72\,\% (CSL-Daily).
+\item \textbf{Đúng dạng} (\%, càng cao càng tốt): đoạn chuyển động của ký hiệu có gần các lần thực hiện thật của đúng ký hiệu đó hơn 20 ký hiệu khác không. Đoán bừa đạt 4,8\,\%; người thật đạt 37,9\,\% (PHOENIX-2014T) và 57,9\,\% (CSL-Daily).
+\item \textbf{Biên độ tay phải}: độ rộng chuyển động so với người thật, tốt nhất là 1.
+\end{itemize}
+How2Sign không có gloss nên không đo được hai thước đo nhận dạng. Mọi kết quả là của một lần huấn luyện (một hạt giống).
+
+\subsection{Kết quả trên tập thẩm định}
+Bảng~\ref{tab:val} so mô hình đề xuất với mô hình nền. Để so sánh công bằng, cả hai dùng \emph{cùng độ dài clip}, do mô hình nền đoán. Khoảng tin cậy trong Bảng~\ref{tab:ci} được tính bằng cách lấy mẫu lại các clip.
+
+\begin{table}[H]
+\caption{Tập thẩm định. In đậm: tốt hơn giữa mô hình nền và mô hình đề xuất khi cùng độ dài clip. Ô xám: không đo ở độ dài này. Gạch ngang: không đo được.}
+\label{tab:val}
+\small\centering
+\begin{tabular}{@{}llcccccc@{}}
+\toprule
+\textbf{Bộ dữ liệu} & \textbf{Mô hình} & \textbf{Thân}\,↓ & \textbf{Tay}\,↓ & \textbf{Nhận ra}\,↑ & \textbf{Đúng dạng}\,↑ & \textbf{Biên độ} & \textbf{Độ dài}\\
+\midrule
+\multirow{3}{*}{PHOENIX-2014T} & Mô hình nền & 4,696 & 6,184 & 25,9 & 28,4 & 0,763 & 1,015\\
+ & Đề xuất & \textbf{4,680} & \textbf{6,134} & \textbf{39,4} & \textbf{34,0} & 0,764 & 1,015\\
+ & Đề xuất, tự đoán độ dài & \so{\ValTuPhxB} & \so{\ValTuPhxH} & \cellcolor{trong} & \cellcolor{trong} & \cellcolor{trong} & 1,006\\
+\midrule
+\multirow{3}{*}{CSL-Daily} & Mô hình nền & 5,274 & 6,976 & 22,2 & 36,9 & 0,789 & 0,969\\
+ & Đề xuất & \textbf{5,265} & \textbf{6,774} & \textbf{45,2} & \textbf{45,4} & \textbf{0,801} & 0,969\\
+ & Đề xuất, tự đoán độ dài\motbd & \so{\ValTuCslB} & \so{\ValTuCslH} & \cellcolor{trong} & \cellcolor{trong} & \cellcolor{trong} & 1,000\\
+\midrule
+\multirow{3}{*}{How2Sign} & Mô hình nền & 6,449 & 9,121 & -- & -- & 0,808 & 0,991\\
+ & Đề xuất & \textbf{6,333} & \textbf{8,926} & -- & -- & \textbf{0,889} & 0,991\\
+ & Đề xuất, tự đoán độ dài\motbd & \so{\ValTuHowB} & \so{\ValTuHowH} & -- & -- & \cellcolor{trong} & 1,000\\
+\bottomrule
+\end{tabular}
+
+\vspace{3pt}\footnotesize
+\motbd\ Mô hình tự đoán hơi ngắn (0,916 và 0,945 so với clip thật), nên độ dài được nhân một hệ số cố định, chọn trên tập thẩm định: 1,092 (CSL-Daily) và 1,058 (How2Sign). PHOENIX-2014T không cần hệ số. Tập kiểm tra dùng đúng các hệ số này.
+\end{table}
+
+\begin{table}[H]
+\caption{Thay đổi của mô hình đề xuất so với mô hình nền trên tập thẩm định, kèm khoảng tin cậy 95\,\% theo clip. Số âm là tốt hơn; in đậm khi khoảng tin cậy không chứa 0.}
+\label{tab:ci}
+\small\centering
+\begin{tabular}{@{}lcc@{}}
+\toprule
+\textbf{Bộ dữ liệu} & \textbf{Sai số thân} & \textbf{Sai số tay}\\
+\midrule
+PHOENIX-2014T & $-0{,}016\;[-0{,}046;\,+0{,}012]$ & $\mathbf{-0{,}050}\;[-0{,}089;\,-0{,}010]$\\
+CSL-Daily & $-0{,}008\;[-0{,}045;\,+0{,}027]$ & $\mathbf{-0{,}203}\;[-0{,}255;\,-0{,}151]$\\
+How2Sign & $\mathbf{-0{,}116}\;[-0{,}150;\,-0{,}081]$ & $\mathbf{-0{,}196}\;[-0{,}226;\,-0{,}164]$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Có ba điểm chính. \emph{Thứ nhất}, với hạt giống được báo cáo, sai số tay giảm trên cả ba bộ và khoảng tin cậy theo clip đều không chứa 0; riêng trên PHOENIX-2014T mức giảm này không lặp lại khi huấn luyện với hạt giống khác (mục Hạn chế). \emph{Thứ hai}, sai số thân chỉ giảm rõ trên How2Sign; trên hai bộ còn lại coi như không đổi. \emph{Thứ ba}, nội dung cải thiện nhiều nhất: tỉ lệ ký hiệu nhận ra tăng 13,5 điểm trên PHOENIX-2014T và 23,0 điểm trên CSL-Daily. DTW-JPE phản ánh phần cải thiện này rất ít, vì một động tác trung bình cũng có sai số không quá cao.
+
+\subsection{Kết quả trên tập kiểm tra}
+\begin{table}[H]
+\caption{Tập kiểm tra (642, 1.176 và 2.316 clip), sai số càng thấp càng tốt. Số của các công trình khác được chép từ bài báo; cách xử lý dữ liệu, đặc biệt với How2Sign, và cách chọn độ dài clip có thể khác nhau.}
+\label{tab:test}
+\small\centering
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+ & \multicolumn{2}{c}{\textbf{PHOENIX-2014T}} & \multicolumn{2}{c}{\textbf{CSL-Daily}} & \multicolumn{2}{c}{\textbf{How2Sign}}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(l){6-7}
+\textbf{Mô hình} & Thân & Tay & Thân & Tay & Thân & Tay\\
+\midrule
+MaDiS~\cite{madis} & 4,97 & 6,59 & 5,99 & 7,96 & 6,59 & 9,45\\
+SignNMFlow~\cite{signnmflow} & 4,37 & 5,57 & 5,73 & 7,43 & 6,76 & 9,72\\
+SEEL~\cite{seel} & 4,45 & 6,19 & 5,48 & 7,36 & 5,62 & 8,88\\
+\midrule
+Mô hình nền & 4,436 & 5,821 & 5,492 & 7,307 & 6,468 & 9,019\\
+\textbf{Đề xuất} & \so{\TestDxPhxB} & \so{\TestDxPhxH} & \so{\TestDxCslB} & \so{\TestDxCslH} & \so{\TestDxHowB} & \so{\TestDxHowH}\\
+\bottomrule
+\end{tabular}
+\end{table}
+Cấu hình báo cáo và hệ số độ dài đã được chốt trước; mỗi bộ chỉ được chạy một lần trên tập kiểm tra. So với mô hình nền trên cùng câu, sai số tay giảm chắc chắn trên CSL-Daily ($-0{,}177\;[-0{,}247;\,-0{,}106]$) và How2Sign ($-0{,}090\;[-0{,}139;\,-0{,}044]$); trên PHOENIX-2014T thì chưa chắc chắn ($-0{,}037$, khoảng tin cậy $[-0{,}080;\,+0{,}006]$ chứa 0). Sai số thân không đổi có ý nghĩa ở cả ba bộ. Mức giảm sai số thân trên How2Sign ở tập thẩm định vì thế \emph{không lặp lại} trên tập kiểm tra. Tỉ lệ ký hiệu nhận ra tăng từ 26,1 lên 38,0\,\% (PHOENIX-2014T) và từ 22,5 lên 44,9\,\% (CSL-Daily). So với SEEL, sai số tay thấp hơn trên PHOENIX-2014T và CSL-Daily; sai số thân kém xa trên How2Sign. Không nên so số thẩm định ở Bảng~\ref{tab:val} với số kiểm tra ở Bảng~\ref{tab:test}, vì hai tập có độ khó khác nhau.
+
+\subsection{Đóng góp của từng thành phần}
+Bảng~\ref{tab:ablation} thêm từng thành phần một. \emph{Nền rút gọn} là mô hình nền bỏ phần gợi ý vị trí từ vựng và được huấn luyện thêm đúng lịch của chặng 3, để tách tác dụng của thành phần mới khỏi tác dụng của việc học lâu hơn.
+
+\begin{table}[H]
+\caption{Tập thẩm định, thêm dần thành phần; mọi hàng dùng cùng độ dài clip và cùng lịch huấn luyện. In đậm: tốt nhất trong mỗi bộ dữ liệu.}
+\label{tab:ablation}
+\small\centering
+\begin{tabular}{@{}llccccc@{}}
+\toprule
+\textbf{Bộ dữ liệu} & \textbf{Cấu hình} & \textbf{Thân}\,↓ & \textbf{Tay}\,↓ & \textbf{Nhận ra}\,↑ & \textbf{Đúng dạng}\,↑ & \textbf{Biên độ}\\
+\midrule
+\multirow{3}{*}{PHOENIX-2014T} & Nền rút gọn & 4,734 & 6,248 & 27,2 & 28,4 & 0,809\\
+ & + neo ký hiệu & 4,723 & 6,241 & 35,2 & 33,7 & \textbf{0,828}\\
+ & + mẫu và hiệu chỉnh (đề xuất) & \textbf{4,680} & \textbf{6,134} & \textbf{39,4} & \textbf{34,0} & 0,764\\
+\midrule
+\multirow{5}{*}{CSL-Daily} & Nền rút gọn & 5,247 & 6,901 & 24,6 & 38,3 & 0,762\\
+ & + neo ký hiệu & \textbf{5,231} & 6,815 & 35,5 & 43,1 & 0,786\\
+ & + mẫu chỉ làm điểm xuất phát & 5,258 & 6,822 & 35,4 & \cellcolor{trong} & 0,789\\
+ & Chỉ mẫu, không hiệu chỉnh & 5,491 & 7,298 & 42,5 & 42,6 & 0,662\\
+ & + mẫu và hiệu chỉnh (đề xuất) & 5,265 & \textbf{6,774} & \textbf{45,2} & \textbf{45,4} & \textbf{0,801}\\
+\midrule
+\multirow{3}{*}{How2Sign} & Nền rút gọn & \so{\ValRgHowB} & \so{\ValRgHowH} & -- & -- & \so{\ValRgHowA}\\
+ & + neo ký hiệu & \so{\ValNeoHowB} & \so{\ValNeoHowH} & -- & -- & \so{\ValNeoHowA}\\
+ & + mẫu và hiệu chỉnh (đề xuất) & \textbf{6,333} & \textbf{8,926} & -- & -- & \textbf{0,889}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+\item \textbf{Neo ký hiệu} mang lại phần lớn cải thiện về nội dung: +8,0 điểm nhận ra trên PHOENIX-2014T và +10,9 điểm trên CSL-Daily.
+\item \textbf{Mẫu phải nằm ở đầu ra.} Nếu mẫu chỉ là điểm xuất phát của dòng còn mạng vẫn tự vẽ lại toàn bộ, kết quả gần như không đổi so với chỉ có neo (35,4 so với 35,5). Khi cộng mẫu vào đầu ra theo \eqref{eq:loi}, tỉ lệ nhận ra tăng thêm 9,8 điểm.
+\item \textbf{Mẫu không đủ nếu đứng một mình.} Chỉ trải mẫu lên trục thời gian đã được nhận ra 42,5\,\%, nhưng biên độ chỉ 0,662 và sai số cao. Mạng hiệu chỉnh khôi phục biên độ lên 0,801 và giảm sai số tay từ 7,298 xuống 6,774.
+\item \textbf{Cái giá.} Trên CSL-Daily, sai số thân tăng nhẹ so với chỉ có neo (+0,034, khoảng tin cậy [0,010; 0,058]). Trên PHOENIX-2014T, biên độ tay phải giảm từ 0,828 xuống 0,764. Trên How2Sign, mẫu chỉ giúp thêm ít so với chỉ có neo: sai số thân từ 6,373 xuống 6,333, sai số tay từ 8,952 xuống 8,926.
+\end{itemize}
+
+\subsection{Mô hình có thật sự làm theo dãy ký hiệu?}
+Để kiểm tra, chúng tôi đưa cho mỗi câu dãy ký hiệu của một câu khác và giữ nguyên phần còn lại (Bảng~\ref{tab:trao}). Nếu mô hình bỏ qua dãy, kết quả sẽ không đổi. Trên CSL-Daily, tỉ lệ nhận ra của mô hình đề xuất rơi từ 45,2\,\% xuống 1,9\,\%, còn cấu hình chỉ có neo rơi từ 35,5\,\% xuống 17,1\,\%. Vậy mô hình đề xuất bám rất chặt vào dãy ký hiệu. Điều này có hai mặt: nội dung điều khiển được, nhưng dãy sai thì chuyển động cũng sai theo.
+
+\begin{table}[H]
+\caption{Tráo dãy ký hiệu giữa các câu, tập thẩm định.}
+\label{tab:trao}
+\small\centering
+\begin{tabular}{@{}llcccccc@{}}
+\toprule
+ & & \multicolumn{3}{c}{\textbf{Dãy đúng câu}} & \multicolumn{3}{c}{\textbf{Dãy của câu khác}}\\
+\cmidrule(lr){3-5}\cmidrule(l){6-8}
+\textbf{Bộ dữ liệu} & \textbf{Cấu hình} & Thân & Tay & Nhận ra & Thân & Tay & Nhận ra\\
+\midrule
+\multirow{2}{*}{PHOENIX-2014T} & Nền rút gọn + neo & 4,723 & 6,241 & 35,2 & 4,829 & 6,385 & 27,5\\
+ & Đề xuất & 4,680 & 6,134 & 39,4 & \so{\TraoDxPhxB} & \so{\TraoDxPhxH} & \so{\TraoDxPhxR}\\
+\midrule
+\multirow{2}{*}{CSL-Daily} & Nền rút gọn + neo & 5,231 & 6,815 & 35,5 & 5,551 & 7,438 & 17,1\\
+ & Đề xuất & 5,265 & 6,774 & 45,2 & 6,356 & 8,744 & 1,9\\
+\midrule
+How2Sign & Đề xuất & 6,333 & 8,926 & -- & \so{\TraoDxHowB} & \so{\TraoDxHowH} & --\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Chất lượng bàn tay}
+Trên 560 clip CSL-Daily, chúng tôi so hình bàn tay phải với người thật, và lấy \emph{một người ra ký hiệu khác} cùng câu làm mức tham chiếu. Hình bàn tay đúng ở 19,0\,\% khung (mô hình nền), 22,4\,\% (nền rút gọn + neo) và 22,3\,\% (đề xuất), so với 33,4\,\% của người ra ký hiệu khác. Hướng lòng bàn tay lệch lần lượt 53,6°, 51,3°, 50,9°, so với 45,2°. Phần cải thiện đã có ngay ở cấu hình chỉ có neo; mẫu không giúp thêm về hình bàn tay. Đây vẫn là khoảng cách lớn nhất so với người thật.
+
+\subsection{Ví dụ}
+\begin{figure}[t]
+\centering
+\includegraphics[width=.93\textwidth]{hinh/vi_du_527.jpg}
+\caption{Ground truth: người thật; Base: mô hình nền; Base + Anchor: nền rút gọn + neo; Ours: đề xuất. Câu CSL-Daily ``Máy bay anh ấy đi gặp tai nạn, anh ấy suýt chết''. Mỗi cột là một ký hiệu: anh ấy, ngồi, máy bay, tai nạn, suýt, chết, suýt. Dấu xanh: bộ nhận dạng đọc ra ký hiệu; dấu đỏ: không. Đây là câu được chọn vì mô hình đề xuất cải thiện nhiều (5/7 so với 1/7 của mô hình nền). Cần nhìn cả hình: ở một số ô có dấu xanh, bàn tay vẫn khác người thật; và chính người thật cũng chỉ được đọc ra 4/7.}
+\label{fig:vidu1}
+\end{figure}
+\begin{figure}[t]
+\centering
+\includegraphics[width=.5\textwidth]{hinh/vi_du_124.jpg}
+\caption{Câu CSL-Daily ``Khi làm việc mệt thì uống một cốc cà phê''. Các cột: làm việc, mệt, uống, cà phê. Mô hình đề xuất ra đúng ``mệt'' (mô hình nền không), nhưng ở ``uống'' tay không đưa lên miệng như người thật. Ở câu này, cấu hình nền rút gọn + neo được đọc ra nhiều hơn (3/4 so với 2/4).}
+\label{fig:vidu2}
+\end{figure}
+Hình~\ref{fig:vidu1} là một câu mà mô hình đề xuất cải thiện rõ, Hình~\ref{fig:vidu2} là một câu mà nó còn sai.
+
+% ====================================================================
+\section{Hạn chế}
+\begin{itemize}
+\item \textbf{Mới có một hạt giống}, và tập thẩm định đã được dùng để chọn thiết kế nhiều lần. Kết quả thẩm định vì thế có thể hơi lạc quan; tập kiểm tra là phép đánh giá sạch hơn. Ở một cấu hình cùng họ trên How2Sign, chỉ đổi hạt giống đã làm sai số thân lệch 0,12, nên các chênh lệch sai số thân nhỏ hơn khoảng 0,1 trên bộ này chưa đủ để kết luận. Trên PHOENIX-2014T, huấn luyện lại chính cấu hình đề xuất với hạt giống thứ hai cho sai số thân 4,747 và sai số tay 6,250 (hạt giống được báo cáo: 4,680 và 6,134), tức sai số tay lệch 0,116 và cao hơn mô hình nền (6,184). Tỉ lệ ký hiệu nhận ra thì ổn định: 38,2\,\% so với 39,4\,\%, đều hơn mô hình nền trên 12 điểm. Vì vậy trên bộ này chỉ kết luận được về nội dung, chưa kết luận được về sai số tay.
+\item \textbf{Trên PHOENIX-2014T, lợi ích của mẫu nhỏ hơn mức chúng tôi đặt ra.} So với chỉ có neo, tỉ lệ nhận ra tăng 4,2 điểm, dưới ngưỡng 5 điểm định trước, và biên độ tay giảm quá mức cho phép (0,064 so với 0,03).
+\item \textbf{Dãy ký hiệu còn thiếu chính xác.} So với gloss, dãy dự đoán trên tập thẩm định phủ 47,0\,\% ký hiệu với độ chính xác 52,4\,\% trên CSL-Daily, và 28,4\,\% với 24,4\,\% trên PHOENIX-2014T. Vì mô hình bám sát dãy, đây là một giới hạn trực tiếp. Phép so này chỉ để chẩn đoán; tên tự đặt và gloss cũng không luôn trùng nhau dù chỉ cùng một ký hiệu.
+\item \textbf{Mỗi ký hiệu chỉ có một mẫu.} Ký hiệu có nhiều biến thể bị trộn thành một dạng ở giữa.
+\item \textbf{Chuyển động vẫn dè dặt}: biên độ tay phải bằng 76--89\,\% người thật.
+\item \textbf{Bộ nhận dạng không thay được người dùng.} Chưa có đánh giá của người Điếc, nên tỉ lệ nhận ra chỉ nên hiểu là chỉ dấu.
+\end{itemize}
+
+\section{Kết luận}
+Báo cáo trình bày một mô hình sinh ngôn ngữ ký hiệu không dùng gloss, trong đó mỗi ký hiệu xuất phát từ dạng quen thuộc của nó và mạng chỉ học phần thay đổi theo câu. Neo ký hiệu cho mạng biết đang làm ký hiệu nào vào lúc nào; kho mẫu mang nội dung; mạng hiệu chỉnh sáu bước với phản hồi tư thế khôi phục độ tự nhiên. Trên tập thẩm định, mô hình giảm sai số tay ở cả ba bộ dữ liệu và tăng rõ tỉ lệ ký hiệu nhận ra ở hai bộ đo được. Hai hướng cần làm tiếp là cải thiện dãy ký hiệu và hình bàn tay.
+
+% ====================================================================
+\begin{thebibliography}{99}\small
+\bibitem{smplx} G. Pavlakos và cộng sự. Expressive Body Capture: 3D Hands, Face, and Body from a Single Image. \emph{CVPR}, 2019.
+\bibitem{soke} R. Zuo, R. A. Potamias, E. Ververas, J. Deng, S. Zafeiriou. Signs as Tokens: A Retrieval-Enhanced Multilingual Sign Language Generator. \emph{ICCV}, 2025. arXiv:2411.17799.
+\bibitem{madis} R. Zuo và cộng sự. MaDiS: Taming Masked Diffusion Language Models for Sign Language Generation. arXiv:2601.19577, 2026.
+\bibitem{seel} R. Zuo và cộng sự. SEEL: Towards End-to-End 3D Sign Generation with Language Models. arXiv:2611.33588, 2026.
+\bibitem{signnmflow} J. He, S. Tang, S. You, Y. Hao, L. Cheng, R. Hong. Naturalness-guided Manifold Flow Matching for Sign Language Production. arXiv:2609.33339, 2026.
+\bibitem{qwen} A. Yang và cộng sự. Qwen3 Technical Report. arXiv:2505.09388, 2025.
+\bibitem{flow} Y. Lipman, R. T. Q. Chen, H. Ben-Hamu, M. Nickel, M. Le. Flow Matching for Generative Modeling. \emph{ICLR}, 2023.
+\bibitem{softdtw} M. Cuturi, M. Blondel. Soft-DTW: a Differentiable Loss Function for Time-Series. \emph{ICML}, 2017.
+\bibitem{lora} E. J. Hu và cộng sự. LoRA: Low-Rank Adaptation of Large Language Models. \emph{ICLR}, 2022.
+\bibitem{mbart} Y. Liu và cộng sự. Multilingual Denoising Pre-training for Neural Machine Translation. \emph{TACL}, 2020.
+\bibitem{ibm} P. F. Brown, S. A. Della Pietra, V. J. Della Pietra, R. L. Mercer. The Mathematics of Statistical Machine Translation: Parameter Estimation. \emph{Computational Linguistics}, 1993.
+\bibitem{ctc} A. Graves, S. Fernández, F. Gomez, J. Schmidhuber. Connectionist Temporal Classification: Labelling Unsegmented Sequence Data with Recurrent Neural Networks. \emph{ICML}, 2006.
+\bibitem{phoenix} N. C. Camgoz, S. Hadfield, O. Koller, H. Ney, R. Bowden. Neural Sign Language Translation. \emph{CVPR}, 2018.
+\bibitem{csl} H. Zhou, W. Zhou, W. Qi, J. Pu, H. Li. Improving Sign Language Translation with Monolingual Data by Sign Back-Translation. \emph{CVPR}, 2021.
+\bibitem{how2sign} A. Duarte và cộng sự. How2Sign: A Large-scale Multimodal Dataset for Continuous American Sign Language. \emph{CVPR}, 2021.
+\end{thebibliography}
+
+% ====================================================================
+\appendix
+\clearpage
+\section{Siêu tham số}
+\label{pl:sieuthamso}
+\begin{small}
+\begin{longtable}{@{}P{5.6cm}P{10.3cm}@{}}
+\caption{Siêu tham số theo từng chặng.}\label{tab:sieuthamso}\\
+\toprule \textbf{Tham số} & \textbf{Giá trị}\\ \midrule \endfirsthead
+\toprule \textbf{Tham số} & \textbf{Giá trị}\\ \midrule \endhead
+\bottomrule \endfoot
+\multicolumn{2}{@{}l}{\textit{Chặng 1: biểu diễn chuyển động}}\\
+Kích thước & mỗi token 4 khung; $4\times32$ chiều; bộ mã hoá rộng 256, bộ giải mã rộng 512, 8 head attention, 4 khối decoder; tỉ lệ bỏ ngẫu nhiên 0,1\\
+Tối ưu & 20.000 bước, lô 64, tốc độ học $3\cdot10^{-4}$\\
+Tinh chỉnh bộ mã hoá & 2.000 bước, lô 16, tốc độ học $8\cdot10^{-5}$; mất mát khôi phục $+\,0{,}35\times$ mất mát ba chiều $+\,0{,}12\times$ độ trôi so với bộ mã hoá cũ\\
+\midrule
+\multicolumn{2}{@{}l}{\textit{Chặng 2: mô hình nền (tốc độ học: mô hình ngôn ngữ / phần còn lại)}}\\
+(a) Ba bộ chung, LoRA hạng 64 & 10.000 bước, lô 16, $1{,}5\cdot10^{-4}$ / $4\cdot10^{-4}$\\
+(b) Ba bộ chung, mở toàn bộ & 6.000 bước, lô 16, $2{,}5\cdot10^{-5}$ / $1\cdot10^{-4}$\\
+(c) Riêng từng bộ, khớp dòng & tối đa 2.000 / 3.000 / 3.500 bước, lô 16, $1{,}5\cdot10^{-5}$ / $8\cdot10^{-5}$\\
+(d) Riêng từng bộ, qua sáu bước sinh & tối đa 2.000 / 2.400 / 2.000 bước, lô 12 (How2Sign: 8, tích luỹ 2 lần), $1{,}8\cdot10^{-5}$ / $1\cdot10^{-4}$\\
+\midrule
+\multicolumn{2}{@{}l}{\textit{Chặng 3: mô hình đề xuất}}\\
+Số bước, cỡ lô & pha 1: 3.000 bước, lô 32; pha 2: 1.200 bước, lô 12\\
+Tối ưu & AdamW, $\beta=(0{,}9;\,0{,}95)$, suy giảm trọng số 0,03; $9\cdot10^{-5}$ / $3\cdot10^{-4}$; khởi động 150 bước, giảm cosin tới 10\,\%; chặn chuẩn đạo hàm 1,0\\
+Trung bình trượt của trọng số & hệ số tối đa 0,995\\
+Số pha của mẫu; nhiễu quanh mẫu & 6; 0,3\\
+Ngưỡng có mục riêng trong từ điển & xuất hiện trong ít nhất 5 clip huấn luyện\\
+Co giãn tốc độ dữ liệu & $\pm8\,\%$\\
+Trọng số bộ phận trong khớp dòng & thân 1; cánh tay 1,5; mỗi bàn tay 1,35 (chuẩn hoá về trung bình 1)\\
+\midrule
+\multicolumn{2}{@{}l}{\textit{So khớp thời gian mềm (chặng 3, pha 2)}}\\
+Độ mềm; dải cho phép & 0,06; ít nhất 18 khung đã lấy mẫu (chấm ở mỗi 2 khung hình)\\
+Tỉ trọng trong chi phí chung & thân 28,8\,\%; mốc cánh tay 23,6\,\%; hướng lòng bàn tay 17,5\,\%; vị trí bàn tay 11,1\,\%; hình bàn tay 11,1\,\%; mặt 4,8\,\%; mức hoạt động 3,2\,\%\\
+Trộn đường khớp chung và riêng & 0,45 chung; 0,55 riêng, trong đó thân 0,66, vị trí bàn tay 0,18, hình bàn tay 0,16\\
+Trộn mềm và chính xác & 0,45 mềm; 0,55 DTW chính xác\\
+Tăng trọng số đoạn giữ tư thế; tay nghỉ & 0,45; 0,45\\
+Độ dài tham chiếu & 56 (PHOENIX-2014T), 60 (CSL-Daily, How2Sign)\\
+Biên độ & 0,55 độ lệch chuẩn + 0,45 phân vị 90; phạt thêm 0,22 khi thiếu biên độ\\
+\midrule
+\multicolumn{2}{@{}l}{\textit{Bộ lập dãy ký hiệu}}\\
+Tìm tên (CSL-Daily) & 3 vòng, 3 phần chéo, 16 lượt dữ liệu mỗi vòng\\
+Mạng dịch (CSL-Daily) & 5 mBART-large huấn luyện chéo; 12 lượt, lô 32, tốc độ học $3\cdot10^{-5}$, làm mềm nhãn 0,2; tìm kiếm chùm rộng 5\\
+Bộ căn chỉnh thời gian & 81 đặc trưng, rộng 384, 5 lớp convolution, gộp 4 khung; 40 lượt, lô 32\\
+\end{longtable}
+\end{small}
+
+\section{Tham số của bộ mã hoá--giải mã chuyển động}
+\begin{table}[H]
+\caption{Tham số từng khối của bộ mã hoá--giải mã.}
+\label{tab:codec}
+\small\centering
+\begin{tabularx}{\textwidth}{@{}P{5.1cm}Yr@{}}
+\toprule
+\textbf{Khối} & \textbf{Vai trò} & \textbf{Tham số}\\
+\midrule
+\multicolumn{3}{@{}l}{\textit{Bộ mã hoá}}\\
+Nhánh thân và mặt & nén 128 đặc trưng thành trạng thái 256 chiều & 3.059.712\\
+Nhánh cánh tay, cổ tay & nén 206 đặc trưng & 3.079.836\\
+Hai nhánh bàn tay & nén 244 đặc trưng mỗi tay & $2\times3.089.640$\\
+Spatial attention & phối hợp các bộ phận tại cùng thời điểm (2 vòng) & 1.316.864\\
+Temporal attention & phối hợp các thời điểm (2 vòng) & 1.579.520\\
+Bốn lớp ra & $256\to32$ cho mỗi luồng & $4\times8.736$\\
+Vector luồng và vector mất dấu tay & $4\times256$ và $2\times122$ & 1.268\\
+\multicolumn{2}{@{}l}{\textbf{Cộng bộ mã hoá}} & \textbf{15.251.424}\\
+\midrule
+\multicolumn{3}{@{}l}{\textit{Bộ giải mã}}\\
+Lớp vào và chuẩn hoá & $128\to512$ & 67.328\\
+Bốn khối temporal attention & ngữ cảnh chung, rộng 512 & 12.609.536\\
+Bốn lớp upsample & một token thành 4 khung, rộng 256 & 2.330.624\\
+Khối convolution 1D của bốn nhánh & làm mịn chuyển động từng bộ phận & $4\times789.504$\\
+Lớp ra & góc quay sáu chiều, biểu cảm, mức hoạt động & 69.378\\
+\multicolumn{2}{@{}l}{\textbf{Cộng bộ giải mã}} & \textbf{18.234.882}\\
+\midrule
+\multicolumn{2}{@{}l}{\textbf{Tổng}} & \textbf{33.486.306}\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Giới hạn khôi phục} Mã hoá rồi giải mã chuyển động thật (200 clip thẩm định mỗi bộ, đo trước bước tinh chỉnh bộ mã hoá) cho sai số thân/tay 0,501/0,980 (PHOENIX-2014T), 0,501/0,645 (CSL-Daily) và 0,471/0,810 (How2Sign). Các số này nhỏ hơn nhiều so với sai số của mô hình sinh, nên việc nén không phải là điểm nghẽn chính.
+\end{document}
