@@ -30,7 +30,7 @@ from .language import (
     sample_smooth_gp_noise,
     sample_staggered_training_times,
 )
-from .losses import another, chain_loss, chance, count_loss, direct_loss, protocol_loss
+from .losses import another, chain_loss, chance, count_loss, direct_loss, protocol_loss, size_loss
 from .model import SignAnchorFlow, layout, sign_levels
 from .objectives import chereme_bound_soft_dtw_divergence, full_orientation_envelope_loss
 from .plans import GAP, RARE, SignBook, signers
@@ -89,6 +89,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--envelope", type=float, default=0.12)
     p.add_argument("--loss", choices=("v23", "protocol", "chain"), default="v23", help="rollout phase: V23's coupled soft-DTW, dynamics and envelope losses; only the DTW-JPE of the benchmark; or arms, palm directions and finger shapes on one path, each in units of the distance between two sentences")
     p.add_argument("--contrast", type=float, default=0.0, help="--loss protocol, chain: this share of the same error to the clip of another sentence of the batch is taken off (0 to 1)")
+    p.add_argument("--size", type=float, default=0.0, help="--loss protocol, chain: weight of the squared log ratio of how large the movements of a clip are and should be")
     p.add_argument("--clip-length", choices=("v23", "poisson"), default="v23", help="how the clip length is learned: V23's loss with five constants, or the Poisson likelihood of the number of tokens; its best answer is the mean, so all clips together come out as long as real ones")
     p.add_argument("--unseen", type=float, default=0.5, help="share of clips shown the plan of a planner that has not seen the sentence")
     p.add_argument("--direct", type=float, default=0.0, help="weight of the frame by frame loss; it replaces the DTW loss where a clip stands on its own time line")
@@ -123,8 +124,8 @@ def train_network(a: argparse.Namespace) -> Path:
         raise SystemExit("--cascade: the forms of the signs are what the draft corrects (--residual)")
     if a.keep_best and not a.watch:
         raise SystemExit("--keep-best needs clips to --watch")
-    if a.contrast and a.loss == "v23":
-        raise SystemExit("--contrast belongs to --loss protocol or chain")
+    if (a.contrast or a.size) and a.loss == "v23":
+        raise SystemExit("--contrast and --size belong to --loss protocol or chain")
     if a.writes and a.evidence and not a.tell_evidence:
         raise SystemExit("--writes: evidence does not weigh the uses, it is told to the network (--tell-evidence)")
     torch.set_num_threads(4)
@@ -190,7 +191,7 @@ def train_network(a: argparse.Namespace) -> Path:
     part = part / part.mean()
     ref = 56.0 if a.corpus == "phoenix" else 60.0
     dtw = dict(gamma=0.06, band=18, hold_boost=0.45, part_aux_weight=0.55, body_aux_share=0.66, finger_aux_share=0.16, body_coupled_boost=1.65, idle_arm_weight=0.45, exact_dtw_weight=0.55, length_scale_ref=ref)
-    if a.loss == "chain":
+    if a.loss == "chain" or a.size:
         apart = chance(train["state3d"], train["texts"], unpack_chereme_state, np.random.default_rng(0))
         print("two sentences are apart by " + ", ".join(f"{k} {v:.4f}" for k, v in apart.items()), flush=True)
     amp = dict(device_type=dev.type, dtype=torch.bfloat16, enabled=dev.type == "cuda")
@@ -302,6 +303,8 @@ def train_network(a: argparse.Namespace) -> Path:
                 if a.loss != "v23":
                     other = torch.tensor(another([train["texts"][i] for i in ids], rng), device=dev) if a.contrast else None
                     L["dtw"] = protocol_loss(st, gt, half, other, a.contrast) if a.loss == "protocol" else chain_loss(st, gt, half, apart, other, a.contrast)
+                    if a.size:
+                        L["size"] = a.size * size_loss(st, gt, half, apart)
                 elif free.any():
                     o = chereme_bound_soft_dtw_divergence(part_of(st, free), part_of(gt, free), half[free], **dtw)
                     L["dtw"] = (o["soft_dtw"] + 0.25 * o["dynamics"]) * free.float().mean()

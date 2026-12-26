@@ -386,3 +386,25 @@ def test_two_sentences_are_apart_by_one_unit():
     clips = [torch.full((6, 211), float(k)) for k in (0, 0, 1, 1)]
     got = chance(clips, ["a", "a", "b", "b"], lambda x: body(x[0, 0, 0]), rng, 20)  # never two clips of one sentence
     assert np.allclose([got["arms"], got["palms"], got["fingers"]], [3**0.5, 3.0, 3**0.5], atol=1e-4)
+
+
+def test_the_size_term_sees_small_movements_not_places_and_not_a_hand_at_rest():
+    from methods.articulator_flow.losses import size_loss
+
+    torch.manual_seed(0)
+    b, s, units = 2, 30, dict(arms=0.06, palms=1.4, fingers=0.02)
+    mask = torch.ones(b, s, dtype=torch.bool)
+    mask[1, 20:] = False
+    t = torch.linspace(0, 6, s)[None, :, None, None]
+    wave = lambda size, *shape: size * torch.sin(t + torch.rand(b, 1, *shape) * 6)
+    ref = dict(body=wave(0.1, 12, 3), palm_rot=0.6 * torch.sin(t[..., None] + torch.rand(b, 1, 2, 3, 3) * 6), lhand_c=wave(0.02, 21, 3), rhand_c=wave(0.02, 21, 3))
+    scaled = lambda f, shift=0.0, keys=tuple(ref): {k: (v * f + shift if k in keys else v) for k, v in ref.items()}
+    assert size_loss(ref, ref, mask, units) == 0
+    assert size_loss(scaled(1.0, 0.3), ref, mask, units) < 1e-6  # another place, the same movement
+    half, more = size_loss(scaled(0.5), ref, mask, units), size_loss(scaled(0.7), ref, mask, units)
+    assert np.log(2) ** 2 * 0.9 < half <= np.log(2) ** 2 + 1e-6 and more < half
+    assert torch.allclose(size_loss(scaled(0.5, keys=("rhand_c",)), ref, mask, units), half / 6, atol=0.02)  # one of six moving parts
+    padded = {k: torch.where(mask.view(b, s, *[1] * (v.dim() - 2)), v, 9.0) for k, v in ref.items()}
+    assert size_loss(padded, ref, mask, units) == 0
+    rest = {k: v * 1e-3 for k, v in ref.items()}  # both nearly still: a tenth of a millimetre more or less says nothing
+    assert size_loss({k: v * 2 for k, v in rest.items()}, rest, mask, units) < 1e-3
