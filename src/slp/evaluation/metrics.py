@@ -678,6 +678,165 @@ def sign_recall(preds, targets) -> float:
     return 100 * sum(len(sign_matches(h, r)[1]) for h, r in zip(preds, targets, strict=True)) / sum(map(len, targets))
 
 
+# ---------------------------------------------------------------------------
+# Companions of DTW-JPE: does a motion sign its own sentence? (methods/articulator_flow/docs/03, 3.8)
+#
+# DTW-JPE adds the cost up along the path and measures a hand from its wrist, so a short clip, a small
+# movement and bent fingers all lower it without better signing. To be reported next to it:
+#   length_ratio     all frames of the predictions / all frames of the references
+#   wrist_range_*    spread of a wrist around its mean place, predicted / reference, median over clips
+#   part_error_*     arms from the pelvis, direction of the palms, fingers seen from the palm: mean along
+#                    ONE path of the whole person, in units of the distance between two different
+#                    reference clips. 0 = the reference, 1 = another clip
+#   nearness_*       100 x distance to the own reference / distance to the references of other clips,
+#                    mean along the path, both motions at 100 frames (Hong and Kosecka, arXiv
+#                    2606.01643, appendix G). 100 = chance; neither length nor amplitude lowers it
+# Predictions and references are lists of normalised 133-D sequences.
+# ---------------------------------------------------------------------------
+PARTS = ("arms", "palms", "fingers")
+VIEWS = ("body", "arms", "hands")
+
+
+def length_ratio(preds, targets) -> float:
+    return sum(map(len, preds)) / sum(map(len, targets))
+
+
+def palm_frames(hand) -> np.ndarray:
+    """Right-handed frame of the palm [T,3,3], columns: wrist to index knuckle, across the palm, palm normal.
+    hand [T,21,3]: wrist, then four joints for each finger from thumb to little finger."""
+    h = np.asarray(hand, dtype=np.float64)
+    unit = lambda v: v / np.linalg.norm(v, axis=-1, keepdims=True).clip(1e-8)
+    along = unit(h[:, 5] - h[:, 0])
+    normal = unit(np.cross(along, h[:, 17] - h[:, 0]))
+    return np.stack([along, np.cross(normal, along), normal], -1)
+
+
+def person_parts(joints, left, right) -> dict[str, np.ndarray]:
+    """Points [T,P,D] of every part, each seen from the part that carries it."""
+    from slp.evaluation.smplx_fk import UPPER_BODY_IDX
+
+    joints = np.asarray(joints, dtype=np.float64)
+    hands = [np.asarray(h, dtype=np.float64) - np.asarray(h, dtype=np.float64)[:, :1] for h in (left, right)]
+    frames = [palm_frames(h) for h in hands]
+    return dict(arms=joints[:, list(UPPER_BODY_IDX)] - joints[:, :1],
+                palms=np.stack([f.reshape(-1, 9) for f in frames], 1),
+                fingers=np.concatenate([h @ f for h, f in zip(hands, frames)], 1))
+
+
+def _point_cost(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """[Ta,Tb] mean distance of corresponding points of a [Ta,P,D] and b [Tb,P,D]."""
+    return np.linalg.norm(a[:, None] - b[None], axis=-1).mean(-1)
+
+
+def part_units(references: list[dict], pairs: int = 512, rounds: int = 5, seed: int = 0) -> dict[str, float]:
+    """Mean distance of every part between two different clips, on their best common path. The path depends
+    on the units and the units on the path; a few rounds settle both."""
+    if len(references) < 2:
+        raise ValueError("needs at least two reference clips")
+    rng, costs = np.random.default_rng(seed), []
+    while len(costs) < pairs:
+        a, b = rng.integers(len(references), size=2)
+        if a != b:
+            costs.append({k: _point_cost(references[a][k], references[b][k]) for k in PARTS})
+    units = {k: float(np.mean([c[k].mean() for c in costs])) for k in PARTS}
+    for _ in range(rounds):
+        paths = [dtw_path(sum(c[k] / units[k] for k in PARTS)) for c in costs]
+        units = {k: float(np.concatenate([c[k][p] for c, p in zip(costs, paths)]).mean()) for k in PARTS}
+    return units
+
+
+def part_errors(prediction: dict, reference: dict, units: dict[str, float]) -> list[float]:
+    """Error of arms, palms and fingers along the one best path of the whole person, in the given units."""
+    cost = {k: _point_cost(prediction[k], reference[k]) / units[k] for k in PARTS}
+    path = dtw_path(sum(cost.values()))
+    return [float(cost[k][path].mean()) for k in PARTS]
+
+
+def person_views(joints, left, right, frames: int = 100) -> list[np.ndarray]:
+    """Three vectors per frame at `frames` frames: 44 upper-body and finger joints from the pelvis,
+    shoulders, elbows and wrists from the neck, 21 joints of each hand from its wrist."""
+    at = np.linspace(0, len(joints) - 1, frames).round().astype(int)
+    j, l, r = (np.asarray(x, dtype=np.float64)[at] for x in (joints, left, right))
+    upper = [0, 3, 6, 9, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, *range(25, 55)]
+    return [x.reshape(frames, -1) for x in (j[:, upper] - j[:, :1], j[:, 16:22] - j[:, 12:13], np.concatenate([l - l[:, :1], r - r[:, :1]], 1))]
+
+
+def nearness(predictions: list[list[np.ndarray]], references: list[list[np.ndarray]], others: int = 8, seed: int = 0) -> np.ndarray:
+    """[N, views]: 100 x distance to the own reference / mean distance to `others` other references."""
+    from scipy.spatial.distance import cdist
+
+    def far(a, b):
+        cost, steps = dtw_cost(cdist(a, b))
+        return cost / steps
+
+    n, rng, out = len(references), np.random.default_rng(seed), []
+    if n < 2:
+        raise ValueError("needs at least two clips")
+    for i, p in enumerate(predictions):
+        rest = rng.choice(np.delete(np.arange(n), i), min(others, n - 1), replace=False)
+        out.append([100 * far(x, references[i][v]) / np.mean([far(x, references[k][v]) for k in rest]) for v, x in enumerate(p)])
+    return np.asarray(out)
+
+
+_PERSON_CACHE: dict = {}
+
+
+def _persons(seqs) -> list[tuple]:
+    """(parts, views, wrists from the pelvis [T,2,3]) of normalised 133-D sequences; the last lists are kept."""
+    hit = _PERSON_CACHE.get(id(seqs))
+    if hit is not None and hit[0] is seqs:
+        return hit[1]
+    from slp.evaluation.smplx_fk import default_fk
+
+    fk, out = default_fk(), []
+    for x in seqs:
+        j, l, r = (a.cpu().numpy() for a in fk(np.asarray(x)))
+        out.append((person_parts(j, l, r), person_views(j, l, r), j[:, 20:22] - j[:, :1]))
+    if len(_PERSON_CACHE) > 3:
+        _PERSON_CACHE.clear()
+    _PERSON_CACHE[id(seqs)] = (seqs, out)
+    return out
+
+
+def _wrist_range(side: int) -> Callable:
+    def fn(preds, targets) -> float:
+        spread = lambda w: np.sqrt(((w[:, side] - w[:, side].mean(0)) ** 2).sum(-1).mean())
+        return float(np.median([spread(p[2]) / max(spread(t[2]), 1e-4) for p, t in zip(_persons(preds), _persons(targets))]))
+    fn.__name__ = f"wrist_range_{('left', 'right')[side]}"
+    return fn
+
+
+_COMPANION_CACHE: dict = {}
+
+
+def _companions(kind: str, preds, targets) -> np.ndarray:
+    hit = _COMPANION_CACHE.get(kind)
+    if hit is not None and hit[0] is preds and hit[1] is targets:
+        return hit[2]
+    p, t = _persons(preds), _persons(targets)
+    if kind == "part":
+        units = part_units([x[0] for x in t])
+        res = np.asarray([part_errors(a[0], b[0], units) for a, b in zip(p, t)])
+    else:
+        res = nearness([x[1] for x in p], [x[1] for x in t])
+    _COMPANION_CACHE[kind] = (preds, targets, res)
+    return res
+
+
+def _companion(kind: str, column: int | None, name: str) -> Callable:
+    def fn(preds, targets) -> float:
+        res = _companions(kind, preds, targets)
+        return float(res.mean() if column is None else res[:, column].mean())
+    fn.__name__ = name
+    return fn
+
+
+wrist_range_left, wrist_range_right = _wrist_range(0), _wrist_range(1)
+part_error_arms, part_error_palms, part_error_fingers = (_companion("part", i, f"part_error_{k}") for i, k in enumerate(PARTS))
+part_error_all = _companion("part", None, "part_error_all")
+nearness_body, nearness_arms, nearness_hands = (_companion("near", i, f"nearness_{k}") for i, k in enumerate(VIEWS))
+
+
 METRICS: dict[str, Callable] = {
     "sign_recall": sign_recall,
     "accuracy": accuracy,
@@ -697,4 +856,14 @@ METRICS: dict[str, Callable] = {
     "soke_speed_ratio_hand": soke_speed_ratio_hand,
     "soke_accel_ratio_body": soke_accel_ratio_body,
     "soke_accel_ratio_hand": soke_accel_ratio_hand,
+    "length_ratio": length_ratio,
+    "wrist_range_left": wrist_range_left,
+    "wrist_range_right": wrist_range_right,
+    "part_error_arms": part_error_arms,
+    "part_error_palms": part_error_palms,
+    "part_error_fingers": part_error_fingers,
+    "part_error_all": part_error_all,
+    "nearness_body": nearness_body,
+    "nearness_arms": nearness_arms,
+    "nearness_hands": nearness_hands,
 }

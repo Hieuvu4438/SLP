@@ -317,3 +317,77 @@ def test_sign_recall_is_order_aware():
     assert sign_recall([["A"], ["B", "C"]], [["A", "B"], ["B", "D"]]) == pytest.approx(50.0)
     with pytest.raises(ValueError):
         sign_recall([["A"]], [["A"], ["B"]])
+
+
+# ------------------------------------------------ companions of DTW-JPE (does a motion sign its own sentence?)
+def _person(rng, frames=40, bend=1.0):
+    """joints [T,144,3] and two hands [T,21,3] of a smooth random clip; bend < 1 shortens the reach of the fingers"""
+    from scipy.ndimage import gaussian_filter1d
+
+    walk = lambda *shape: gaussian_filter1d(rng.normal(size=(frames, *shape)), 4, axis=0) * 0.3
+    joints = rng.normal(size=(1, 144, 3)) * 0.2 + walk(144, 3)
+    finger, joint = np.meshgrid(np.arange(5.0), np.arange(1.0, 5.0), indexing="ij")
+    flat = np.stack([0.04 + 0.03 * joint * bend, 0.02 * (finger - 2), 0.01 * joint], -1).reshape(-1, 3)
+    hand = np.concatenate([np.zeros((1, 3)), flat])[None] + walk(21, 3) * 0.05
+    return joints, hand, hand * [1, -1, 1]
+
+
+def test_palm_frame_is_a_rotation_and_carries_the_hand():
+    from slp.evaluation.metrics import palm_frames
+
+    _, hand, _ = _person(np.random.default_rng(0))
+    f = palm_frames(hand)
+    assert np.allclose(np.einsum("tab,tac->tbc", f, f), np.eye(3), atol=1e-9) and np.allclose(np.linalg.det(f), 1)
+    turn = np.linalg.qr(np.random.default_rng(1).normal(size=(3, 3)))[0]
+    turn *= np.sign(np.linalg.det(turn))
+    moved = hand @ turn.T + 0.3
+    assert np.allclose((moved - moved[:, :1]) @ palm_frames(moved), (hand - hand[:, :1]) @ f, atol=1e-9)
+
+
+def test_part_errors_are_zero_for_the_reference_and_one_for_another_clip():
+    from slp.evaluation.metrics import part_errors, part_units, person_parts
+
+    rng = np.random.default_rng(0)
+    clips = [person_parts(*_person(rng, int(n))) for n in rng.integers(30, 60, size=24)]
+    units = part_units(clips, pairs=200)
+    assert np.allclose(part_errors(clips[0], clips[0], units), 0, atol=1e-9)
+    other = np.mean([part_errors(clips[i], clips[(i + k) % 24], units) for i in range(24) for k in (1, 5, 9)], 0)
+    assert np.allclose(other, 1, atol=0.12)
+    twice = {k: np.repeat(v, 2, axis=0) for k, v in clips[3].items()}  # slower, or the same clip at half the frames: no gain, no loss
+    assert np.allclose(part_errors(twice, clips[3], units), 0, atol=1e-9)
+
+
+def test_bent_fingers_are_an_error_of_the_fingers_only():
+    from slp.evaluation.metrics import part_errors, person_parts
+
+    straight, bent = (person_parts(*_person(np.random.default_rng(3), bend=b)) for b in (1.0, 0.7))
+    arms, palms, fingers = part_errors(bent, straight, dict(arms=0.05, palms=1.0, fingers=0.02))
+    assert arms == pytest.approx(0, abs=1e-9) and fingers > 0.5 and palms < 0.2
+
+
+def test_nearness_is_zero_for_the_reference_and_chance_for_others_whatever_the_length():
+    from slp.evaluation.metrics import length_ratio, nearness, person_views
+
+    rng = np.random.default_rng(0)
+    people = [_person(rng, int(n)) for n in rng.integers(60, 120, size=20)]
+    refs = [person_views(*p) for p in people]
+    assert np.allclose(nearness(refs, refs), 0, atol=1e-5)
+    wrong = nearness(refs[1:] + refs[:1], refs)
+    assert wrong.shape == (20, 3) and np.allclose(wrong.mean(0), 100, atol=15)
+    short = [person_views(*(x[::2] for x in p)) for p in people]  # half the frames
+    assert (nearness(short, refs).mean(0) < 15).all()
+    assert length_ratio([p[0][::2] for p in people], [p[0] for p in people]) == pytest.approx(0.5, abs=0.02)
+
+
+@pytest.mark.skipif(not _has_smplx(), reason="licensed SMPL-X model / SOKE stats not available")
+def test_companion_metrics_end_to_end():
+    from slp.evaluation import evaluate
+
+    rng = np.random.default_rng(0)
+    gt = [rng.normal(scale=0.3, size=(n, 133)).astype(np.float32) for n in (12, 15, 11)]
+    names = ["length_ratio", "wrist_range_left", "wrist_range_right", "part_error_arms", "part_error_palms",
+             "part_error_fingers", "part_error_all", "nearness_body", "nearness_arms", "nearness_hands"]
+    same = evaluate(gt, gt, names)
+    assert [same[k] for k in names[:3]] == pytest.approx([1, 1, 1], abs=1e-6) and all(same[k] == pytest.approx(0, abs=1e-3) for k in names[3:])
+    small = evaluate([g.mean(0) + 0.5 * (g - g.mean(0)) for g in gt], gt, names)
+    assert small["wrist_range_right"] < 0.75 and small["part_error_all"] > 0 and small["nearness_body"] > 0
