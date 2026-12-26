@@ -350,3 +350,39 @@ def test_clips_are_left_out_with_all_clips_of_their_sentence():
     assert len(out) == 15 and len(gone) == 3 and len(set(out.tolist())) == 15
     assert not gone & {texts[i] for i in np.setdiff1d(np.arange(200), out)}
     assert (out == hold_out(texts, 12, np.random.default_rng(0))).all() and (out != hold_out(texts, 12, np.random.default_rng(1))).any()
+
+
+def test_bent_fingers_pay_off_in_the_error_of_the_benchmark_but_not_in_the_chain_loss():
+    from methods.articulator_flow.geometry import canonical_hand_coords, palm_orthonormal_frame
+    from methods.articulator_flow.losses import chain_loss, protocol_loss
+
+    def state(hand, body):
+        frame = palm_orthonormal_frame(hand)
+        return dict(body=body, lhand=hand, rhand=hand, lhand_c=canonical_hand_coords(hand, frame), rhand_c=canonical_hand_coords(hand, frame), palm_rot=torch.stack([frame, frame], -3))
+
+    b, s = 2, 14
+    finger, joint = torch.meshgrid(torch.arange(5.0), torch.arange(1.0, 5.0), indexing="ij")
+    flat = torch.stack([0.04 + 0.03 * joint, 0.02 * (finger - 2), torch.zeros_like(joint)], -1).flatten(0, 1)
+    hand = torch.cat([torch.zeros(1, 3), flat])[None, None].expand(b, s, 21, 3).clone()  # an open flat hand
+    body, mask = torch.randn(b, s, 12, 3) * 0.1, torch.ones(b, s, dtype=torch.bool)
+    away = torch.tensor([[1.0, 0, 0], [0, 0, -1.0], [0, 1.0, 0]]) @ torch.tensor([[0, -1.0, 0], [1.0, 0, 0], [0, 0, 1.0]])  # faces the wrong way
+    near = hand.clone()
+    near[:, :, 5:] = near[:, :, 5:] * torch.tensor([0.75, 1.0, 1.0]) + torch.tensor([0.01, 0, 0])  # fingers bent, a shorter reach
+    units, ref = dict(arms=0.1, palms=1.0, fingers=0.03), state(hand, body)
+    open_, bent = state(hand @ away, body), state(near @ away, body)
+    assert protocol_loss(bent, ref, mask) < protocol_loss(open_, ref, mask)
+    assert chain_loss(bent, ref, mask, units) > chain_loss(open_, ref, mask, units) + 0.05
+    assert chain_loss(ref, ref, mask, units).abs() < 1e-3
+    mixed = {k: v.flip(0) for k, v in state(hand, body).items()}
+    other = torch.tensor([1, 0])
+    assert chain_loss(mixed, ref, mask, units, other, 0.5) > chain_loss(ref, ref, mask, units, other, 0.5)  # the clip of the other sentence is worse than the own one
+
+
+def test_two_sentences_are_apart_by_one_unit():
+    from methods.articulator_flow.losses import chance
+
+    rng = np.random.default_rng(0)
+    body = lambda k: dict(body=torch.full((1, 6, 12, 3), float(k)), palm_rot=torch.full((1, 6, 2, 3, 3), float(k)), lhand_c=torch.full((1, 6, 21, 3), float(k)), rhand_c=torch.full((1, 6, 21, 3), float(k)))
+    clips = [torch.full((6, 211), float(k)) for k in (0, 0, 1, 1)]
+    got = chance(clips, ["a", "a", "b", "b"], lambda x: body(x[0, 0, 0]), rng, 20)  # never two clips of one sentence
+    assert np.allclose([got["arms"], got["palms"], got["fingers"]], [3**0.5, 3.0, 3**0.5], atol=1e-4)

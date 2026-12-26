@@ -7,6 +7,8 @@ can be asked for. Parts, units and weights are those of V23's coupled cost.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import numpy as np
 import torch
 from torch import Tensor
@@ -50,28 +52,76 @@ def direct_loss(pred: dict[str, Tensor], ref: dict[str, Tensor], mask: Tensor, s
     return total / norm
 
 
+def _along(pred: list[Tensor], ref: list[Tensor], weight: list[float], n: list[int], m: list[int]) -> Tensor:
+    """weighted distances of the points [B,S,J,D] summed along the best common path of every clip, all clips together.
+    The path is found exactly and then held, which gives the exact gradient almost everywhere (Danskin)"""
+    cost = sum(w * _pairwise_l2(x.float(), y.float()) for x, y, w in zip(pred, ref, weight, strict=True))
+    at, total = cost.detach().double().cpu().numpy(), 0.0
+    for b, (k, q) in enumerate(zip(n, m, strict=True)):
+        i, j = (torch.from_numpy(v).to(cost.device) for v in _fast_dtw_path(np.ascontiguousarray(at[b, :k, :q])))
+        total = total + cost[b, i, j].sum()
+    return total
+
+
+def chain(st: dict[str, Tensor]) -> dict[str, list[Tensor]]:
+    """the parts of a person, each seen from the part that carries it: arms from the pelvis, palms by their direction, fingers
+    from the palm. points [B,S,J,D]"""
+    return dict(arms=[st["body"]], palms=[st["palm_rot"].flatten(-2)], fingers=[st["lhand_c"], st["rhand_c"]])
+
+
+def chance(state: list[Tensor], texts: list[str], unpack: Callable[[Tensor], dict[str, Tensor]], rng: np.random.Generator, pairs: int = 512) -> dict[str, float]:
+    """how far the real clips of two different sentences are apart, part by part: mean distance along the best path of the part.
+    state: packed 3D states of the clips [S,211]"""
+    if len(set(texts)) < 2:
+        raise ValueError("needs clips of two sentences")
+    total, count = {}, {}
+    while pairs:
+        a, b = rng.integers(len(state), size=2)
+        if texts[a] == texts[b]:
+            continue
+        x, y = (chain(unpack(state[k][None].float())) for k in (a, b))
+        for k in x:
+            cost = sum(_pairwise_l2(u, v)[0] for u, v in zip(x[k], y[k], strict=True)) / len(x[k])
+            i, j = _fast_dtw_path(np.ascontiguousarray(cost.double().numpy()))
+            total[k], count[k] = total.get(k, 0.0) + float(cost[i, j].sum()), count.get(k, 0) + len(i)
+        pairs -= 1
+    return {k: total[k] / count[k] for k in total}
+
+
+def _contrasted(groups, pred, ref, mask: Tensor, other: Tensor | None, contrast: float) -> Tensor:
+    """groups of (points of a state, weights) with a path of their own; per frame of the batch.
+    contrast (0 to 1) x the same error to the real clip of another sentence, `other` [B] = its place in the batch, is taken off:
+    a motion that suits every sentence gains nothing by that. For squared distances the best answer is
+    E[y] + (E[y | sentence] - E[y]) / (1 - contrast)."""
+    n, total = mask.sum(1).long(), 0.0
+    for points, weight in groups:
+        x, y = points(pred), points(ref)
+        total = total + _along(x, y, weight, n.tolist(), n.tolist())
+        if other is not None and contrast:
+            total = total - contrast * _along(x, [v[other] for v in y], weight, n.tolist(), n[other].tolist())
+    return total / n.sum()
+
+
 def protocol_loss(pred: dict[str, Tensor], ref: dict[str, Tensor], mask: Tensor, other: Tensor | None = None, contrast: float = 0.0, unit: float = 0.10) -> Tensor:
     """The error of the benchmark itself as a loss: DTW-JPE Body + DTW-JPE Hand (mean of both hands).
 
-    Body = 12 upper-body joints from the pelvis, a hand = 21 joints from its wrist, each on its own best path. The path is
-    found exactly and then held, which gives the exact gradient almost everywhere (Danskin). Summed along the paths as the
-    benchmark does, so a long clip counts more; per frame of the batch, in units of 10 cm, so it does not depend on the corpus.
-    The clip has the length of the reference: a shorter clip is no way to lower this loss.
+    Body = 12 upper-body joints from the pelvis, a hand = 21 joints from its wrist, each on its own best path. Summed along the
+    paths as the benchmark does, so a long clip counts more; per frame of the batch, in units of 10 cm, so it does not depend on
+    the corpus. The clip has the length of the reference: a shorter clip is no way to lower this loss. Bent fingers are: where the
+    way the palm faces is unsure, a short reach is the best answer to it."""
+    groups = [(lambda s, k=k: [s[k]], [w / unit]) for k, w in (("body", 1.0), ("lhand", 0.5), ("rhand", 0.5))]
+    return _contrasted(groups, pred, ref, mask, other, contrast)
 
-    contrast (0 to 1) x the same error to the real clip of another sentence, `other` [B] = its place in the batch, is taken off:
-    a motion that suits every sentence gains nothing by that. For squared distances the best answer is E[y] + (E[y | sentence] - E[y]) / (1 - contrast)."""
-    n, total = mask.sum(1).long(), 0.0
-    for part, w in (("body", 1.0), ("lhand", 0.5), ("rhand", 0.5)):
-        x, y = pred[part].float(), ref[part].float()
-        for sign, real, m in ((1.0, y, n), (-contrast, None if other is None else y[other], None if other is None else n[other])):
-            if not sign:
-                continue
-            cost = _pairwise_l2(x, real)
-            at = cost.detach().double().cpu().numpy()
-            for b, (k, q) in enumerate(zip(n.tolist(), m.tolist())):
-                i, j = (torch.from_numpy(v).to(cost.device) for v in _fast_dtw_path(np.ascontiguousarray(at[b, :k, :q])))
-                total = total + sign * w * cost[b, i, j].sum()
-    return total / n.sum() / unit
+
+def chain_loss(pred: dict[str, Tensor], ref: dict[str, Tensor], mask: Tensor, units: dict[str, float], other: Tensor | None = None, contrast: float = 0.0) -> Tensor:
+    """The error of the arms, of the way the palms face and of the shape of the fingers, on one path for the whole person.
+
+    Every part is measured from the part that carries it, so an unsure palm is no reason to bend the fingers, and in units of the
+    distance between real clips of two different sentences (see `chance`): 1 = no better than another sentence. No other weights."""
+    names = [k for k, v in chain(ref).items() for _ in v]
+    parts = {k: len(v) for k, v in chain(ref).items()}
+    weight = [1 / (len(parts) * parts[k] * units[k]) for k in names]
+    return _contrasted([(lambda s: [x for v in chain(s).values() for x in v], weight)], pred, ref, mask, other, contrast)
 
 
 def another(texts: list[str], rng: np.random.Generator) -> list[int]:
