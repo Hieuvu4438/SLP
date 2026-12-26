@@ -48,7 +48,7 @@ class Method(BaseMethod):
         if missing:
             raise KeyError(f"{len(missing)} sentences have no sign plan (first: {missing[0]}); plans are made beforehand, see docs/02_kien_truc.md")
         if self.generator is None:
-            self.generator = Generator(self.path)
+            self.generator = Generator(self.path, corpus=self.cfg["data"]["source"])
         out = self.generator(inputs, [self.plans[x["name"]] for x in inputs], batch=self.hparams["batch_size"], stretch=self.hparams["stretch"])
         np.savez_compressed(Path(self.ctx.ckpt_dir).parent / "predictions.npz", **{x["name"].replace("/", "__"): y for x, y in zip(inputs, out)})
         return out

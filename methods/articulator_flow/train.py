@@ -75,14 +75,14 @@ def hold_out(texts: list[str], n: int, rng: np.random.Generator) -> np.ndarray:
 
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("corpus", choices=list(CORPORA))
+    p.add_argument("corpus", choices=[*CORPORA, "all"], help="all = one network for all corpora; {corpus} in a path of plans or evidence then stands for each of them")
     p.add_argument("name")
     p.add_argument("--plans", type=Path, help="file of plans; without it the network has no anchors (control)")
     p.add_argument("--aligned", type=int, default=3000, help="steps of aligned flow matching")
     p.add_argument("--rollout", type=int, default=1200, help="steps of rollout training")
     p.add_argument("--passes", type=float, nargs=2, help="length of both phases in passes over the training clips instead of steps, so that one setting fits corpora of all sizes")
     p.add_argument("--init", default=None, help="V23 checkpoint; default: V23 of the corpus; none = only the language model is pretrained")
-    p.add_argument("--start", type=Path, default=None, help="checkpoint of this module to go on from")
+    p.add_argument("--start", type=Path, default=None, help="checkpoint of this module to go on from; one of all corpora may go on with a single one")
     p.add_argument("--batch", type=int, nargs=2, default=(32, 12))
     p.add_argument("--lr", type=float, nargs=2, default=(9e-5, 3e-4), help="transformer, other parts")
     p.add_argument("--flow", type=float, default=0.3, help="weight of flow matching in the rollout phase")
@@ -128,13 +128,21 @@ def train_network(a: argparse.Namespace) -> Path:
         raise SystemExit("--contrast and --size belong to --loss protocol or chain")
     if a.writes and a.evidence and not a.tell_evidence:
         raise SystemExit("--writes: evidence does not weigh the uses, it is told to the network (--tell-evidence)")
+    corpora = list(CORPORA) if a.corpus == "all" else [a.corpus]
+    if len(corpora) > 1 and (a.signers or not (a.start or a.init)):
+        raise SystemExit("all corpora: name where to begin (--init or --start); signers are not told")
     torch.set_num_threads(4)
     torch.backends.cuda.matmul.allow_tf32 = True
     set_seed(a.seed, True)
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     if dev.type == "cuda":
         torch.cuda.set_per_process_memory_fraction(min(1.0, a.memory * 1e9 / torch.cuda.get_device_properties(0).total_memory))
-    train = torch.load(ROOT / f"v20/cache_caget/{a.corpus}/train.pt", map_location="cpu", weights_only=True)
+    parts = [torch.load(ROOT / f"v20/cache_caget/{c}/train.pt", map_location="cpu", weights_only=True) for c in corpora]
+    train = {k: [v for q in parts for v in q[k]] for k in ("y", "state3d", "texts", "names", "lang")}
+    home = {CORPORA[c][1]: np.flatnonzero(np.array(train["lang"]) == CORPORA[c][1]) for c in corpora}  # clips of every corpus
+    stored = lambda path: [json.loads(Path(str(path).format(corpus=c)).read_text()) for c in corpora]
+    first = torch.load(a.start, map_location="cpu", weights_only=True) if a.start else {}
+    del parts
     store = torch.load(ROOT / "v20/caget/chereme_codec_caget.pt", map_location="cpu", weights_only=True)
     fk = KinemaSMPLX().to(dev).eval()
     codec = KinemaCheremeCodec(**store["codec_cfg"]).to(dev).eval().requires_grad_(False)
@@ -148,23 +156,24 @@ def train_network(a: argparse.Namespace) -> Path:
         print(f"{a.aligned} + {a.rollout} steps", flush=True)
     own, unseen, book = None, {}, SignBook([], tok)
     if a.plans:
-        f = json.loads(a.plans.read_text())
-        own, unseen = [f["train"][n] for n in train["names"]], f["unseen"]
-        book = SignBook.of([[g for g, *_ in q] for q in own], tok, a.least)
+        f = stored(a.plans)
+        signed = {n: q for p in f for n, q in p["train"].items()}
+        own, unseen = [signed[n] for n in train["names"]], {t: q for p in f for t, q in p["unseen"].items()}
+        book = SignBook(first["names"], tok) if first else SignBook.of([[g for g, *_ in q] for q in own], tok, a.least)
     people, who = [], None
     if a.signers:
         who = signers(a.corpus, train["names"], yaml.safe_load(Path(CORPORA[a.corpus][0]).read_text())["data"]["root"])
         people = sorted(set(who))
         print(f"{len(people)} signers", flush=True)
     order = dict(chain=ORDER, together=TOGETHER).get(a.cascade)
-    knows = dict(signers=len(people), phases=a.phases, surety=a.tell_evidence > 0, writes=a.writes)
+    knows = dict(signers=len(people), phases=a.phases, surety=a.tell_evidence > 0, writes=a.writes, tongues=first.get("tongues", len(CORPORA) if len(corpora) > 1 else 0))
     net = (CascadeFlow(len(book), order=order, spread=a.spread, blind=a.split, **knows) if order else SignAnchorFlow(len(book), **knows)).to(dev)
     print(f"{sum(q.numel() for n, q in net.named_parameters() if not n.startswith('qwen.')) / 1e6:.0f} M parameters beside the language model", flush=True)
     if a.start:
-        net.load_state_dict(torch.load(a.start, map_location="cpu", weights_only=True)["net"], strict=False)
+        net.load_state_dict(first.pop("net"), strict=False)
     elif a.init != "none":
         net.load_v23(torch.load(a.init or ROOT / f"v23/stage4/{a.corpus}/caf_v23_s4_{a.corpus}.pt", map_location="cpu", weights_only=True)["llm"])
-    uses, z = None, json.loads(a.evidence.read_text()) if a.evidence else {}
+    uses, z = None, {n: q for p in stored(a.evidence) for n, q in p.items()} if a.evidence else {}
     sure = [z.get(n) for n in train["names"]]
     if a.tell_evidence:
         total, count = torch.zeros(len(book)), torch.zeros(len(book))
@@ -192,7 +201,8 @@ def train_network(a: argparse.Namespace) -> Path:
     ref = 56.0 if a.corpus == "phoenix" else 60.0
     dtw = dict(gamma=0.06, band=18, hold_boost=0.45, part_aux_weight=0.55, body_aux_share=0.66, finger_aux_share=0.16, body_coupled_boost=1.65, idle_arm_weight=0.45, exact_dtw_weight=0.55, length_scale_ref=ref)
     if a.loss == "chain" or a.size:
-        apart = chance(train["state3d"], train["texts"], unpack_chereme_state, np.random.default_rng(0))
+        each = [chance([train["state3d"][i] for i in ids], [train["texts"][i] for i in ids], unpack_chereme_state, np.random.default_rng(0)) for ids in home.values()]
+        apart = {k: float(np.mean([u[k] for u in each])) for k in each[0]}  # nearly the same in all corpora
         print("two sentences are apart by " + ", ".join(f"{k} {v:.4f}" for k, v in apart.items()), flush=True)
     amp = dict(device_type=dev.type, dtype=torch.bfloat16, enabled=dev.type == "cuda")
 
@@ -212,7 +222,7 @@ def train_network(a: argparse.Namespace) -> Path:
 
     def save(path: Path) -> None:
         with averaged():
-            atomic_save(dict(net=net.compact_state(), names=book.names, signers=people, share=[who.count(q) for q in people] if who else [], corpus=a.corpus, planned=own is not None, sign_levels=a.sign_levels, phases=a.phases, writes=a.writes, spread=a.spread, feel_prototype=a.feel_prototype, residual=a.residual, surety=a.tell_evidence > 0, cascade=list(order or ()), blind=a.split, args={k: str(v) for k, v in vars(a).items()}), path)
+            atomic_save(dict(net=net.compact_state(), names=book.names, signers=people, share=[who.count(q) for q in people] if who else [], corpus=a.corpus, planned=own is not None, sign_levels=a.sign_levels, phases=a.phases, writes=a.writes, spread=a.spread, feel_prototype=a.feel_prototype, residual=a.residual, surety=a.tell_evidence > 0, tongues=knows["tongues"], cascade=list(order or ()), blind=a.split, args={k: str(v) for k, v in vars(a).items()}), path)
 
     def plans(ids, swap: float, hide: float, rng: np.random.Generator):
         """tensors of the plans, and which clips keep their own; the evidence of a share `hide` of the clips is not told"""
@@ -255,7 +265,7 @@ def train_network(a: argparse.Namespace) -> Path:
                 if a.sign_levels:
                     level = sign_levels(cut[..., 0], cut[..., 1], P["item"], tm)
                 if a.phases:  # the table: never from the clip itself
-                    proto = bridge(uses.without(ids, P["sign"]).to(dev) if uses else net.prototypes(P["sign"], P["pieces"], P.get("evidence")), P["sign"], book.index.get(GAP))
+                    proto = bridge(uses.without(ids, P["sign"]).to(dev) if uses else net.prototypes(P["sign"], P["pieces"], P.get("evidence"), lang), P["sign"], book.index.get(GAP))
                     src = net.source(proto, cut[..., 0], cut[..., 1], P["item"], tm)
                     if a.writes:  # what is written is judged by itself; the flow takes it as given
                         need = tm.float() * mine[:, None]
@@ -318,8 +328,8 @@ def train_network(a: argparse.Namespace) -> Path:
                     L["draft_dtw"] = a.draft_dtw * (o["soft_dtw"] + 0.25 * o["dynamics"] + a.envelope * full_orientation_envelope_loss(st, gt, half, under_weight=0.22)["total"])
         return L
 
-    def watch(roll: bool) -> dict[str, float]:
-        """losses on the clips left out, always with the same noise and times"""
+    def watch(roll: bool, aside: np.ndarray) -> dict[str, float]:
+        """losses on clips left out, always with the same noise and times"""
         out, r = {}, np.random.default_rng(0)
         with averaged(), torch.no_grad(), torch.random.fork_rng(devices=[dev] if dev.type == "cuda" else []):
             torch.manual_seed(0)
@@ -331,10 +341,10 @@ def train_network(a: argparse.Namespace) -> Path:
             net.train()
         return out
 
-    aside = hold_out(train["texts"], a.watch, np.random.default_rng(0)) if a.watch else np.array([], dtype=int)
-    aside, kept = aside[size[aside].argsort(kind="stable")], np.setdiff1d(np.arange(len(size)), aside)
-    if a.watch:
-        print(f"{len(aside)} clips of {len({train['texts'][i] for i in aside})} sentences are left out and watched", flush=True)
+    left = [ids[hold_out([train["texts"][i] for i in ids], a.watch, np.random.default_rng(0))] for ids in home.values()] if a.watch else []
+    left, kept = [q[size[q].argsort(kind="stable")] for q in left], np.setdiff1d(np.arange(len(size)), np.concatenate([np.array([], dtype=int), *left]))
+    for c, q in zip(corpora, left):
+        print(f"{len(q)} clips of {len({train['texts'][i] for i in q})} sentences are left out and watched ({c})", flush=True)
     net.train()
     t0, log, best = time.monotonic(), {}, None
     for step in range(a.aligned + a.rollout):
@@ -357,9 +367,11 @@ def train_network(a: argparse.Namespace) -> Path:
             print(f"step {step + 1} " + " ".join(f"{n} {torch.stack(v).float().mean():.4f}" for n, v in log.items()) + f" ({time.monotonic() - t0:.0f} s, {torch.cuda.max_memory_allocated() / 1e9:.0f} GB)", flush=True)
             log = {}
         if a.watch and ((k + 1) % a.watch_every == 0 or k + 1 == total or (roll and not k)):
-            seen = watch(roll)
-            print(f"watch {step + 1} " + " ".join(f"{n} {v:.4f}" for n, v in seen.items()) + f" ({time.monotonic() - t0:.0f} s)", flush=True)
-            now = sum(v for n, v in seen.items() if n != "error")
+            now = 0.0
+            for c, q in zip(corpora, left):
+                seen = watch(roll, q)
+                print(f"watch {step + 1} " + " ".join(f"{n} {v:.4f}" for n, v in seen.items()) + f" ({c}, {time.monotonic() - t0:.0f} s)", flush=True)
+                now += sum(v for n, v in seen.items() if n != "error") / len(left)
             if a.keep_best and (best is None or now < best[0]):
                 best = now, step + 1, {n: q.cpu().clone() for n, q in ema.items()}
         if best and k + 1 == total:

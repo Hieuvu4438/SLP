@@ -25,11 +25,14 @@ from .train import CORPORA, ROOT
 
 
 class Generator:
-    def __init__(self, path: str | Path, device: str = "cuda"):
+    def __init__(self, path: str | Path, device: str = "cuda", corpus: str | None = None):
+        """corpus: only for a network of all corpora"""
         self.dev = torch.device(device)
         s = torch.load(path, map_location="cpu", weights_only=True)
         store = torch.load(ROOT / "v20/caget/chereme_codec_caget.pt", map_location="cpu", weights_only=True)
-        self.corpus, self.planned = s["corpus"], s["planned"]
+        self.corpus, self.planned = s["corpus"] if s["corpus"] in CORPORA else corpus, s["planned"]
+        if self.corpus not in CORPORA or corpus not in (None, self.corpus):
+            raise ValueError(f"a network of {s['corpus']}, asked for {corpus}")
         self.fk = KinemaSMPLX().to(self.dev).eval()
         self.codec = KinemaCheremeCodec(**store["codec_cfg"]).to(self.dev).eval()
         self.codec.load_state_dict(store["codec"])
@@ -39,7 +42,7 @@ class Generator:
         self.book = SignBook(s["names"], self.tok)
         self.share, self.sign_levels = s.get("share", []), s.get("sign_levels", False)
         self.drafts = bool(s.get("cascade"))
-        knows = dict(signers=len(self.share), phases=s.get("phases", 0), surety=s.get("surety", False), writes=s.get("writes", False))
+        knows = dict(signers=len(self.share), phases=s.get("phases", 0), surety=s.get("surety", False), writes=s.get("writes", False), tongues=s.get("tongues", 0))
         if self.drafts:
             net = CascadeFlow(len(self.book), order=s["cascade"], spread=s["spread"], blind=s.get("blind", False), **knows)
         else:
@@ -99,7 +102,7 @@ class Generator:
                     def told(ask, R=R, P=P, a=a, e=e, tm=tm):
                         """anchors and start of the flow for signs as clear as that"""
                         z = asked(ask)
-                        proto = self.net.prototypes(P["sign"], P["pieces"], z)
+                        proto = self.net.prototypes(P["sign"], P["pieces"], z, lg)
                         return self.net.anchors(R["state"], a, e, P["item"], tm, z), None if proto is None else self.net.source(bridge(proto, P["sign"], self.book.index.get(GAP)), a, e, P["item"], tm)
 
                     anchor, src = told(sure)

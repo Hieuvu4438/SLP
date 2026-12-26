@@ -295,6 +295,19 @@ def test_written_prototypes_depend_on_the_evidence_of_their_own_sign_only():
     assert table.form is None and table.form_sure is None  # the table of means does not change with it
 
 
+def test_a_network_of_all_corpora_tells_the_same_name_apart_by_corpus():
+    torch.manual_seed(0)
+    net = SignAnchorFlow(6, qwen_config=TINY, phases=6, latent_dim=8, writes=True, tongues=3)
+    torch.nn.init.normal_(net.form[-1].weight, std=0.1)
+    sign, pieces, lang = torch.tensor([[1, 3, 2]] * 2), torch.tensor([[[-1, -1], [5, 9], [-1, -1]]] * 2), torch.tensor([0, 2])
+    x = net.prototypes(sign, pieces, lang=lang)
+    assert torch.equal(x[0], x[1]) and torch.allclose(x, net.prototypes(sign, pieces))  # it starts without an effect
+    torch.nn.init.normal_(net.tongue.weight, std=0.1)
+    x = net.prototypes(sign, pieces, lang=lang)
+    assert (x[0] - x[1]).abs().max() > 1e-3
+    assert SignAnchorFlow(6, qwen_config=TINY).tongue is None  # a network of one corpus has no such weights
+
+
 def test_a_state_without_3d_feedback_can_be_the_start():
     torch.manual_seed(0)
     old = CheremeAnchorFlowLLM(None, qwen_config_override=TINY, use_proprio_feedback=False, use_lexical_phase=False).eval()

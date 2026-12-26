@@ -5,6 +5,7 @@ usage: score.py <corpus> <run> [plan: own | shuffled | oracle | glossplan | core
 
 import json
 import sys
+from pathlib import Path
 
 import kit
 import numpy as np
@@ -16,7 +17,8 @@ ask = [a[5:] for a in sys.argv[1:] if a.startswith("sure=")]  # how clear the si
 c, run, kind = ([a for a in sys.argv[1:] if not a.startswith("sure=") and a != "calm"] + ["own"])[:3]
 va = split(c)
 free = load(f"{c}_free")
-g = Generator(f"outputs/caf_improve/ckpt/{c}/{run}.pt")
+path = Path(f"outputs/caf_improve/ckpt/{c}/{run}.pt")
+g = Generator(path) if path.exists() else Generator(f"outputs/caf_improve/ckpt/all/{run}.pt", corpus=c)  # a network of all corpora
 plans, who = None, {}
 if kind.startswith("crowd"):
     who = dict(zip(("crowd", "together"), map(int, kind[5:].split("x"))))
