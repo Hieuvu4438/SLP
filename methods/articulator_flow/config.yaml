@@ -2,7 +2,10 @@
 eval:
   metrics: [soke_dtw_jpe_all, soke_dtw_jpe_body, soke_dtw_jpe_hand,
             soke_dtw_pa_jpe_all, soke_dtw_pa_jpe_body, soke_dtw_pa_jpe_hand,
-            soke_dtw_pa_jpe_body_ua, soke_speed_ratio_body, soke_speed_ratio_hand]
+            soke_dtw_pa_jpe_body_ua, soke_speed_ratio_body, soke_speed_ratio_hand,
+            length_ratio, wrist_range_left, wrist_range_right,      # what lowers DTW-JPE without better signing
+            part_error_arms, part_error_palms, part_error_fingers, part_error_all,
+            nearness_body, nearness_arms, nearness_hands]
   primary_metric: soke_dtw_jpe_hand
   higher_is_better: false
 
