@@ -1799,3 +1799,42 @@ Sai số Hand của bài toán so 21 khớp tính từ cổ tay. Khi mạng khô
 Pha 1 không phụ thuộc loss pha 2 nên chạy tách (`form1_a`), sau đó pha 2 đi từ checkpoint đó; nhờ vậy thử được nhiều loss từ cùng một điểm.
 **Quy tắc trên CSL** (đọc ở z = "như thường", so với `residual`): Body ≤ 5,295 và Hand ≤ 6,804; hình học và bộ đọc không giảm quá 1 điểm; biên độ tay phải ≥ 0,771; tầm với ngón ≥ 98 %; độ dài tự đoán 0,95–1,05. *Tốt hơn* nếu sai số từng phần giảm ≥ 0,01 hoặc gần/xa giảm ≥ 1 điểm ở ít nhất hai trong ba cách nhìn, với khoảng tin cậy không chứa 0.
 **Trượt thì tách:** (i) bản sáu lần Qwen, (ii) bỏ báo bằng chứng, (iii) đi từ V23.
+
+## Kết quả vòng 48b: `contrast` trên CSL (27/12, 03:12–03:19; validation, 1 seed) → **không đạt**
+
+| | `residual` | `protocol` (c = 0) | `contrast` (c = 0,25) | Ngưỡng |
+|---|---:|---:|---:|---:|
+| Body | 5,265 | 5,156 | 5,243 (−0,022 [−0,049; 0,004]) | ≤ 5,275 ✓ |
+| Hand | 6,774 | 6,633 | 6,781 (+0,007 [−0,023; 0,038]) | ≤ 6,784 ✓ |
+| Hình học % | 45,25 | 40,25 | 43,57 (−1,7 [−2,3; −1,0]) | ≥ 44,75 ✗ |
+| Bộ đọc % | 45,15 | 39,97 | 43,46 (−1,7 [−2,3; −1,0]) | ≥ 44,65 ✗ |
+| Biên độ tay trái / phải | 1,01 / 0,80 | 0,81 / 0,65 | 0,85 / 0,72 | phải ≥ 0,771 ✗ |
+| Tầm với ngón phải % | 98,9 | 93,4 | 95,5 | – |
+| Sai số từng phần | 0,644 | 0,653 | 0,648 (+0,004) | – |
+| Gần/xa | 74,8 / 76,9 / 70,2 | 73,7 / 76,1 / 70,2 | **71,6 / 73,8 / 68,4** | – |
+| Hình bàn tay (`by_shape`) % | 45,4 | | 45,9 (+0,5 [−0,2; 1,2]) | – |
+
+- Số hạng trừ làm đúng việc của nó nhưng chưa đủ: biên độ 0,65 → 0,72, trong khi dự đoán là 0,79; ngón tay duỗi lại một nửa. Công thức `1/(1 − 0,73c)` đúng cho khoảng cách bình phương, còn ở đây là khoảng cách thường trên đường DTW, nên phần bù nhỏ hơn dự đoán.
+- **Cảnh báo về thước gần/xa.** Bản này đứng nhất ở gần/xa, hơn `residual` 3,2 / 3,1 / 1,8 điểm, nhưng khoảng cách tới câu của mình không đổi (0,768 → 0,765 m); chỉ khoảng cách tới câu khác tăng (1,043 → 1,085 m). Đó đúng là thứ loss được dạy. Hai thước nội dung độc lập (hình học, bộ đọc) lại giảm. Vậy **với bản nào có `--contrast`, gần/xa không còn là bằng chứng**; phải dựa vào bộ đọc, hình học, `by_shape`, Uni-Sign, SiCLIP.
+- **Cách đọc chung.** DTW-JPE là thước độ méo, còn biên độ và nội dung là độ tự nhiên. Cùng một lượng thông tin thì hạ cái này phải trả bằng cái kia ([Blau và Michaeli, 2018](https://arxiv.org/abs/1711.06077)). Ba điểm của họ loss này trên CSL, (Hand; biên độ; bộ đọc): c = 0 (6,633; 0,65; 40,0), c = 0,25 (6,781; 0,72; 43,5), loss của V23 (6,774; 0,80; 45,1). Loss của V23 hơn cả hai mặt so với c = 0,25, nên tăng c thêm cũng không cứu được họ này.
+
+**Dự đoán cho vòng 48c, viết khi `chain` mới chạy 100 bước:** phần cánh tay của `chain` trùng với Body của bài toán và cùng c, nên biên độ tay phải sẽ quanh 0,72 và **trượt** ngưỡng 0,771; tầm với ngón phải sẽ về ≥ 98 % vì ngón nay được chấm trong hệ trục của lòng bàn tay. Nếu đúng vậy thì phần đáng giữ là *cách chấm từng bộ phận*, còn biên độ cần một số hạng riêng.
+
+## Vòng 48d. Biên độ là một số hạng riêng (viết 27/12, 03:26, trước khi có điểm `chain`)
+
+**Giá của biên độ** (`shrink.py`, CSL, `residual` nhân quanh dáng trung bình của từng clip; Body / Hand; biên độ tay phải; bộ đọc):
+
+| × 0,8 | × 0,9 | × 1 | × 1,1 | × 1,25 |
+|---|---|---|---|---|
+| 5,220 / 6,832; 0,65; 42,2 | 5,219 / 6,758; 0,72; 44,4 | 5,265 / 6,774; 0,80; 45,1 | 5,359 / 6,875; 0,88; 45,6 | 5,579 / 7,165; 0,99; 45,3 |
+
+- Ở **biên độ của người thật** (× 1,25) `residual` vẫn hơn SignNMFlow (5,719 / 7,381 ở 0,89) và MaDiS (5,781 / 7,650 ở 0,69) trên cả hai cột. Đây là phép so công bằng nhất về biên độ; sẽ vẽ thành đường cong cho cả ba bộ khi chốt công thức.
+- Ở biên độ 0,65, `protocol` (5,156 / 6,633) hơn hẳn `residual` thu nhỏ (5,220 / 6,832). Vậy học thẳng bằng sai số có lợi thật, không chỉ do co nhỏ; phần của gập ngón thì phải bỏ.
+- Ở 0,72, `contrast` (5,243 / 6,781) kém `residual` thu nhỏ (5,219 / 6,758) một chút. Số hạng trừ không phải cách tốt để giữ biên độ.
+
+**Số hạng cỡ** (`--size`, `losses.py: size_loss`): bình phương log tỉ số giữa độ trải của chuyển động sinh và thật, tính trên cả clip, trung bình của sáu phần động (cánh tay, lòng bàn tay, ngón; hai bên). Sai số dọc đường DTW quyết định *động tác đi đâu*; số hạng này chỉ giữ *tổng lượng cử động* của clip và để sai số chọn chỗ tiêu.
+**Trọng số = 1, đặt trước.** Đo độ dốc của hai số hạng khi phóng to thu nhỏ 200 clip: trọng số giữ được cỡ hiện tại là 0,82 ở `residual`, 0,30 ở `contrast`, 0,13 ở `protocol`. Lấy 1 thì loss chỉ còn "sai số + cỡ", cả hai ở đơn vị tự nhiên, không hệ số nào phải dò.
+**Loss mới:** `--loss chain --size 1`, không có phần trừ (c = 0).
+**Chạy ở đâu.** Không chạy thêm trên kiến trúc cũ. Pha 2 của công thức mới chạy hai lần từ cùng checkpoint `form1_a`: `form1` với loss này và `form1_v23loss` với loss của V23 (đồng thời là hàng ablation).
+**Quy tắc.** Dùng loss mới nếu `form1` đạt quy tắc vòng 55 và không kém `form1_v23loss` quá 0,03 ở Body hay Hand, hoặc quá 1 điểm ở cả hai thước nội dung. Không thì dùng loss của V23. Nếu `chain` (c = 0,25) bất ngờ đạt đủ quy tắc 48c thì chạy thêm bản đó trên công thức mới.
+
