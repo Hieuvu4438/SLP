@@ -411,3 +411,46 @@ DTW-JPE thưởng cho clip ngắn và động tác nhỏ. Vì vậy lấy đầu
 **Đánh đổi trên How2Sign.** Không có một cấu hình thắng cả hai: `sure` cho Hand tốt nhất (8,899) với Uni-Sign 0,813; `told` z = 2 cho nội dung rõ nhất (0,921) với DTW ngang V23. Ảnh theo phân vị: dáng tay dứt khoát hơn nhưng chưa khớp người thật, vì người thật thường diễn đạt câu khác đi. Uni-Sign cao hơn người thật (0,757) chỉ nói rằng từng từ được ký rõ theo thứ tự câu tiếng Anh.
 
 Ở CSL và PHOENIX, thu hẹp cửa sổ gần như không đổi độ giống nhau của cùng một ký hiệu (68,5 → 68,8 % và 24,9 → 25,3 %), nên tách lõi trước hết là chuyện của How2Sign.
+
+## 3.10 Một người thật khác được bao nhiêu điểm? (27/12, validation, `audit/companions.py`)
+
+Validation có 280 câu CSL do hai người ký và 212 câu How2Sign có từ hai clip (hầu hết là hai phiên dịch viên dịch cùng một video). Clip của người thứ hai được chấm như đầu ra của một mô hình; mọi hàng tính trên cùng các clip đó. Hai nhóm cột cuối: thấp là tốt, 1 (hoặc 100) là khoảng cách giữa hai câu khác nhau.
+
+| CSL, 560 clip | Body | Hand | Độ dài | Cánh tay / lòng bàn tay / ngón | Gần câu mình: người / tay / bàn tay |
+|---|---:|---:|---:|---:|---:|
+| **Người thật thứ hai** | 5,580 | **6,286** | 1,000 | 0,722 / **0,616** / **0,571** | **67,5 / 71,0 / 62,2** |
+| `residual` | **5,097** | 6,608 | 0,976 | **0,654** / 0,661 / 0,643 | 74,4 / 76,1 / 70,5 |
+| V23 | 5,125 | 6,801 | 0,976 | 0,669 / 0,694 / 0,677 | 75,8 / 77,8 / 73,5 |
+| SignNMFlow (chạy lại) | 5,535 | 7,175 | 0,897 | 0,738 / 0,737 / 0,699 | 76,3 / 77,8 / 74,0 |
+| MaDiS | 5,586 | 7,450 | 0,824 | 0,776 / 0,798 / 0,743 | 84,1 / 85,3 / 83,1 |
+
+| How2Sign, 429 clip | Body | Hand | Độ dài | Cánh tay / lòng bàn tay / ngón | Gần câu mình: người / tay / bàn tay |
+|---|---:|---:|---:|---:|---:|
+| **Người thật thứ hai** | **8,516** | **10,613** | 1,000 | 1,117 / 1,018 / 1,024 | 96,6 / 105,3 / 95,4 |
+| `residual` | 6,329 | 8,631 | 0,955 | 0,881 / 0,845 / 0,849 | 93,0 / 95,2 / 93,8 |
+| V23 | 6,452 | 8,860 | 0,955 | 0,900 / 0,869 / 0,865 | 94,1 / 95,7 / 94,8 |
+| MaDiS | 6,421 | 9,347 | **0,575** | 0,956 / 0,972 / 0,956 | 96,1 / 96,8 / 97,0 |
+| SignNMFlow (chạy lại) | 7,345 | 10,537 | 0,933 | 1,017 / 0,987 / 0,972 | 97,0 / 98,1 / 96,6 |
+
+- **CSL:** Hand và các thước đi kèm xếp người thật đứng đầu, rồi tới `residual`, V23, SignNMFlow, MaDiS. Riêng Body và cánh tay thì mô hình đứng trên người thật: mỗi người có dáng ngồi và tầm tay riêng, mô hình đưa ra dáng trung bình.
+- **How2Sign: người thật kém mọi mô hình.** Hai phiên dịch viên dịch cùng một câu khác nhau bằng hai câu bất kỳ. Ở bộ này, thắng DTW nghĩa là gần tư thế trung bình hoặc ngắn hơn, không nói gì về nội dung; nội dung phải đo bằng Uni-Sign và SiCLIP.
+- Bảng nào trong bài cũng có hàng "người thật thứ hai". *Giới hạn:* chỉ các câu có hai clip; trên How2Sign chúng nằm trong ít video, và 5 trong 212 câu có hai clip của cùng một người.
+
+## 3.11 Bản phác còn thiếu gì? (27/12, CSL, clip để riêng, chưa có điểm DTW)
+
+Loss `draft` trên 256 clip mà mạng không học, câu của chúng cũng không; biết đúng dãy, biên và z. Sàn là phương sai giữa những người cùng ký một câu: không bộ dự đoán nào xuống thấp hơn được nếu chỉ biết câu.
+
+| | Trung bình | Dáng viết | Bản phác | Sàn |
+|---|---:|---:|---:|---:|
+| tất cả token | 0,960 | 0,716 | 0,649 | 0,483 |
+| ký hiệu có ≥ 100 clip train (53 % token, 46 % phần hụt) | 0,945 | 0,691 | 0,620 | 0,473 |
+| ký hiệu có 0–4 clip (4 % token, 9 % phần hụt) | 1,040 | 0,998 | 0,933 | 0,564 |
+
+Phần hụt nằm ở ký hiệu **quen**, vì dáng của nó đổi theo câu. Ba phép đo tiếp theo trên câu chưa thấy:
+
+| Câu hỏi | Kết quả | Quyết định |
+|---|---|---|
+| Tên có phải chỗ nghẽn? | Tỉ lệ chuyển động giải thích được, CSL: tên tự tìm 27,9 %, gloss của người chú thích 32,1 %. PHOENIX: từ nội dung 7,3 %, gloss 14,5 % | CSL: không. PHOENIX: có, một nửa |
+| Biết ký hiệu bên cạnh thì viết dáng đúng hơn không? | CSL 33,0 → **38,5 %**, PHOENIX 8,7 → **11,5 %**, How2Sign 7,3 → **9,7 %** (một hàng xóm mỗi bên; thấy cả câu không hơn) | Đưa vào người viết dáng, `--beside 1`, đang train (vòng 58) |
+| Hàng xóm sai lúc sinh thì sao? | Với dãy của bộ lập dãy, phần lợi trên CSL còn 0,6 điểm; học với 20 % hàng xóm bị đổi thì còn 2,0 | Luôn đổi 20 % lúc học |
+| Mạng hiểu câu hay nhớ câu? | Câu văn bớt được 0,163 loss ở clip đã học, chỉ 0,051 ở clip chưa thấy | Che bớt từ lúc học, `--hide-words 0.5`, sắp train (vòng 59) |

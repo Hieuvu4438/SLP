@@ -1,6 +1,6 @@
 # 5. Kế hoạch
 
-Cập nhật 27/12/2026, 03:56. Mỗi lúc một tiến trình GPU, chạy lần lượt. Quy tắc đầy đủ và giờ viết: `docs/caf_sign_improve/01_vong_nghien_cuu.md`.
+Cập nhật 27/12/2026, 06:41. Mỗi lúc một tiến trình GPU, chạy lần lượt. Quy tắc đầy đủ và giờ viết: `docs/caf_sign_improve/01_vong_nghien_cuu.md`.
 
 ## 5.1 Đích của đợt này
 
@@ -23,6 +23,9 @@ Một phương pháp, **một công thức train cho cả ba bộ**, không có 
 | `chain` trên CSL (vòng 48c): sai số theo chuỗi cánh tay, cũng trừ 1/4 | **Trượt**: Hand 6,978 (+0,20), biên độ 0,71; ngón tay thì đúng hơn (docs/03, 3.9) |
 | `form1` và `form1_v23loss` trên CSL, từ cùng một pha 1 (vòng 48e): chọn loss | Dùng loss mới nếu `form1` đạt vòng 55 và không kém bản kia quá 0,03 ở Body hay Hand, hoặc quá 1 điểm ở cả hai thước nội dung |
 | `form1` trên CSL: đủ công thức mới (vòng 55) | Ở z = "như thường": Body ≤ 5,295, Hand ≤ 6,804; nội dung không giảm quá 1; biên độ ≥ 0,771; tầm với ≥ 98 %; tổng độ dài tự đoán 0,95–1,05. *Tốt hơn* nếu sai số theo chuỗi giảm ≥ 0,01 hoặc gần/xa hơn ≥ 1 điểm ở ít nhất hai trong ba góc nhìn |
+| `form1_a_beside` trên CSL: dáng viết theo cả ký hiệu bên cạnh (vòng 58) | Loss bản phác trên clip để riêng giảm ≥ 0,015 (từ 0,646) và flow không xấu hơn; rồi pha 2: Body, Hand không kém `form1` quá 0,01, và Hand ≤ −0,03 hoặc nội dung ≥ +1 |
+| `form1_a_words` trên CSL: che bớt từ lúc học (vòng 59) | Loss bản phác giảm thêm ≥ 0,010 |
+| `form1_a_loose` trên CSL: dropout trong Qwen (vòng 57) | Giảm ≥ 0,015: nhận; < 0,005: bỏ |
 | `form1` trên PHOENIX (seed 1, rồi 0) và How2Sign | Vòng 51b |
 | Trượt vòng 55 thì tách | (i) Qwen sáu lần; (ii) không báo z; (iii) khởi tạo từ V23 |
 | Để dành: một mạng học cả ba bộ cùng lúc (`train.py all`, mã đã có) rồi đi tiếp từng bộ | Chưa viết quy tắc; chỉ xét sau khi có điểm `form1` trên PHOENIX |
