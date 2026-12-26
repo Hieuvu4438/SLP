@@ -1784,3 +1784,18 @@ Sai số Hand của bài toán so 21 khớp tính từ cổ tay. Khi mạng khô
 **Chạy:** CSL, chỉ pha 2 (1.200 bước) từ `protocol_aligned.pt`, `--loss chain --contrast 0.25`, để so thẳng với `contrast` (cùng c, loss của bài toán) và `residual` (loss của V23).
 **Quy tắc:** như vòng 48b (Body ≤ 5,275; Hand ≤ 6,784; hình học và bộ đọc không giảm quá 0,5; biên độ tay phải ≥ 0,771), thêm: tầm với của ngón tay phải ≥ 98 % và sai số từng phần không cao hơn `residual` quá 0,003 trên cùng 500 clip. *Tốt hơn* nếu sai số từng phần giảm ≥ 0,01 với khoảng tin cậy không chứa 0, hoặc Hand hay Body giảm ≥ 0,04 với khoảng tin cậy không chứa 0.
 **Chọn loss cho công thức mới:** đạt cả hai thì lấy bản có sai số từng phần thấp hơn; chỉ một bản đạt thì lấy bản đó; không bản nào đạt thì dùng loss của V23.
+
+## Vòng 55. Công thức mới đủ, trên kiến trúc phác–hoàn thiện (`form1`; viết 27/12, 02:46, trước khi chạy)
+
+**Đổi kế hoạch.** Trước đây định chạy `form` với Qwen sáu lần. Vòng 53 cho thấy ở cùng số bước, bản phác–hoàn thiện sát câu hơn; vòng 40 cho thấy lịch thô-đến-mịn và nhiễu là thừa trên CSL. Nên chạy bản một lần Qwen trước; bản sáu lần trở thành hàng ablation.
+**Công thức `form1`, giống nhau cho cả ba bộ:**
+1. Bắt đầu từ checkpoint chung ba bộ, chỉ học flow matching (`v22/stage2/caf_v22_s2b_full.pt`).
+2. Mạng viết dáng của từng ký hiệu theo tên và độ chắc là từ đó được ký (`--writes --tell-evidence 0.1`); không có kho mẫu.
+3. Qwen đọc câu và dãy, rồi chạy **một** lần để sửa các dáng đã trải thành bản phác; mạng bốn luồng hoàn thiện trong sáu bước, mỗi bước thấy cơ thể 3D (`--cascade together`).
+4. Độ dài clip bằng loss Poisson (`--clip-length poisson`).
+5. Pha 1 tối đa 10 lượt qua dữ liệu, pha 2 tối đa 1 lượt. Mỗi pha chuyển tiếp **trọng số trung bình có loss thấp nhất trên khoảng 256 clip train để riêng** (`--passes 10 1 --watch 256 --keep-best`). Vậy không phải chọn số bước cho từng bộ, và pha quá dài không làm hại.
+6. Loss pha 2 theo kết quả vòng 48b và 48c.
+
+Pha 1 không phụ thuộc loss pha 2 nên chạy tách (`form1_a`), sau đó pha 2 đi từ checkpoint đó; nhờ vậy thử được nhiều loss từ cùng một điểm.
+**Quy tắc trên CSL** (đọc ở z = "như thường", so với `residual`): Body ≤ 5,295 và Hand ≤ 6,804; hình học và bộ đọc không giảm quá 1 điểm; biên độ tay phải ≥ 0,771; tầm với ngón ≥ 98 %; độ dài tự đoán 0,95–1,05. *Tốt hơn* nếu sai số từng phần giảm ≥ 0,01 hoặc gần/xa giảm ≥ 1 điểm ở ít nhất hai trong ba cách nhìn, với khoảng tin cậy không chứa 0.
+**Trượt thì tách:** (i) bản sáu lần Qwen, (ii) bỏ báo bằng chứng, (iii) đi từ V23.
