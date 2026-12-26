@@ -97,6 +97,8 @@ Không bài nào thử dãy đúng (oracle) để biết trần của phần l�
 
 Phép thử của ta (Uni-Sign chọn câu đúng giữa các câu cùng video) cùng mục đích nhưng khác cách đo: so câu với câu trong cùng video, có đối chứng tráo dãy, đối chứng nhớ clip (14 %) và đối chứng danh tính người ký. Khi viết paper nên báo cáo cả ρdiv, ρfaith để so được với bài này. (Bài này mới đọc một phần, chưa đọc hết.)
 
+**Cập nhật 27/12.** Đã tính bản theo khung hình của thước này (phụ lục G của họ) cho mọi hệ, xem docs/03 mục 3.8d. Hai khác biệt so với bài gốc: ta dùng toàn bộ validation và 8 câu khác cho mỗi clip (họ dùng 40 cặp trên test), và thêm hai cách nhìn riêng cho cánh tay và bàn tay. Vì vậy số của họ (0,86 trên PHOENIX, 0,76 trên CSL cho khuếch tán; người thật 0,74 và 0,59) chỉ để tham khảo. ρdiv và ρfaith cần train một autoencoder nhỏ cho mỗi bộ, chưa làm.
+
 ## 4.7 Mẫu làm điểm xuất phát, và từ không được ký (26/12, tìm thêm 5 lượt)
 
 Đọc một phần bản HTML của mỗi bài; các dòng đánh dấu * chỉ dựa trên bản tóm tắt của công cụ đọc.

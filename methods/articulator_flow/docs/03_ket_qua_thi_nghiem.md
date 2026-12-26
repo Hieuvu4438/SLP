@@ -263,6 +263,28 @@ DTW-JPE cộng dồn theo đường nên clip ngắn được lợi. Bảng dư�
 - Kéo hai hệ kia về đúng độ dài của ta rồi chấm DTW-JPE như thường cho cùng kết luận: SignNMFlow kém 0,52/0,88 (PHOENIX), 0,64/0,85 (CSL), 1,17/2,03 (How2Sign); MaDiS kém 0,56/0,87, 0,89/1,35, 1,22/1,98.
 - Biết trước độ dài thật của từng clip (oracle) giúp `residual` thêm 0,09/0,08 trên PHOENIX, 0/0 trên CSL, 0,16/0,05 trên How2Sign.
 
+## 3.8d Chuyển động có thuộc về đúng câu của nó không? (27/12, validation, 1 seed)
+
+Thước của [Hong và Košecká](https://arxiv.org/abs/2606.01643) (phụ lục G): khoảng cách trung bình mỗi khung dọc đường DTW tới clip thật của câu, chia cho khoảng cách tới clip của 8 câu khác. 100 % = ngẫu nhiên, thấp hơn là tốt hơn. Cả hai chuyển động lấy lại 100 khung nên **độ dài không ảnh hưởng**. Ba số: thân trên 44 khớp / hai cánh tay / hai bàn tay (`audit/alignability.py`).
+
+| | PHOENIX (519) | CSL (1.077) | How2Sign (600) |
+|---|---|---|---|
+| MaDiS (đầu ra phát hành) | 85,5 / 87,1 / 86,8 | 83,9 / 85,4 / 82,4 | 96,2 / 97,6 / 97,0 |
+| SignNMFlow (nhóm chạy lại) | 83,8 / 85,5 / 84,9 | 76,8 / 78,4 / 74,0 | 96,2 / 97,2 / 98,4 |
+| V23 | 82,0 / 82,6 / 82,1 | 76,1 / 77,8 / 73,5 | 92,8 / 94,2 / 95,8 |
+| `plain`: không có dãy ký hiệu | 80,8 / 81,4 / 81,2 | 76,4 / 78,4 / 72,8 | 95,3 / 97,1 / 97,4 |
+| `anchor`: + neo | **79,1 / 80,4 / 80,6** | 75,4 / 77,1 / 71,0 | 95,3 / 97,1 / 97,0 |
+| `residual`: + mẫu ký hiệu | 81,9 / 82,6 / 82,0 | **74,8 / 76,9 / 70,2** | 93,1 / 95,3 / 94,5 |
+| `told`, z = 2, thân như thường | 82,3 / 83,0 / 82,0 | 75,2 / 77,6 / 70,6 | **91,5 / 93,9 / 90,4** |
+| Tráo dãy của câu khác | 94,3 / 95,7 / 95,8 | 95,0 / 95,3 / 95,5 | – |
+| Dãy đúng (oracle) | – | 67,3 / 70,5 / 60,7 | – |
+
+- **Không ăn gian được bằng biên độ.** Nhân `residual` trên CSL với 0,8 / 0,9 / 1,0 / 1,1 / 1,2 / 1,4 quanh dáng trung bình cho 76,0 / 75,2 / 74,8 / 74,8 / 75,3 / 76,7. Co nhỏ hay phóng to đều làm xấu đi.
+- `residual` hơn MaDiS và SignNMFlow trên cả ba bộ, cả ba cách nhìn; mọi khoảng tin cậy của hiệu đều không chứa 0.
+- **How2Sign: báo bằng chứng cho mạng có tác dụng đo được bằng hình học.** Bàn tay 97,4 → 94,5 (mẫu) → 90,4 (`told`); hỏi z = 1 / 1,5 / 2 / 3 cho 92,6 / 91,1 / 90,4 / 89,8; seed 1 ở z = 2 cho 91,0. Khoảng cách tới đúng clip không đổi (0,458 → 0,459 m), khoảng cách tới câu khác tăng (0,474 → 0,505 m).
+- **PHOENIX là điểm yếu.** Thêm mẫu ký hiệu làm chuyển động chung chung hơn: `residual` kém `anchor` 2,8 / 2,2 / 1,4 điểm, dù DTW ngang nhau. Tên ký hiệu ở đây là từ của câu, chỉ giải thích 6 % chuyển động.
+- Giới hạn: câu khác được chọn ngẫu nhiên nên số giữa hai lượt chạy lệch tới 0,3; trung bình của nhiều cách ký đúng có thể thấp hơn cả người thật, nên thước này không chứng minh ký tự nhiên.
+
 ## 3.9 Chẩn đoán sau báo cáo (26/12, validation, 1 seed)
 
 | Vòng | Câu hỏi | Kết quả | Quyết định |
@@ -301,6 +323,9 @@ DTW-JPE cộng dồn theo đường nên clip ngắn được lợi. Bảng dư�
 | 46 | Dãy là một phân bố: mẫu = kỳ vọng theo niềm tin của bộ lập dãy? (CSL) | Body −0,038, Hand −0,018, nhưng nội dung **−6,2 điểm** | Loại: trộn các khả năng làm mất ký hiệu |
 | 50a | Một mạng nhỏ viết dáng ký hiệu từ tên, thay cho kho mẫu? (CPU, câu train giữ lại) | Sai số bằng 0,993 / 0,993 / 0,997 lần của bảng (PHOENIX / CSL / How2Sign); tên hiếm hơn hẳn | Đạt, train thật ở vòng 51 |
 | 51a | Báo thêm cho mạng đó độ chắc z là từ được ký? | Phương sai giải thích được: PHOENIX 5,9 → 7,7 %, CSL 30,0 → 31,4 %, How2Sign 3,5 → 6,0 %; bảng cân theo z của `told` chỉ được 0,7 / 29,1 / −5,5 % | Một mạng thay cả bảng, cách cân và ngưỡng |
+| 48 | Chỉ dùng đúng sai số của bài toán làm loss pha 2? (CSL) | Body **5,156** (−0,109 [0,088; 0,132]), Hand **6,633** (−0,141 [0,118; 0,164]), thước gần/xa thân trên 73,7 (−1,1). Nhưng biên độ tay phải 0,801 → **0,650**, bộ đọc −5,0 điểm | **Trượt**: tối ưu thẳng DTW làm ký hiệu co lại. Đang thử thêm đúng một số hạng tương phản giữa các câu (48b) |
+| 48 (đối chứng) | Có phải chỉ do co nhỏ không? | Ở cùng biên độ 0,65, `protocol` hơn `residual` thu nhỏ 0,064/0,199; ở cùng biên độ 0,78 thì ngang DTW (5,271/6,811), bộ đọc kém 2,5 điểm, thân trên và cánh tay hơn 1,5 điểm | Một phần là thật, một phần là co |
+| 52 | Độ dài clip học bằng loss Poisson, không hệ số? | Tổng độ dài 1,026 / 0,966 / 1,003 khi hồi quy đơn giản trên mảnh từ, không nhân hệ số; sai số mỗi clip ngang bộ đoán của V23 | Dùng trong công thức mới |
 | – | Có người ký thuận tay trái làm nhòe dáng không? | Không, ở mọi người ký tay phải cao hơn trong 49–85 % thời gian | Loại ý lật gương |
 
 **Nhiễu giữa các seed.** Body trên How2Sign lệch 0,12 giữa hai seed của cùng một bản, nên các chênh lệch Body nhỏ hơn mức đó ở trên (một seed) chưa kết luận được. Hand lệch 0,02, Uni-Sign 0,012. Trên PHOENIX Hand lệch **0,116** giữa hai seed của `residual`, nên mọi so sánh Hand một seed dưới mức đó trên PHOENIX ở bảng trên chưa kết luận được; phần nội dung thì vững.

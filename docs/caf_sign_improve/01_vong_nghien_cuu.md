@@ -1649,3 +1649,49 @@ Checkpoint sau (b) còn trên đĩa (`v22/stage2/caf_v22_s2b_full.pt`): chỉ h�
 - Bỏ `em_short` (hai lượt PHOENIX): cửa sổ căn lại đã trượt trên CSL (vòng 42b-2), và khi mạng tự viết dáng thì không còn mẫu để căn. Checkpoint `csl/em.pt` đã xóa, số vẫn còn trong nhật ký.
 - Thay vì thử từng thay đổi rồi mới ghép, chạy luôn **công thức mới đủ** trên CSL (`form`): đi từ checkpoint chung ba bộ, `--passes 5 2`, mạng viết dáng có báo z, loss theo kết quả vòng 48. Đạt thì bảng ablation sẽ bỏ từng phần của công thức đó; không đạt thì tách ra tìm chỗ hỏng.
 **Quy tắc cho `form` trên CSL**, đọc ở z = "như thường": Body ≤ 5,265 + 0,03 và Hand ≤ 6,774 + 0,03 (`residual`), hình học và bộ đọc không giảm quá 1 điểm, biên độ tay phải không giảm quá 0,03. *Tốt hơn* chỉ được nói nếu Hand hoặc Body giảm ≥ 0,04 với khoảng tin cậy không chứa 0 và co biên độ không giải thích quá một nửa.
+
+## Vòng 52. Hai phép đo trên CPU trong lúc chờ (27/12, 01:01)
+
+**52a. Đầu ra có gần clip thật của đúng câu hơn clip của câu khác không?** Thước của Hong và Košecká (arXiv 2606.01643, phụ lục G): cả hai chuyển động lấy lại 100 khung, 44 khớp tính từ xương chậu, **trung bình** khoảng cách dọc đường DTW tốt nhất, chia cho cùng đại lượng tới 8 câu khác. 100 % = ngẫu nhiên. Clip ngắn không được lợi, dáng trung bình cũng không được lợi. Script `audit/alignability.py`, validation, 1 seed; ba số là cả thân trên / hai cánh tay / hai bàn tay.
+
+| | PHOENIX (519) | CSL (1.077) | How2Sign (600) |
+|---|---|---|---|
+| `residual` | 81,8 / 82,6 / 81,9 | **75,0 / 77,0 / 70,6** | 92,7 / 94,6 / 94,8 |
+| `told`, z = 2, thân như thường | 82,4 / 83,1 / 81,8 | – | **90,9 / 93,2 / 90,9** |
+| V23 | 82,0 / 82,6 / 82,1 | 76,1 / 77,8 / 73,5 | 92,8 / 94,2 / 95,8 |
+| SignNMFlow (nhóm chạy lại) | 83,8 / 85,5 / 84,9 | 76,8 / 78,4 / 74,0 | 96,2 / 97,2 / 98,4 |
+| MaDiS (đầu ra phát hành) | 85,5 / 87,1 / 86,8 | 83,9 / 85,4 / 82,4 | 96,2 / 97,6 / 97,0 |
+
+- So với MaDiS và SignNMFlow, `residual` tốt hơn trên cả ba bộ, cả ba cách nhìn; mọi khoảng tin cậy của hiệu đều không chứa 0.
+- **`told` trên How2Sign hơn `residual`**: thân trên −1,8 [0,8; 2,9], bàn tay **−3,8 [2,9; 4,7]**. DTW-JPE không thấy điều này (Hand còn cao hơn 0,19), vì động tác rõ hơn thì sai cũng tốn hơn. Đây là bằng chứng hình học cho kỹ thuật báo bằng chứng, không qua mạng đọc nào.
+- Trên PHOENIX `told` và `residual` như nhau. `residual` hơn V23 chỉ rõ trên CSL (bàn tay −2,9 [2,2; 3,7]).
+- Người thật ký lại cùng câu (từ 5 từ trở lên): PHOENIX 82,5 / 77,6 / 83,6 (25 clip), How2Sign 92,4 / 101,2 / 94,5 (129 clip, phần lớn là câu chào). Bài gốc in 74 % cho PHOENIX, 59 % cho CSL (40 nhóm).
+- Giới hạn: trung bình của nhiều cách ký đúng có thể thấp hơn cả người thật, nên thước này không chứng minh ký tự nhiên.
+
+**52b. Bộ đoán độ dài.** Loss độ dài của V23 có 5 hệ số đặt tay. Sau khi train tiếp, độ dài tự đoán của `residual` ngắn (0,92 trên CSL), nên bản báo cáo phải nhân hệ số theo validation (1,092 CSL; 1,058 How2Sign).
+Hồi quy Poisson đơn giản trên mảnh từ (`audit/clip_length.py`) cho tổng độ dài 1,026 / 0,966 / 1,003 (PHOENIX / CSL / How2Sign) **không cần hệ số nào**; sai số mỗi clip 15,4 / 25,3 / 31,6 khung, ngang bộ đoán của V23 (15,3 / 24,1 / 29,9). CSL thấp hơn 1 vì clip validation dài hơn clip train 4 %.
+**Quyết định:** công thức mới học độ dài bằng loss Poisson (`--clip-length poisson`): nghiệm tốt nhất là độ dài trung bình, nên tổng độ dài đúng theo cách dựng. Điểm so sánh giữa các bản vẫn dùng độ dài của V23; độ dài tự đoán được báo riêng, điều kiện nằm trong khoảng 0,95–1,05 ở cả ba bộ.
+
+## Kết quả vòng 48: `protocol` trên CSL (27/12, 01:31)
+
+| CSL, validation, 1 seed | Body | Hand | Bộ đọc % | Biên độ tay phải | Tốc độ tay phải | Gần đúng câu hơn câu khác, % (thân trên / tay / bàn tay) |
+|---|---:|---:|---:|---:|---:|---|
+| `residual` (loss của V23) | 5,265 | 6,774 | 45,2 | 0,801 | 0,662 | 74,8 / 76,9 / 70,2 |
+| `protocol` (đúng sai số bài toán) | **5,156** (−0,109 [0,088; 0,132]) | **6,633** (−0,141 [0,118; 0,164]) | 40,3 (−5,0) | **0,650** | 0,471 | **73,7 / 76,1** / 70,2 |
+| `residual` thu nhỏ 0,8 lần | 5,220 | 6,832 | 42,0 | 0,645 | 0,528 | 76,0 / 78,2 / 71,8 |
+| `protocol` phóng to 1,1 lần | 5,195 | 6,685 | 42,1 | 0,712 | 0,518 | 73,3 / 75,6 / 69,9 |
+
+- **Trượt quy tắc**: biên độ −0,15 (cho phép −0,03), bộ đọc −5,0 (cho phép −0,5). Không dùng `protocol` một mình, dù DTW tốt nhất từ trước tới nay trên CSL.
+- **Không chỉ là co nhỏ.** Ở cùng biên độ, `protocol` hơn `residual` thu nhỏ 0,064 / 0,199 DTW; và theo thước không bị biên độ đánh lừa thì thân trên hơn 1,1 [0,5; 1,7], cánh tay hơn 0,8 [0,2; 1,3] điểm.
+- **Bài học đáng viết trong paper:** tối ưu thẳng DTW-JPE thì điểm đẹp lên nhưng ký hiệu co lại. DTW-JPE phải luôn đi kèm biên độ và nội dung.
+
+**Thước gần/xa không ăn gian được bằng biên độ** (CSL, `residual` nhân hệ số quanh dáng trung bình của clip): 0,8 → 76,0; 0,9 → 75,2; **1,0 → 74,8; 1,1 → 74,8**; 1,2 → 75,3; 1,4 → 76,7. Điểm thấp nhất nằm quanh biên độ 0,80–0,88.
+
+## Vòng 48b. Thêm đúng một số hạng: tương phản giữa các câu (viết trước khi chạy)
+
+**Ý.** Lỗi của loss trên là thưởng cho chuyển động hợp với mọi câu. Trừ đi `c` lần chính sai số đó tính tới clip của một câu khác trong lô:
+`L = D(sinh, clip của câu) − c · D(sinh, clip của câu khác)`. Với khoảng cách bình phương, nghiệm tốt nhất là `E[y] + (E[y | câu] − E[y]) / (1 − c)`: phần riêng của câu được khuếch đại, phần chung giữ nguyên. Một con số thay cho 25 hệ số của V23.
+**Bài gần nhất:** Contrastive Flow Matching (2506.05350) làm việc này trên vận tốc của flow; huấn luyện MMI trong nhận dạng tiếng nói cũng cùng nguyên lý. Khác: ở đây là sai số DTW của cả chuỗi 3D, qua sáu bước sinh.
+**Chọn c = 0,25** trước khi chạy: đo trên validation, khoảng cách tới câu mình bằng khoảng 0,73 lần tới câu khác, nên mức khuếch đại dự đoán là 1/(1 − 0,73 · 0,25) ≈ 1,22, đưa biên độ từ 0,65 về khoảng 0,79.
+**Chạy:** chỉ pha 2 (1.200 bước) từ `protocol_aligned.pt`, CSL. Khác nhỏ so với `protocol`: pha 2 bắt đầu từ trọng số trung bình trượt của pha 1.
+**Quy tắc, giữ nguyên của vòng 48:** Body ≤ 5,275 và Hand ≤ 6,784; hình học và bộ đọc không giảm quá 0,5; biên độ tay phải ≥ 0,771. *Tốt hơn* nếu Hand hoặc Body giảm ≥ 0,04 với khoảng tin cậy không chứa 0 và phép thu nhỏ không giải thích quá một nửa. Trượt thì công thức mới dùng loss của V23.

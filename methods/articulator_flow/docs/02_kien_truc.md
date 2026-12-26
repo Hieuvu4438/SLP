@@ -1,6 +1,6 @@
 # 2. Kiến trúc và cách train
 
-> **Đọc phần nào?** Mục 2.1–2.5 mô tả kiến trúc bốn luồng (`cascade`), đã tạm gác vì lợi quá ít. Hướng đang theo là mục **2.6**, dựng trên bản báo cáo `residual` ([`methods/sign_residual_flow/`](../../sign_residual_flow/README.md)).
+> **Đọc phần nào?** Công thức đang thử là mục **2.7** (`form`). Mục 2.6 (`told`) là bước trước của nó. Mục 2.1–2.5 mô tả kiến trúc bốn luồng (`cascade`), đã gác vì lợi quá ít. Bản đã báo cáo và đã chấm test là `residual` ([`methods/sign_residual_flow/`](../../sign_residual_flow/README.md)).
 
 ## 2.1 Toàn cảnh
 
@@ -112,3 +112,46 @@ Lúc sinh (chỉ câu văn)
 **Ranh giới công bằng.** z chỉ được tính trên clip train. Lúc sinh không có clip nào để đo z; con số đưa vào là một mức do ta chọn, đặt trên validation How2Sign và giữ nguyên cho bộ khác.
 
 **Điểm đã có người làm.** Báo cho mạng độ tin cậy của điều kiện: [Coherence-Aware Diffusion](https://arxiv.org/abs/2405.20324). Xem docs/04.
+
+## 2.7 Công thức mới đang thử: mạng tự viết dáng ký hiệu (`form`)
+
+> Cập nhật 27/12/2026. Mã đã xong và có test; **chưa có điểm**. Quy tắc nhận: docs/05.
+
+```
+Câu văn ──► dãy ký hiệu
+  │            │
+  │            ├──► ① NGƯỜI VIẾT DÁNG: tên ký hiệu + độ rõ z ──► dáng thường gặp, 6 nhịp × 128 số
+  │            │                                                     │
+  ▼            ▼                                                     ▼
+② Qwen3-0.6B đọc [câu | dãy] ──► độ dài, và neo cho từng token    trải theo thời gian + nhiễu 0,3
+  │                                      │                           │  = điểm xuất phát
+  ▼                                      ▼                           ▼
+③ Sáu bước: Qwen nhận [câu | trạng thái + neo + dáng + cơ thể 3D] ──► phần cần sửa cho câu này
+  │                                                    ▲
+  │                     cơ thể 3D của ước lượng ───────┘
+  ▼
+④ Bộ giải mã ──► SMPL-X 133 số mỗi khung
+```
+
+**Khác `residual` ở bốn chỗ**
+
+| | `residual` | `form` | Vì sao |
+|---|---|---|---|
+| Dáng ký hiệu | Bảng trung bình latent của tập train, ngưỡng 5 clip, bỏ clip đang học | Một mạng nhỏ viết dáng từ tên (mảnh từ của Qwen + một vector riêng), học bằng bình phương tối thiểu | Không còn kho. Ký hiệu hiếm mượn được từ các tên gần nghĩa |
+| Từ có được ký hay không | Không biết | Mạng viết dáng và neo đều được báo z; 10 % số clip bị giấu z | 54–69 % số từ của PHOENIX và How2Sign không thật sự được ký |
+| Loss pha 2 | Loss của V23, khoảng 25 hệ số | Đúng sai số DTW-JPE của bài toán: Body + ½ mỗi bàn tay | Không còn hệ số đặt tay. Chỉ dùng nếu vòng 48 đạt |
+| Điểm bắt đầu | V23 của từng bộ (sáu chặng) | Bản học chung ba bộ chỉ bằng flow matching, chưa thấy loss DTW nào | Bỏ hai chặng riêng từng bộ. Chỉ dùng nếu vòng 49 đạt |
+
+**Người viết dáng.** `form = MLP(tên + MLP(z/3, (z/3)², có biết z))`, ra 6 × 128 số; lớp cuối khởi tạo bằng 0. Loss là MSE giữa dáng đã trải theo thời gian và latent thật, chỉ tính trên clip dùng dãy của chính nó. Flow nhận dáng này như đã cho: gradient của flow không sửa dáng.
+Về lý thuyết, nghiệm của loss này là trung bình có điều kiện `E[chuyển động | tên, z]`. Vì vậy một mạng thay được ba thứ: bảng, cách cân mẫu theo z, và ngưỡng số clip.
+
+**Lịch train.** Tính bằng số lượt qua dữ liệu để dùng chung cho mọi bộ: `--passes 5 2`.
+
+| | Lượt qua dữ liệu | PHOENIX | CSL | How2Sign |
+|---|---:|---:|---:|---:|
+| Pha 1, flow matching, lô 32 | 5 | 1.108 bước | 2.875 | 4.834 |
+| Pha 2, đủ sáu bước, lô 12 | 2 | 1.182 bước | 3.066 | 5.156 |
+
+**Lúc sinh.** Chỉ có câu văn. z không đo được từ câu nên là một mức do ta chọn: "như thường" (trung bình của tên đó trên tập train) hoặc z = 2 cho tay và "như thường" cho thân. Cả hai mức đều được báo cáo.
+
+**Bắt đầu từ bản chung ba bộ.** Bản đó chưa có kênh cơ thể 3D; kênh này bắt đầu với tác dụng bằng 0 và học trong hai pha trên.
