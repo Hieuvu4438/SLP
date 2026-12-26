@@ -78,11 +78,12 @@ def clarity(evidence: Tensor) -> Tensor:
 
 class SignAnchorFlow(nn.Module):
     def __init__(self, signs: int, *, qwen_path=DEFAULT_QWEN_PATH, qwen_config: dict | None = None,
-                 signers: int = 0, phases: int = 0, latent_dim: int = 128, langs: int = 3, dropout: float = 0.1, gp_ell: float = 1.15, surety: bool = False, writes: bool = False, tongues: int = 0):
+                 signers: int = 0, phases: int = 0, latent_dim: int = 128, langs: int = 3, dropout: float = 0.1, gp_ell: float = 1.15, surety: bool = False, writes: bool = False, tongues: int = 0, beside: int = 0):
         """signs = number of entries; a rare name shares one and is told apart by its word pieces.
         signers = people in the training clips; entry 0 stands for nobody in particular.
         phases > 0: the flow starts from the prototypes of the signs (see prototypes.py);
         writes: the network writes them from the names of the signs, there is no table of means
+        beside: written forms: how many signs on either side shape a form, as a sound is shaped by the sounds next to it
         surety: the network is told how surely every sign of the plan is really signed in the clip (see `surety` below)
         tongues > 0: so many corpora share the network and its entries; every sign is told whose it is"""
         super().__init__()
@@ -121,7 +122,12 @@ class SignAnchorFlow(nn.Module):
         if tongues:
             nn.init.zeros_(self.tongue.weight)
         self.register_buffer("proto", torch.zeros(signs, phases, latent_dim) if phases and not writes else None)
+        self.beside, w, whole = beside if phases and writes else 0, 512, 2 * beside + 1
         self.form = nn.Sequential(nn.LayerNorm(dim), nn.Linear(dim, dim), nn.SiLU(), nn.Linear(dim, phases * latent_dim)) if phases and writes else None
+        if self.beside:
+            self.form = nn.Sequential(nn.LayerNorm(w * whole), nn.Dropout(dropout), nn.Linear(w * whole, dim), nn.SiLU(), nn.Linear(dim, phases * latent_dim))
+            self.form_in = nn.Sequential(nn.LayerNorm(dim), nn.Linear(dim, w))
+            self.form_place = nn.Sequential(nn.Linear(4, 128), nn.SiLU(), nn.Linear(128, w))
         self.plan_sep = nn.Parameter(torch.randn(dim) * 0.02)
         self.length = nn.Sequential(nn.LayerNorm(dim), nn.Linear(dim, 256), nn.SiLU(), nn.Linear(256, 1))
         self.form_sure = nn.Sequential(nn.Linear(3, 256), nn.SiLU(), nn.Linear(256, dim)) if self.form is not None and surety else None
@@ -139,7 +145,7 @@ class SignAnchorFlow(nn.Module):
         if not any(k.startswith("prop_in.") for k in state):
             state = {**state, **{k: v for k, v in own.items() if k.startswith("prop_in.")}}
         state = {k: v for k, v in state.items() if not k.startswith(UNUSED)}
-        missing = [k for k in own if k not in state and k.split(".")[0] not in ("signs", "who", "proto", "plan_sep", "length", "anchor", "anchor_norm", "articulators", "sure", "usual", "form", "form_sure", "tongue") and "embed_tokens" not in k]
+        missing = [k for k in own if k not in state and k.split(".")[0] not in ("signs", "who", "proto", "plan_sep", "length", "anchor", "anchor_norm", "articulators", "sure", "usual", "form", "form_in", "form_place", "form_sure", "tongue") and "embed_tokens" not in k]
         extra = [k for k in state if k not in own]
         if missing or extra:
             raise ValueError(f"not a V23 state: missing {missing[:4]}, unknown {extra[:4]}")
@@ -192,16 +198,24 @@ class SignAnchorFlow(nn.Module):
             x = x + self.sure(clarity(evidence).to(h.dtype)).gather(1, own[..., None].expand(-1, -1, x.shape[-1]))
         return x * tok[..., None]
 
-    def prototypes(self, sign: Tensor, pieces: Tensor, evidence: Tensor | None = None, lang: Tensor | None = None) -> Tensor | None:
+    def prototypes(self, sign: Tensor, pieces: Tensor, evidence: Tensor | None = None, lang: Tensor | None = None, start: Tensor | None = None, end: Tensor | None = None, item: Tensor | None = None) -> Tensor | None:
         """the usual way to make every sign of a plan [B,K,phases,D]: written from its name, or the mean of its uses in the training
         clips, or nothing for a network that starts from noise. Written by least squares it is the same mean, but a rare name gets
         what its word pieces suggest, and nothing of the training motion is kept. A network that knows evidence writes how a sign
-        looks when it is as surely signed as `evidence` says: a word that the signer left out no longer blurs it"""
+        looks when it is as surely signed as `evidence` says: a word that the signer left out no longer blurs it. With neighbours
+        (`beside`) the form is that of this sign after the one before it and ahead of the one after it, in its time [start, end)
+        in tokens; item [B,K]: where the plan has a sign"""
         if self.form is None:
             return None if self.proto is None else self.proto[sign]
         x = self.names(sign, pieces, lang)
         if self.form_sure is not None and evidence is not None:
             x = x + self.form_sure(clarity(evidence).to(x.dtype))
+        if self.beside:
+            k, whole = self.beside, (end * item).amax(1, keepdim=True).clamp_min(1.0)
+            long = (end - start).clamp_min(0.25).log()
+            place = torch.stack([long - 1.0, long - whole.log() + 2.0, start / whole, end / whole], -1)
+            x = F.pad((self.form_in(x) + self.form_place(place.to(x.dtype))) * item[..., None], (0, 0, k, k))
+            x = torch.cat([x[:, q : q + sign.shape[1]] for q in range(2 * k + 1)], -1)
         return self.form(x).float().unflatten(-1, (-1, self.latent_dim))
 
     def source(self, proto: Tensor, start: Tensor, end: Tensor, item: Tensor, tok: Tensor) -> Tensor:

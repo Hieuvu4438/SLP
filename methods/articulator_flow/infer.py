@@ -42,7 +42,7 @@ class Generator:
         self.book = SignBook(s["names"], self.tok)
         self.share, self.sign_levels = s.get("share", []), s.get("sign_levels", False)
         self.drafts = bool(s.get("cascade"))
-        knows = dict(signers=len(self.share), phases=s.get("phases", 0), surety=s.get("surety", False), writes=s.get("writes", False), tongues=s.get("tongues", 0))
+        knows = dict(signers=len(self.share), phases=s.get("phases", 0), surety=s.get("surety", False), writes=s.get("writes", False), tongues=s.get("tongues", 0), beside=s.get("beside", 0))
         if self.drafts:
             net = CascadeFlow(len(self.book), order=s["cascade"], spread=s["spread"], blind=s.get("blind", False), **knows)
         else:
@@ -102,7 +102,7 @@ class Generator:
                     def told(ask, R=R, P=P, a=a, e=e, tm=tm):
                         """anchors and start of the flow for signs as clear as that"""
                         z = asked(ask)
-                        proto = self.net.prototypes(P["sign"], P["pieces"], z, lg)
+                        proto = self.net.prototypes(P["sign"], P["pieces"], z, lg, a, e, P["item"])
                         return self.net.anchors(R["state"], a, e, P["item"], tm, z), None if proto is None else self.net.source(bridge(proto, P["sign"], self.book.index.get(GAP)), a, e, P["item"], tm)
 
                     anchor, src = told(sure)

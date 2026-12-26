@@ -98,6 +98,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--sign-levels", action="store_true", help="the middle of every sign settles first, not every fourth token")
     p.add_argument("--phases", type=int, default=0, help="> 0: the flow starts from the prototype of every sign, this many phases long")
     p.add_argument("--writes", action="store_true", help="the network writes the prototypes from the names of the signs, by least squares; there is no table of means")
+    p.add_argument("--beside", type=int, default=0, help="--writes: so many neighbours on either side of a sign shape its form")
     p.add_argument("--evidence", type=Path, help="{clip: [z of every item of its plan]}; sure uses of a sign make its prototype")
     p.add_argument("--tell-evidence", type=float, default=0.0, help="> 0: the network is told the evidence of every sign, hidden in this share of the clips")
     p.add_argument("--spread", type=float, default=0.3, help="noise around the prototypes")
@@ -114,6 +115,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--watch", type=int, default=0, help="> 0: about so many training clips are left out with all clips of their sentences, and the losses on them are printed: they show when a phase has become too long")
     p.add_argument("--watch-every", type=int, default=250)
     p.add_argument("--keep-best", action="store_true", help="--watch: every phase hands on the averaged weights with the lowest loss on the clips left out, so a phase may be too long for a corpus but not harm it")
+    p.add_argument("--patience", type=int, default=0, help="--keep-best: a phase ends when so many looks in a row at the clips left out were no better")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", type=Path, default=Path("outputs/caf_improve/ckpt"))
     return p
@@ -123,8 +125,8 @@ def train_network(a: argparse.Namespace) -> Path:
     """trains as the options say; returns the checkpoint"""
     if a.cascade and a.phases and not a.residual:
         raise SystemExit("--cascade: the forms of the signs are what the draft corrects (--residual)")
-    if a.keep_best and not a.watch:
-        raise SystemExit("--keep-best needs clips to --watch")
+    if a.keep_best and not a.watch or a.patience and not a.keep_best:
+        raise SystemExit("--keep-best needs clips to --watch, --patience needs --keep-best")
     if (a.contrast or a.size) and a.loss == "v23":
         raise SystemExit("--contrast and --size belong to --loss protocol or chain")
     if a.writes and a.evidence and not a.tell_evidence:
@@ -167,7 +169,7 @@ def train_network(a: argparse.Namespace) -> Path:
         people = sorted(set(who))
         print(f"{len(people)} signers", flush=True)
     order = dict(chain=ORDER, together=TOGETHER).get(a.cascade)
-    knows = dict(signers=len(people), phases=a.phases, surety=a.tell_evidence > 0, writes=a.writes, tongues=first.get("tongues", len(CORPORA) if len(corpora) > 1 else 0))
+    knows = dict(signers=len(people), phases=a.phases, surety=a.tell_evidence > 0, writes=a.writes, beside=a.beside, tongues=first.get("tongues", len(CORPORA) if len(corpora) > 1 else 0))
     net = (CascadeFlow(len(book), order=order, spread=a.spread, blind=a.split, **knows) if order else SignAnchorFlow(len(book), **knows)).to(dev)
     print(f"{sum(q.numel() for n, q in net.named_parameters() if not n.startswith('qwen.')) / 1e6:.0f} M parameters beside the language model", flush=True)
     if a.start:
@@ -225,7 +227,7 @@ def train_network(a: argparse.Namespace) -> Path:
 
     def save(path: Path) -> None:
         with averaged():
-            atomic_save(dict(net=net.compact_state(), names=book.names, signers=people, share=[who.count(q) for q in people] if who else [], corpus=a.corpus, planned=own is not None, sign_levels=a.sign_levels, phases=a.phases, writes=a.writes, spread=a.spread, feel_prototype=a.feel_prototype, residual=a.residual, surety=a.tell_evidence > 0, tongues=knows["tongues"], cascade=list(order or ()), blind=a.split, args={k: str(v) for k, v in vars(a).items()}), path)
+            atomic_save(dict(net=net.compact_state(), names=book.names, signers=people, share=[who.count(q) for q in people] if who else [], corpus=a.corpus, planned=own is not None, sign_levels=a.sign_levels, phases=a.phases, writes=a.writes, beside=a.beside, spread=a.spread, feel_prototype=a.feel_prototype, residual=a.residual, surety=a.tell_evidence > 0, tongues=knows["tongues"], cascade=list(order or ()), blind=a.split, args={k: str(v) for k, v in vars(a).items()}), path)
 
     def plans(ids, swap: float, hide: float, rng: np.random.Generator):
         """tensors of the plans, and which clips keep their own; the evidence of a share `hide` of the clips is not told"""
@@ -268,7 +270,7 @@ def train_network(a: argparse.Namespace) -> Path:
                 if a.sign_levels:
                     level = sign_levels(cut[..., 0], cut[..., 1], P["item"], tm)
                 if a.phases:  # the table: never from the clip itself
-                    proto = bridge(uses.without(ids, P["sign"]).to(dev) if uses else net.prototypes(P["sign"], P["pieces"], P.get("evidence"), lang), P["sign"], book.index.get(GAP))
+                    proto = bridge(uses.without(ids, P["sign"]).to(dev) if uses else net.prototypes(P["sign"], P["pieces"], P.get("evidence"), lang, cut[..., 0], cut[..., 1], P["item"]), P["sign"], book.index.get(GAP))
                     src = net.source(proto, cut[..., 0], cut[..., 1], P["item"], tm)
                     if a.writes:  # what is written is judged by itself; the flow takes it as given
                         need = tm.float() * mine[:, None]
@@ -281,6 +283,8 @@ def train_network(a: argparse.Namespace) -> Path:
                     u, v = torch.where(told[:, None], cut[..., 0], u), torch.where(told[:, None], cut[..., 1], v)
                     anchor_roll = net.anchors(R["state"], u, v, P["item"], tm, P.get("evidence"))
                     level_roll = sign_levels(u, v, P["item"], tm) if a.sign_levels else None
+                    if a.beside:  # the forms of that time line
+                        proto = bridge(net.prototypes(P["sign"], P["pieces"], P.get("evidence"), lang, u, v, P["item"]), P["sign"], book.index.get(GAP)).detach()
                     src_roll = net.source(proto, u, v, P["item"], tm) if a.phases else None
                     seen_roll = feel(src_roll, tm) if a.feel_prototype else None
             w = tm.float()
@@ -349,43 +353,47 @@ def train_network(a: argparse.Namespace) -> Path:
     for c, q in zip(corpora, left):
         print(f"{len(q)} clips of {len({train['texts'][i] for i in q})} sentences are left out and watched ({c})", flush=True)
     net.train()
-    t0, log, best = time.monotonic(), {}, None
-    for step in range(a.aligned + a.rollout):
-        roll = step >= a.aligned
-        k, total = (step - a.aligned, a.rollout) if roll else (step, a.aligned)
-        for g, lr in zip(opt.param_groups, a.lr):
-            g["lr"] = lr * cosine_warmup(k, 150, total, 0.1)
-        L = losses(kept[_sample_bucket_indices(size[kept], a.batch[roll], rng)].tolist(), roll, rng)
-        opt.zero_grad(set_to_none=True)
-        sum(L.values()).backward()
-        torch.nn.utils.clip_grad_norm_([q for _, q in named], 1.0)
-        opt.step()
-        with torch.no_grad():
-            m = min(0.995, (step + 1) / (step + 20))
-            for n, q in named:
-                ema[n].lerp_(q.detach(), 1 - m)
-        for n, v in L.items():
-            log.setdefault(n, []).append(v.detach())
-        if (step + 1) % 100 == 0:
-            print(f"step {step + 1} " + " ".join(f"{n} {torch.stack(v).float().mean():.4f}" for n, v in log.items()) + f" ({time.monotonic() - t0:.0f} s, {torch.cuda.max_memory_allocated() / 1e9:.0f} GB)", flush=True)
-            log = {}
-        if a.watch and ((k + 1) % a.watch_every == 0 or k + 1 == total or (roll and not k)):
-            now = 0.0
-            for c, q in zip(corpora, left):
-                seen = watch(roll, q)
-                print(f"watch {step + 1} " + " ".join(f"{n} {v:.4f}" for n, v in seen.items()) + f" ({c}, {time.monotonic() - t0:.0f} s)", flush=True)
-                now += sum(v for n, v in seen.items() if n != "error") / len(left)
-            if a.keep_best and (best is None or now < best[0]):
-                best = now, step + 1, {n: q.cpu().clone() for n, q in ema.items()}
-        if best and k + 1 == total:
+    t0, log, step = time.monotonic(), {}, 0
+    for roll, total in enumerate((a.aligned, a.rollout)):
+        best, roll = None, bool(roll)
+        for k in range(total):
+            for g, lr in zip(opt.param_groups, a.lr):
+                g["lr"] = lr * cosine_warmup(k, 150, total, 0.1)
+            L = losses(kept[_sample_bucket_indices(size[kept], a.batch[roll], rng)].tolist(), roll, rng)
+            opt.zero_grad(set_to_none=True)
+            sum(L.values()).backward()
+            torch.nn.utils.clip_grad_norm_([q for _, q in named], 1.0)
+            opt.step()
+            step += 1
+            with torch.no_grad():
+                m = min(0.995, step / (step + 19))
+                for n, q in named:
+                    ema[n].lerp_(q.detach(), 1 - m)
+            for n, v in L.items():
+                log.setdefault(n, []).append(v.detach())
+            if step % 100 == 0:
+                print(f"step {step} " + " ".join(f"{n} {torch.stack(v).float().mean():.4f}" for n, v in log.items()) + f" ({time.monotonic() - t0:.0f} s, {torch.cuda.max_memory_allocated() / 1e9:.0f} GB)", flush=True)
+                log = {}
+            last = k + 1 == total
+            if a.watch and ((k + 1) % a.watch_every == 0 or last or (roll and not k)):
+                now = 0.0
+                for c, q in zip(corpora, left):
+                    seen = watch(roll, q)
+                    print(f"watch {step} " + " ".join(f"{n} {v:.4f}" for n, v in seen.items()) + f" ({c}, {time.monotonic() - t0:.0f} s)", flush=True)
+                    now += sum(v for n, v in seen.items() if n != "error") / len(left)
+                if a.keep_best and (best is None or now < best[0]):
+                    best = now, step, {n: q.cpu().clone() for n, q in ema.items()}
+                last = last or bool(a.patience and step - best[1] >= a.patience * a.watch_every)
+            if last:
+                break
+        if best:
             print(f"best after {best[1]} steps", flush=True)
             with torch.no_grad():
                 for n, q in named:
                     ema[n].copy_(best[2][n])
                     q.copy_(best[2][n])
             opt.state.clear()
-            best = None
-        if a.save_aligned and step + 1 == a.aligned:
+        if a.save_aligned and total and not roll:
             save(a.out / a.corpus / f"{a.name}_aligned.pt")
     save(a.out / a.corpus / f"{a.name}.pt")
     return a.out / a.corpus / f"{a.name}.pt"

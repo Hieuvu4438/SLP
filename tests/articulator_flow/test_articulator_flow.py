@@ -300,6 +300,29 @@ def test_written_prototypes_depend_on_the_evidence_of_their_own_sign_only():
     assert table.form is None and table.form_sure is None  # the table of means does not change with it
 
 
+def test_a_form_in_context_depends_on_its_neighbours_and_its_own_time_only():
+    torch.manual_seed(0)
+    net = SignAnchorFlow(9, qwen_config=TINY, phases=6, latent_dim=8, writes=True, surety=True, beside=1).eval()
+    for q in (net.form[-1], net.signs, net.form_sure[-1]):  # as after some training
+        torch.nn.init.normal_(q.weight, std=0.1)
+    sign, pieces = torch.tensor([[1, 5, 6, 7, 8, 2]]), torch.randint(0, 128, (1, 6, 2))
+    start, end, item = torch.tensor([[0.0, 2, 5, 6, 9, 12]]), torch.tensor([[2.0, 5, 6, 9, 12, 14]]), torch.ones(1, 6, dtype=torch.bool)
+    z = torch.tensor([[float("nan"), 1.0, 2.0, 0.5, 3.0, float("nan")]])
+    form = lambda sign=sign, start=start, end=end, item=item, z=z, n=6: net.prototypes(sign[:, :n], pieces[:, :n], z[:, :n], None, start[:, :n], end[:, :n], item[:, :n])[0]
+    moved = lambda a, b: [k for k in range(len(a)) if not torch.allclose(a[k], b[k], atol=1e-6)]
+    x = form()
+    assert x.shape == (6, 6, 8)
+    assert moved(x, form(sign=torch.tensor([[1, 5, 6, 3, 8, 2]]))) == [2, 3, 4]
+    assert moved(x, form(z=torch.tensor([[float("nan"), 1.0, 2.0, 0.5, 0.0, float("nan")]]))) == [3, 4, 5]
+    later, longer = start.clone(), end.clone()
+    later[0, 3], longer[0, 2] = 7.0, 7.0  # the third sign lasts longer, the fourth begins later
+    assert moved(x, form(start=later, end=longer)) == [1, 2, 3, 4]
+    # a shorter plan of a batch: what stands behind its end does not matter
+    short, other = torch.tensor([[1, 1, 1, 1, 0, 0]]).bool(), torch.tensor([[1, 5, 6, 7, 3, 4]])
+    a, b = form(item=short), form(sign=other, item=short)
+    assert moved(a[:4], b[:4]) == [] and moved(a[:4], form(n=4)) == []
+
+
 def test_a_network_of_all_corpora_tells_the_same_name_apart_by_corpus():
     torch.manual_seed(0)
     net = SignAnchorFlow(6, qwen_config=TINY, phases=6, latent_dim=8, writes=True, tongues=3)

@@ -55,7 +55,7 @@ for s in range(0, len(out), 16):
         R = net.read(text, mask, lang, P["sign"], P["pieces"], P["item"])
         cut = P["cut"] * n[:, None, None]
         anchor = net.anchors(R["state"], cut[..., 0], cut[..., 1], P["item"], tm, e)
-        form = net.source(bridge(net.prototypes(P["sign"], P["pieces"], e, lang), P["sign"], book.index.get(GAP)), cut[..., 0], cut[..., 1], P["item"], tm)
+        form = net.source(bridge(net.prototypes(P["sign"], P["pieces"], e, lang, cut[..., 0], cut[..., 1], P["item"]), P["sign"], book.index.get(GAP)), cut[..., 0], cut[..., 1], P["item"], tm)
         draft = net.draft(text, mask, lang, tm, anchor, None, form)[1]
     own = owners(cut[..., 0], cut[..., 1], P["item"], tm)[0]
     for b, i in enumerate(ids):
