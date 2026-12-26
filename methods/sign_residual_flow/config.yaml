@@ -1,0 +1,23 @@
+# The reported configuration. Options under `train` are those of train.py, with "_" for "-".
+eval:
+  metrics: [soke_dtw_jpe_all, soke_dtw_jpe_body, soke_dtw_jpe_hand,
+            soke_dtw_pa_jpe_all, soke_dtw_pa_jpe_body, soke_dtw_pa_jpe_hand,
+            soke_dtw_pa_jpe_body_ua, soke_speed_ratio_body, soke_speed_ratio_hand]
+  primary_metric: soke_dtw_jpe_hand
+  higher_is_better: false
+
+method:
+  trained: null            # null = train; outputs/sign_residual_flow/ckpt/{corpus}.pt = the reported networks, prediction only
+  plans: outputs/sign_residual_flow/plans/{corpus}.json   # gloss-free signs of the training and validation sentences
+  more_plans: null         # signs of further sentences, {name: [sign, ...]}, made beforehand from the sentences alone
+  batch_size: 32           # at prediction
+  stretch: {phoenix: 1.0, csl: 1.092, how2sign: 1.058}    # factor on the clip lengths that the network tells, set on validation; one number = for every corpus
+  train:
+    aligned: 3000          # steps of phase 1: flow matching on the time line of the signs
+    rollout: 1200          # steps of phase 2: all six steps, scored on the 3D body
+    batch: [32, 12]
+    lr: [0.00009, 0.0003]  # language model, other parts
+    phases: 6              # frames of a sign prototype
+    residual: true         # the network corrects the prototypes
+    spread: 0.3            # noise around the prototypes
+    memory: 20             # GB
