@@ -2,7 +2,7 @@
 
 5 % of the training sentences are kept apart. Table: mean of the uses in the other clips (at least 5 clips, else the mean motion).
 Network: word pieces of the name (+ a vector of its own) -> phases x latent, least squares on the same uses.
-usage: written_forms.py <corpus> [steps] [z]    -> share of the variance of the uses kept apart that the form explains, by number of training clips
+usage: written_forms.py <corpus> [steps] [z [tag=tilex]]    -> share of the variance of the uses kept apart that the form explains, by number of training clips
 z: also with the cross-fitted evidence of every use (how surely the word is signed there): a table weighted by max(z,0)^2 against
 a network that is told z; explained variance by z"""
 
@@ -34,7 +34,8 @@ store = torch.load(Path(DEFAULT_QWEN_PATH) / "pytorch_model.bin", map_location="
 words = store[next(k for k in store if k.endswith("embed_tokens.weight"))].detach().float()
 
 with_z = "z" in sys.argv[3:]
-Z = json.loads(Path(f"outputs/caf_improve/plans/{c}_tilex_evidence.json").read_text()) if with_z else {}
+tag = next((a[4:] for a in sys.argv[3:] if a.startswith("tag=")), "tilex")  # which file of evidence
+Z = json.loads(Path(f"outputs/caf_improve/plans/{c}_{tag}_evidence.json").read_text()) if with_z else {}
 sign, name, use, test, sure = [], [], [], [], []
 for y, q, o, clip in zip(tr["y"], plans, out, tr["names"], strict=True):
     if not q:

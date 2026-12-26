@@ -6,6 +6,7 @@ import torch
 from torch.nn import functional as F
 
 from slp.planning import SignPlanner, content_words, plan_kind
+from slp.planning.evidence import evidence, more_often, place, signed_share
 from slp.planning.names import RARE, nameless, resolve, write_names
 from slp.planning.reader import SignReader, align, collate, sign_windows, stretch
 from slp.planning.words import content_spans
@@ -154,3 +155,32 @@ def test_a_sign_planner_learns_names_and_plans_every_sentence_unseen(monkeypatch
     assert p.kind == "self" and len(p.unseen) == half
     assert np.mean([p.unseen[t] == s for t, s in zip(texts[:half], signed)]) > 0.95  # the signs, in the order of the motion
     assert p([texts[1]]) == [["the", "a"]]  # a sign without a name = the first word of the sentence that has none
+
+
+def test_moments_of_words_are_kept_apart_and_in_order():
+    fit = np.zeros((3, 12))
+    fit[0, 2], fit[1, [2, 6]], fit[2, 10] = 5, (5, 3), 5  # the first two words want the same moment, the second also likes another
+    assert place(fit) == [2, 6, 10]
+    assert place(fit[:1]) == [2]
+    assert place(fit[[2, 0]])[1] >= place(fit[[2, 0]])[0]  # never against the order of the sentence
+
+
+def test_share_of_signed_words():
+    rng = np.random.default_rng(0)
+    other = rng.normal(size=20000)
+    own = np.r_[rng.normal(size=6000), rng.normal(5, 1, size=14000)]  # 30 % have no sign
+    assert abs(signed_share(own, other) - 0.7) < 0.02 and signed_share(other, other) == 0
+    assert more_often(own, other) > 0.8 and abs(more_often(other, other) - 0.5) < 1e-9 and more_often(np.array([2.0]), np.array([1.0, 2.0, 3.0])) == 0.5
+
+
+def test_words_that_are_never_signed_have_no_evidence():
+    clips, _, words, signed = artificial_corpus()
+    vocab = sorted({w for s in words for w in s})
+    vectors = {w: np.eye(len(vocab), dtype=np.float32)[i] for i, w in enumerate(vocab) if w != "f"}  # one word without a vector
+    groups = [str(i // 2) for i in range(len(clips))]
+    says = []
+    z, share = evidence(clips, words, groups, vectors, folds=2, steps=100, batch=48, log=says.append)
+    assert [len(q) for q in z] == [len(q) for q in words] and sum("part" in s for s in says) == 2
+    of = lambda w: np.mean([v for q, s in zip(z, words) for v, g in zip(q, s) if g == w])  # noqa: E731
+    assert of("the") < 0.5 and all(of(w) > 2 for w in "abdef"), {w: round(of(w), 2) for w in vocab}
+    assert 0.7 < share < 1  # 'the' is a seventh of all words

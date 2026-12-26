@@ -7,6 +7,7 @@ training clips. No gloss is used, and the test split is not opened: its sentence
 
 Written to --out: plans.json = {train: {clip: [[sign, start, end], ...]} with borders as fractions of the clip,
 unseen: {training sentence: plan of a planner that has not seen it}, val: [plan, ...] in the order of the split};
+evidence.json = {training clip: [z, ...]}, how surely every sign of its plan is signed (slp.planning.evidence);
 sign_planner.json (+ planner*.pt) = what new sentences need.
 """
 
@@ -23,7 +24,15 @@ from slp.config import load_yaml  # noqa: E402
 from slp.data.sign_smplx import load_sign_smplx_split  # noqa: E402
 from slp.paths import CONFIGS_DIR  # noqa: E402
 from slp.planning import LANGUAGE, SignPlanner, features  # noqa: E402
+from slp.planning.evidence import evidence  # noqa: E402
+from slp.planning.sentence import Sentences  # noqa: E402
 from slp.utils.seed import set_seed  # noqa: E402
+
+
+def group_of(source: str, name: str, text: str) -> str:
+    """clips that must not be judged by a network that has seen one of them: of one video, one broadcast, one sentence"""
+    name = name.split("/")[-1]
+    return name[:11] if source == "how2sign" else name.rsplit("-", 1)[0] if source == "phoenix" else text.strip()
 
 
 def parse_args(argv=None):
@@ -36,6 +45,8 @@ def parse_args(argv=None):
     p.add_argument("--device", default="cuda")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--limit", type=int, default=0, help="only the first training clips, to try the command")
+    p.add_argument("--steps", type=int, default=3000, help="training steps of each of the four networks that judge the evidence")
+    p.add_argument("--plans", type=Path, help="file of plans to judge instead of making new ones")
     a = p.parse_args(argv)
     if a.use is None and not (a.data and a.out):
         p.error("a dataset and --out, or --use and --text")
@@ -55,13 +66,24 @@ def main(argv=None) -> None:
     train, val = (load_sign_smplx_split(cfg, part) for part in ("train", "val"))
     if a.limit:
         train = type(train)(train.inputs[: a.limit], [train.targets[i] for i in range(a.limit)])
-    texts = [x["text"] for x in train.inputs]
-    planner = SignPlanner(LANGUAGE[cfg["data"]["source"]], a.device, a.kind, log=say).fit(texts, features(train.targets, a.device))
-    out = planner.training_plans([x["name"] for x in train.inputs], [len(m) for m in train.targets])
-    out["val"] = planner([x["text"] for x in val.inputs])  # sentences alone
-    planner.save(a.out)
-    (a.out / "plans.json").write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
-    say(f"{len(out['train'])} training clips, {len(out['val'])} validation sentences -> {a.out / 'plans.json'}")
+    names, texts = [x["name"] for x in train.inputs], [x["text"] for x in train.inputs]
+    source, clips = cfg["data"]["source"], features(train.targets, a.device)
+    a.out.mkdir(parents=True, exist_ok=True)
+    if a.plans:
+        plans = json.loads(a.plans.read_text(encoding="utf-8"))
+    else:
+        planner = SignPlanner(LANGUAGE[source], a.device, a.kind, log=say).fit(texts, clips)
+        plans = planner.training_plans(names, [len(m) for m in train.targets])
+        plans["val"] = planner([x["text"] for x in val.inputs])  # sentences alone
+        planner.save(a.out)
+        (a.out / "plans.json").write_text(json.dumps(plans, ensure_ascii=False), encoding="utf-8")
+        say(f"{len(plans['train'])} training clips, {len(plans['val'])} validation sentences -> {a.out / 'plans.json'}")
+        del planner
+    said = [[g for g, *_ in plans["train"][n]] for n in names]
+    words = Sentences("facebook/mbart-large-cc25", LANGUAGE[source], a.device).vectors(texts)
+    z, share = evidence(clips, said, [group_of(source, n, t) for n, t in zip(names, texts)], words, steps=a.steps, seed=a.seed, log=say)
+    (a.out / "evidence.json").write_text(json.dumps({n: [round(v, 4) for v in q] for n, q in zip(names, z)}))
+    say(f"{100 * share:.0f} % of the signs of the plans leave a trace in their clips -> {a.out / 'evidence.json'}")
 
 
 if __name__ == "__main__":
