@@ -1617,7 +1617,7 @@ Tên hiếm (1–4 clip): CSL −9,7 % → +5,9 %, PHOENIX −14,1 % → −0,3 
 ## Vòng 51. Dáng của ký hiệu viết theo tên *và* độ chắc là từ đó được ký (27/12, 00:29)
 
 **Vì sao.** Bản `told` có hai thứ đặt tay: bảng trung bình cân theo max(z, 0)², và riêng neo được báo z. Khi mạng tự viết dáng thì không cần cân: đưa z vào làm đầu vào, hồi quy bình phương nhỏ nhất cho ra đúng `E[chuyển động | tên, z]`. Lúc sinh hỏi z nào thì được dáng rõ tới mức đó.
-**Bước 51a (CPU, `forms.py … z`), phần phương sai giải thích được trên các câu train giữ lại, %:**
+**Bước 51a (CPU, `written_forms.py … z`), phần phương sai giải thích được trên các câu train giữ lại, %:**
 
 | | PHOENIX | CSL | How2Sign |
 |---|---:|---:|---:|
