@@ -1695,3 +1695,51 @@ Hồi quy Poisson đơn giản trên mảnh từ (`audit/clip_length.py`) cho t�
 **Chọn c = 0,25** trước khi chạy: đo trên validation, khoảng cách tới câu mình bằng khoảng 0,73 lần tới câu khác, nên mức khuếch đại dự đoán là 1/(1 − 0,73 · 0,25) ≈ 1,22, đưa biên độ từ 0,65 về khoảng 0,79.
 **Chạy:** chỉ pha 2 (1.200 bước) từ `protocol_aligned.pt`, CSL. Khác nhỏ so với `protocol`: pha 2 bắt đầu từ trọng số trung bình trượt của pha 1.
 **Quy tắc, giữ nguyên của vòng 48:** Body ≤ 5,275 và Hand ≤ 6,784; hình học và bộ đọc không giảm quá 0,5; biên độ tay phải ≥ 0,771. *Tốt hơn* nếu Hand hoặc Body giảm ≥ 0,04 với khoảng tin cậy không chứa 0 và phép thu nhỏ không giải thích quá một nửa. Trượt thì công thức mới dùng loss của V23.
+
+## Vòng 53. Kiến trúc nào ký sát câu của mình nhất? (chẩn đoán trên CPU, 27/12, 01:49–02:10; CSL và PHOENIX, validation, 1 seed)
+
+Thước gần/xa của vòng 52 (thân trên / cánh tay / bàn tay, %, thấp hơn là tốt hơn) trên mọi bản đã train của CSL:
+
+| CSL, 1.077 clip | Gần/xa | Body / Hand | Bộ đọc % | Pha 1, bước |
+|---|---|---|---:|---:|
+| `anchor`: Qwen chạy 6 lần, không mẫu | 75,4 / 77,1 / 71,0 | 5,231 / 6,815 | 36,0 | 3.000 |
+| `residual`: + mẫu ký hiệu | 74,8 / 76,9 / 70,2 | 5,265 / 6,774 | 45,1 | 3.000 |
+| `cascade`: Qwen chạy 1 lần phác, 4 luồng hoàn thiện, không mẫu | 74,3 / 76,3 / 70,1 | 5,233 / 6,772 | 38,3 | 3.000 |
+| `cascade_long`: như trên | 73,3 / 75,5 / 69,5 | 5,245 / 6,778 | 42,7 | 9.000 |
+| `cascade_long`, chỉ bản phác | **72,3 / 74,1 / 69,1** | 5,248 / 6,929 | 41,4 | 9.000 |
+| chỉ mẫu ký hiệu, không mạng | 80,5 / 81,4 / 75,9 | 5,490 / 7,303 | 42,9 | – |
+| dãy đúng (oracle) | 67,3 / 70,5 / 60,7 | | | |
+
+- **Ở cùng số bước, kiến trúc phác–hoàn thiện sát câu hơn bản chạy Qwen sáu lần** (so `cascade` với `anchor`, cả hai không có mẫu: −1,1 / −0,8 / −0,9), dù rẻ hơn khi sinh. Train pha 1 dài gấp ba thêm được khoảng ngần ấy nữa. So với `residual`, `cascade_long` hơn 1,5 [0,9; 2,2] / 1,4 [0,9; 2,0] / 0,7 [0,2; 1,3].
+- DTW-JPE không thấy các khác biệt này (Body ±0,03). Bộ đọc thì thấy nhưng nghiêng về bản có mẫu, vì mẫu cho dáng rõ của từng ký hiệu.
+- **Chưa từng thử ghép:** kiến trúc phác–hoàn thiện + mẫu ký hiệu. Mã đã sẵn (`--cascade together --phases 6 --residual --writes`): bản phác là phần sửa trên dáng do mạng viết; bản cũ không đổi (chênh 0,0).
+- **PHOENIX ngược lại:** `anchor` 79,1 / 80,4 / 80,6, tốt hơn `residual` 81,9 / 82,6 / 82,0; ngay sau pha 1 đã vậy (78,2 / 79,3 / 80,4). Mẫu trần chỉ 88. Người thật ký lại cùng câu cũng chỉ 82,5 / 77,6 / 83,6 (25 clip), nên trên PHOENIX mọi bản của ta đã ở mức người thật theo thước này.
+
+**`told` trên CSL khi không báo bằng chứng** (`sure=none`): 5,247 / 6,768, bộ đọc −0,9; không khác đáng kể.
+
+**`protocol` mất nội dung ở đâu?** (CSL)
+- Theo hình bàn tay: đúng hình −1,8 [0,9; 2,5]; số hình tay phải khác nhau trong một clip 15,3 → 10,7; biên độ ngón 0,87 → 0,70; hai tay chạm đúng chỗ 55 → 41 %. Trên ảnh: ngón mềm, nửa mở.
+- Ghép bộ phận giữa hai lượt (`two_runs.py`): thân và tay của `residual` + ngón của `protocol` cho bộ đọc 38,1 (−7); thân và tay của `protocol` + ngón của `residual` cho khoảng 42 (−3,5), DTW 5,156 / 6,785. Vậy **phần mất chủ yếu là ở ngón tay**: trong thước Hand, sai hình ngón chỉ đáng vài phần nghìn mét mỗi khớp so với sai hướng bàn tay.
+
+## Vòng 40, kết quả trên CSL (`redundant.py`, bản `residual`, tắt lúc sinh, validation, 1.077 clip)
+
+| Tắt gì | Body | Hand | Bộ đọc % | Biên độ tay phải |
+|---|---:|---:|---:|---:|
+| không tắt gì | 5,265 | 6,774 | 45,1 | 0,801 |
+| nhiễu | 5,264 | 6,772 | 45,2 | 0,801 |
+| lịch thô-đến-mịn (mọi token cùng giờ) | 5,265 | 6,774 | 45,2 | 0,801 |
+| trạng thái flow (mỗi bước đọc lại mẫu) | 5,325 | 6,805 | 45,0 | 0,819 |
+| **phản hồi 3D** | **5,975** | **7,591** | 46,1 | 0,983 |
+| 1 bước thay vì 6 | 5,292 | 7,007 | 43,7 | 0,751 |
+| 2 bước | 5,307 | 6,856 | 45,3 | 0,812 |
+| 3 bước | 5,308 | 6,851 | 45,2 | 0,813 |
+| mạng (chỉ còn mẫu) | 5,490 | 7,303 | 42,9 | 0,667 |
+| phần sửa của thân, cổ, đầu | 5,348 | 6,774 | 45,3 | 0,784 |
+
+- Trên CSL **nhiễu và lịch thô-đến-mịn là thừa** (≤ 0,002). Trạng thái flow đáng 0,06 / 0,03. Phản hồi 3D là phần thiết yếu nhất. Phải có cả ba bộ mới kết luận theo quy tắc của vòng 40.
+- Kiến trúc phác–hoàn thiện với một đồng hồ chung (`together`) vốn đã không có lịch thô-đến-mịn.
+
+## Vòng 54. Theo dõi câu để riêng, để biết pha nào đã đủ dài (viết 27/12, 02:06)
+
+Pha 1 dài gấp ba **giúp** CSL (nội dung +4,5, gần/xa −1,0) nhưng pha 1 dài 13,5 lượt **hại** PHOENIX (Hand +0,13, vòng 43b). Loss train không cho biết điều đó. Từ nay mọi lượt train để riêng khoảng 256 clip train cùng mọi clip của các câu đó (1,4 % CSL, 3,6 % PHOENIX, 0,8 % How2Sign), in loss trên chúng bằng trọng số trung bình, luôn cùng nhiễu và thời điểm; ở pha 2 chúng được xử lý đúng như khi sinh (dãy của bộ lập dãy chưa thấy câu, không báo bằng chứng, trục thời gian của mạng) và in thêm đúng sai số của bài toán (`error`), nên so được giữa các loại loss.
+**Dùng để:** chọn số lượt qua dữ liệu của từng pha theo một quy tắc chung cho cả ba bộ (dừng ở chỗ loss trên câu để riêng thấp nhất), thay vì chọn tay từng bộ. Validation không bị dùng cho việc này. `--watch 256`.

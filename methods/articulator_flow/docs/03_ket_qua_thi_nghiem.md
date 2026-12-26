@@ -283,7 +283,33 @@ Thước của [Hong và Košecká](https://arxiv.org/abs/2606.01643) (phụ l�
 - `residual` hơn MaDiS và SignNMFlow trên cả ba bộ, cả ba cách nhìn; mọi khoảng tin cậy của hiệu đều không chứa 0.
 - **How2Sign: báo bằng chứng cho mạng có tác dụng đo được bằng hình học.** Bàn tay 97,4 → 94,5 (mẫu) → 90,4 (`told`); hỏi z = 1 / 1,5 / 2 / 3 cho 92,6 / 91,1 / 90,4 / 89,8; seed 1 ở z = 2 cho 91,0. Khoảng cách tới đúng clip không đổi (0,458 → 0,459 m), khoảng cách tới câu khác tăng (0,474 → 0,505 m).
 - **PHOENIX là điểm yếu.** Thêm mẫu ký hiệu làm chuyển động chung chung hơn: `residual` kém `anchor` 2,8 / 2,2 / 1,4 điểm, dù DTW ngang nhau. Tên ký hiệu ở đây là từ của câu, chỉ giải thích 6 % chuyển động.
+- **Kiến trúc nào sát câu nhất?** (CSL) Bản phác–hoàn thiện không mẫu `cascade` 74,3 / 76,3 / 70,1, hơn `anchor` cùng số bước; `cascade_long` (pha 1 dài gấp ba) 73,3 / 75,5 / 69,5; riêng bản phác của nó 72,3 / 74,1 / 69,1, thấp nhất trong các bản không dùng gloss. Ghép kiến trúc này với dáng ký hiệu là việc sẽ thử.
 - Giới hạn: câu khác được chọn ngẫu nhiên nên số giữa hai lượt chạy lệch tới 0,3; trung bình của nhiều cách ký đúng có thể thấp hơn cả người thật, nên thước này không chứng minh ký tự nhiên.
+
+## 3.8e Biên độ của các hệ (validation; 1 = người thật)
+
+| Tay trái / tay phải; tốc độ tay phải | PHOENIX | CSL | How2Sign |
+|---|---|---|---|
+| MaDiS | 0,73 / 0,66; 0,35 | 0,97 / 0,69; 0,52 | 0,63 / 0,61; 0,38 |
+| SignNMFlow (nhóm chạy lại) | 0,83 / 0,81; 0,94 | 0,97 / 0,89; 0,81 | 0,61 / 0,67; 0,49 |
+| V23 | 0,96 / 0,76; 0,70 | 1,01 / 0,79; 0,67 | 0,98 / 0,81; 0,98 |
+| `residual` | 1,00 / 0,76; 0,72 | 1,01 / 0,80; 0,66 | 1,02 / 0,89; 0,97 |
+
+Động tác nhỏ lại thì DTW-JPE giảm (co 10 %: Body −0,05 trên CSL, −0,06 trên PHOENIX seed 1), nên biên độ luôn được báo cạnh DTW. `residual` có biên độ cao hơn MaDiS ở mọi ô, nên không thắng MaDiS bằng cách ký nhỏ. SignNMFlow có tay phải lớn hơn ta trên PHOENIX và CSL.
+
+## 3.8f Phần nào của `residual` là thừa? (vòng 40, tắt lúc sinh, CSL, validation)
+
+| Tắt gì | Body | Hand | Bộ đọc % |
+|---|---:|---:|---:|
+| không tắt gì | 5,265 | 6,774 | 45,1 |
+| nhiễu | 5,264 | 6,772 | 45,2 |
+| lịch thô-đến-mịn | 5,265 | 6,774 | 45,2 |
+| trạng thái flow | 5,325 | 6,805 | 45,0 |
+| **phản hồi 3D** | **5,975** | **7,591** | 46,1 |
+| 1 / 2 / 3 bước thay vì 6 | 5,292 / 5,307 / 5,308 | 7,007 / 6,856 / 6,851 | 43,7 / 45,3 / 45,2 |
+| cả mạng (chỉ còn mẫu) | 5,490 | 7,303 | 42,9 |
+
+Trên CSL nhiễu và lịch thô-đến-mịn là thừa, phản hồi 3D là thiết yếu. PHOENIX và How2Sign chưa đo; tắt lúc sinh chưa thay được cho train lại không có nó.
 
 ## 3.9 Chẩn đoán sau báo cáo (26/12, validation, 1 seed)
 
@@ -326,6 +352,7 @@ Thước của [Hong và Košecká](https://arxiv.org/abs/2606.01643) (phụ l�
 | 48 | Chỉ dùng đúng sai số của bài toán làm loss pha 2? (CSL) | Body **5,156** (−0,109 [0,088; 0,132]), Hand **6,633** (−0,141 [0,118; 0,164]), thước gần/xa thân trên 73,7 (−1,1). Nhưng biên độ tay phải 0,801 → **0,650**, bộ đọc −5,0 điểm | **Trượt**: tối ưu thẳng DTW làm ký hiệu co lại. Đang thử thêm đúng một số hạng tương phản giữa các câu (48b) |
 | 48 (đối chứng) | Có phải chỉ do co nhỏ không? | Ở cùng biên độ 0,65, `protocol` hơn `residual` thu nhỏ 0,064/0,199; ở cùng biên độ 0,78 thì ngang DTW (5,271/6,811), bộ đọc kém 2,5 điểm, thân trên và cánh tay hơn 1,5 điểm | Một phần là thật, một phần là co |
 | 52 | Độ dài clip học bằng loss Poisson, không hệ số? | Tổng độ dài 1,026 / 0,966 / 1,003 khi hồi quy đơn giản trên mảnh từ, không nhân hệ số; sai số mỗi clip ngang bộ đoán của V23 | Dùng trong công thức mới |
+| 48 (bộ phận) | `protocol` mất nội dung ở đâu? | Ghép bộ phận: ngón của `protocol` trên thân và tay của `residual` làm bộ đọc giảm 7 điểm; thân và tay của `protocol` với ngón của `residual` giảm 3,5. Hình tay phải khác nhau mỗi clip 15,3 → 10,7 | Loss mới phải giữ được hình ngón tay |
 | – | Có người ký thuận tay trái làm nhòe dáng không? | Không, ở mọi người ký tay phải cao hơn trong 49–85 % thời gian | Loại ý lật gương |
 
 **Nhiễu giữa các seed.** Body trên How2Sign lệch 0,12 giữa hai seed của cùng một bản, nên các chênh lệch Body nhỏ hơn mức đó ở trên (một seed) chưa kết luận được. Hand lệch 0,02, Uni-Sign 0,012. Trên PHOENIX Hand lệch **0,116** giữa hai seed của `residual`, nên mọi so sánh Hand một seed dưới mức đó trên PHOENIX ở bảng trên chưa kết luận được; phần nội dung thì vững.
