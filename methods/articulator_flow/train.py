@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
@@ -59,6 +60,19 @@ def training_times(level: torch.Tensor, still: float = 0.4) -> torch.Tensor:
     return torch.where(mode < still, 0.0, torch.where(mode < 0.8, even, ahead))
 
 
+def hold_out(texts: list[str], n: int, rng: np.random.Generator) -> np.ndarray:
+    """places of about n clips: every clip of sentences drawn at random, until there are enough"""
+    clips: dict[str, list[int]] = {}
+    for i, t in enumerate(texts):
+        clips.setdefault(t, []).append(i)
+    out, all_of = [], list(clips.values())
+    for k in rng.permutation(len(all_of)):
+        if len(out) >= n:
+            break
+        out += all_of[k]
+    return np.array(sorted(out), dtype=int)
+
+
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("corpus", choices=list(CORPORA))
@@ -95,6 +109,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--memory", type=float, default=20, help="most GPU memory to take, in GB; the card is shared")
     p.add_argument("--long", type=int, nargs=2, default=(45, 30), help="batches with more text + motion tokens than this are recomputed in the backward pass")
     p.add_argument("--save-aligned", action="store_true")
+    p.add_argument("--watch", type=int, default=0, help="> 0: about so many training clips are left out with all clips of their sentences, and the losses on them are printed: they show when a phase has become too long")
+    p.add_argument("--watch-every", type=int, default=250)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", type=Path, default=Path("outputs/caf_improve/ckpt"))
     return p
@@ -173,17 +189,26 @@ def train_network(a: argparse.Namespace) -> Path:
     dtw = dict(gamma=0.06, band=18, hold_boost=0.45, part_aux_weight=0.55, body_aux_share=0.66, finger_aux_share=0.16, body_coupled_boost=1.65, idle_arm_weight=0.45, exact_dtw_weight=0.55, length_scale_ref=ref)
     amp = dict(device_type=dev.type, dtype=torch.bfloat16, enabled=dev.type == "cuda")
 
-    def save(path: Path) -> None:
+    @contextmanager
+    def averaged():
+        """the network with the running mean of its weights"""
         mine = {n: q.detach().clone() for n, q in named}
         with torch.no_grad():
             for n, q in named:
                 q.copy_(ema[n])
-            atomic_save(dict(net=net.compact_state(), names=book.names, signers=people, share=[who.count(q) for q in people] if who else [], corpus=a.corpus, planned=own is not None, sign_levels=a.sign_levels, phases=a.phases, writes=a.writes, spread=a.spread, feel_prototype=a.feel_prototype, residual=a.residual, surety=a.tell_evidence > 0, cascade=list(order or ()), blind=a.split, args={k: str(v) for k, v in vars(a).items()}), path)
-            for n, q in named:
-                q.copy_(mine[n])
+        try:
+            yield
+        finally:
+            with torch.no_grad():
+                for n, q in named:
+                    q.copy_(mine[n])
 
-    def plans(ids, swap: float):
-        """tensors of the plans, and which clips keep their own"""
+    def save(path: Path) -> None:
+        with averaged():
+            atomic_save(dict(net=net.compact_state(), names=book.names, signers=people, share=[who.count(q) for q in people] if who else [], corpus=a.corpus, planned=own is not None, sign_levels=a.sign_levels, phases=a.phases, writes=a.writes, spread=a.spread, feel_prototype=a.feel_prototype, residual=a.residual, surety=a.tell_evidence > 0, cascade=list(order or ()), blind=a.split, args={k: str(v) for k, v in vars(a).items()}), path)
+
+    def plans(ids, swap: float, hide: float, rng: np.random.Generator):
+        """tensors of the plans, and which clips keep their own; the evidence of a share `hide` of the clips is not told"""
         q, cut, mine = [], [], []
         for i in ids:
             t = train["texts"][i]
@@ -195,25 +220,22 @@ def train_network(a: argparse.Namespace) -> Path:
         if a.tell_evidence:  # the rest before and after, the ways between two signs and the plans of others have none
             P["evidence"] = torch.full(P["sign"].shape, float("nan"))
             for b, i in enumerate(ids):
-                if mine[b] and sure[i] and rng.random() >= a.tell_evidence:
+                if mine[b] and sure[i] and rng.random() >= hide:
                     P["evidence"][b, 1 : len(q[b]) + 1] = torch.tensor([float("nan") if g == GAP else v for g, v in zip(q[b], sure[i], strict=True)])
             P["evidence"] = P["evidence"].to(dev)
         return P, torch.tensor(mine, device=dev)
 
-    net.train()
-    t0, log = time.monotonic(), {}
-    for step in range(a.aligned + a.rollout):
-        roll = step >= a.aligned
-        k, total = (step - a.aligned, a.rollout) if roll else (step, a.aligned)
-        for g, lr in zip(opt.param_groups, a.lr):
-            g["lr"] = lr * cosine_warmup(k, 150, total, 0.1)
-        ids = _sample_bucket_indices(size, a.batch[roll], rng)
-        y, s3, tm, half, text, text_mask, lang, units, _ = _collate_cache(train, ids, tok, dev, speed_aug=0.08, rng=rng)
+    def losses(ids: list[int], roll: bool, rng: np.random.Generator, watching: bool = False) -> dict[str, torch.Tensor]:
+        """what a batch of clips costs in the first phase or in the rollout phase.
+        watching: clips that are not trained on. In the rollout phase they are treated as at inference: the plan of a planner
+        that has not seen the sentence, no evidence, the time line of the network"""
+        test = watching and roll
+        y, s3, tm, half, text, text_mask, lang, units, _ = _collate_cache(train, ids, tok, dev, speed_aug=0.0 if watching else 0.08, rng=rng)
         long = tm.shape[1] + text.shape[1] > a.long[roll]
         (net.qwen.gradient_checkpointing_enable if long else net.qwen.gradient_checkpointing_disable)(**(dict(gradient_checkpointing_kwargs={"use_reentrant": False}) if long else {}))
         L = {}
         with torch.autocast(**amp):
-            P, mine = plans(ids, a.unseen if roll else 0.0) if own else ({}, torch.ones(len(ids), dtype=torch.bool, device=dev))
+            P, mine = plans(ids, (1.0 if test else a.unseen) if roll else 0.0, 1.0 if test else a.tell_evidence, rng) if own else ({}, torch.ones(len(ids), dtype=torch.bool, device=dev))
             by = who and torch.tensor([0 if rng.random() < a.hide_signer else people.index(who[i]) + 1 for i in ids], device=dev)
             R = net.read(text, text_mask, lang, *(P[z] for z in ("sign", "pieces", "item") if own), who=by)
             L["units"] = 0.25 * (count_loss(R["units"], units) if a.clip_length == "poisson" else net.duration_field.compute_loss({"total_units": R["units"], "tok_dur": torch.zeros_like(text_mask, dtype=torch.float)}, units, text_mask))
@@ -234,7 +256,7 @@ def train_network(a: argparse.Namespace) -> Path:
                         proto, src = proto.detach(), src.detach()
                     seen = feel(src, tm) if a.feel_prototype else None
                 if roll:  # half of the own plans and all others stand on the time line that the network gives them
-                    told = mine & (torch.rand(len(ids), device=dev) < 0.5)
+                    told = mine & (torch.rand(len(ids), device=dev) < (0.0 if test else 0.5))
                     u, v = layout(R["log_len"].detach(), P["item"], tm)
                     u, v = torch.where(told[:, None], cut[..., 0], u), torch.where(told[:, None], cut[..., 1], v)
                     anchor_roll = net.anchors(R["state"], u, v, P["item"], tm, P.get("evidence"))
@@ -269,6 +291,8 @@ def train_network(a: argparse.Namespace) -> Path:
                 st, gt = decode_state(codec, scale, fk, z, tm, half), unpack_chereme_state(s3)
                 free = ~told if a.direct and own else torch.ones(len(ids), dtype=torch.bool, device=dev)
                 part_of = lambda q, k: {n: v[k] for n, v in q.items()}
+                if watching:
+                    L["error"] = protocol_loss(st, gt, half)  # the same number for every kind of loss
                 if a.loss == "protocol":
                     L["dtw"] = protocol_loss(st, gt, half, torch.tensor(another([train["texts"][i] for i in ids], rng), device=dev) if a.contrast else None, a.contrast)
                 elif free.any():
@@ -282,6 +306,33 @@ def train_network(a: argparse.Namespace) -> Path:
                     st = decode_state(codec, scale, fk, first, tm, half)
                     o = chereme_bound_soft_dtw_divergence(st, gt, half, **dtw)
                     L["draft_dtw"] = a.draft_dtw * (o["soft_dtw"] + 0.25 * o["dynamics"] + a.envelope * full_orientation_envelope_loss(st, gt, half, under_weight=0.22)["total"])
+        return L
+
+    def watch(roll: bool) -> dict[str, float]:
+        """losses on the clips left out, always with the same noise and times"""
+        out, r = {}, np.random.default_rng(0)
+        with averaged(), torch.no_grad(), torch.random.fork_rng(devices=[dev] if dev.type == "cuda" else []):
+            torch.manual_seed(0)
+            net.eval()
+            for i in range(0, len(aside), a.batch[roll]):
+                ids = aside[i : i + a.batch[roll]].tolist()
+                for n, v in losses(ids, roll, r, True).items():
+                    out[n] = out.get(n, 0.0) + float(v) * len(ids) / len(aside)
+            net.train()
+        return out
+
+    aside = hold_out(train["texts"], a.watch, np.random.default_rng(0)) if a.watch else np.array([], dtype=int)
+    aside, kept = aside[size[aside].argsort(kind="stable")], np.setdiff1d(np.arange(len(size)), aside)
+    if a.watch:
+        print(f"{len(aside)} clips of {len({train['texts'][i] for i in aside})} sentences are left out and watched", flush=True)
+    net.train()
+    t0, log = time.monotonic(), {}
+    for step in range(a.aligned + a.rollout):
+        roll = step >= a.aligned
+        k, total = (step - a.aligned, a.rollout) if roll else (step, a.aligned)
+        for g, lr in zip(opt.param_groups, a.lr):
+            g["lr"] = lr * cosine_warmup(k, 150, total, 0.1)
+        L = losses(kept[_sample_bucket_indices(size[kept], a.batch[roll], rng)].tolist(), roll, rng)
         opt.zero_grad(set_to_none=True)
         sum(L.values()).backward()
         torch.nn.utils.clip_grad_norm_([q for _, q in named], 1.0)
@@ -295,6 +346,8 @@ def train_network(a: argparse.Namespace) -> Path:
         if (step + 1) % 100 == 0:
             print(f"step {step + 1} " + " ".join(f"{n} {torch.stack(v).float().mean():.4f}" for n, v in log.items()) + f" ({time.monotonic() - t0:.0f} s, {torch.cuda.max_memory_allocated() / 1e9:.0f} GB)", flush=True)
             log = {}
+        if a.watch and ((k + 1) % a.watch_every == 0 or k + 1 == total or (roll and not k)):
+            print(f"watch {step + 1} " + " ".join(f"{n} {v:.4f}" for n, v in watch(roll).items()) + f" ({time.monotonic() - t0:.0f} s)", flush=True)
         if a.save_aligned and step + 1 == a.aligned:
             save(a.out / a.corpus / f"{a.name}_aligned.pt")
     save(a.out / a.corpus / f"{a.name}.pt")

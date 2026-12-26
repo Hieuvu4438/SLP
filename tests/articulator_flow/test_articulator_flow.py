@@ -339,3 +339,14 @@ def test_the_draft_starts_at_the_forms_and_only_the_trunk_stays_calm():
     first, second = (net.draft(text, mask, lang, tok, q, base=base)[1] * w for q in (anchor, calm))
     assert torch.allclose(draft, torch.cat([second[..., :32], first[..., 32:]], -1), atol=1e-5) and not torch.allclose(one, two, atol=1e-3)
     assert torch.allclose(net.rollout(text, mask, lang, tok, noise, anchor, seen, base=base, calm=anchor), one, atol=1e-5) and not torch.allclose(mix, one, atol=1e-4)
+
+
+def test_clips_are_left_out_with_all_clips_of_their_sentence():
+    from methods.articulator_flow.train import hold_out
+
+    texts = [f"sentence {i % 40}" for i in range(200)]  # five clips of every sentence
+    out = hold_out(texts, 12, np.random.default_rng(0))
+    gone = {texts[i] for i in out}
+    assert len(out) == 15 and len(gone) == 3 and len(set(out.tolist())) == 15
+    assert not gone & {texts[i] for i in np.setdiff1d(np.arange(200), out)}
+    assert (out == hold_out(texts, 12, np.random.default_rng(0))).all() and (out != hold_out(texts, 12, np.random.default_rng(1))).any()
