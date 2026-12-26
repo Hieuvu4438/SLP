@@ -70,22 +70,22 @@ def chain(st: dict[str, Tensor]) -> dict[str, list[Tensor]]:
 
 
 def chance(state: list[Tensor], texts: list[str], unpack: Callable[[Tensor], dict[str, Tensor]], rng: np.random.Generator, pairs: int = 512) -> dict[str, float]:
-    """how far the real clips of two different sentences are apart, part by part: mean distance along the best path of the part.
-    state: packed 3D states of the clips [S,211]"""
+    """how far the real clips of two different sentences are apart in every part, on the best path of the whole person.
+    The path depends on the units of the parts and the units on the path: a few rounds settle both, so that with these units two
+    different sentences are 1 apart in every part. state: packed 3D states of the clips [S,211]"""
     if len(set(texts)) < 2:
         raise ValueError("needs clips of two sentences")
-    total, count = {}, {}
-    while pairs:
+    costs = []
+    while len(costs) < pairs:
         a, b = rng.integers(len(state), size=2)
-        if texts[a] == texts[b]:
-            continue
-        x, y = (chain(unpack(state[k][None].float())) for k in (a, b))
-        for k in x:
-            cost = sum(_pairwise_l2(u, v)[0] for u, v in zip(x[k], y[k], strict=True)) / len(x[k])
-            i, j = _fast_dtw_path(np.ascontiguousarray(cost.double().numpy()))
-            total[k], count[k] = total.get(k, 0.0) + float(cost[i, j].sum()), count.get(k, 0) + len(i)
-        pairs -= 1
-    return {k: total[k] / count[k] for k in total}
+        if texts[a] != texts[b]:
+            x, y = (chain(unpack(state[k][None].float())) for k in (a, b))
+            costs.append({k: (sum(_pairwise_l2(u, v)[0] for u, v in zip(x[k], y[k], strict=True)) / len(x[k])).numpy() for k in x})
+    units = {k: float(np.mean([q[k].mean() for q in costs])) for k in costs[0]}
+    for _ in range(5):
+        path = [_fast_dtw_path(np.ascontiguousarray(sum(q[k].astype(np.float64) / units[k] for k in units))) for q in costs]
+        units = {k: float(np.concatenate([q[k][p] for q, p in zip(costs, path, strict=True)]).mean()) for k in units}
+    return units
 
 
 def _contrasted(groups, pred, ref, mask: Tensor, other: Tensor | None, contrast: float) -> Tensor:

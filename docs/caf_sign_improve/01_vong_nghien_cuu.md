@@ -1758,24 +1758,29 @@ Sai số Hand của bài toán so 21 khớp tính từ cổ tay. Khi mạng khô
 | dãy đúng (oracle) | 99,3 | 99,7 / 99,2 | 32,3° | 12,9 | 40,1 |
 
 - Hướng lòng bàn tay **không** đúng hơn, hình ngón **sai hơn**, mà sai số của bài toán giảm. Giả thuyết được xác nhận: phần Hand tốt lên của `protocol` là do gập ngón, không phải do ký đúng hơn.
-- **Chấm từng bộ phận trong hệ trục của chính nó** (`audit/chain_error.py`): cánh tay từ xương chậu, lòng bàn tay theo hướng, ngón tay từ lòng bàn tay; một đường DTW cho cả người; đơn vị là khoảng cách giữa hai câu khác nhau trong tập train, nên 1 = ngẫu nhiên; lấy trung bình dọc đường nên clip ngắn không được lợi:
+- **Chấm từng bộ phận trong hệ trục của chính nó** (`audit/chain_error.py`): cánh tay từ xương chậu, lòng bàn tay theo hướng, ngón tay từ lòng bàn tay; một đường DTW cho cả người; đơn vị chọn sao cho hai câu khác nhau trong tập train cách nhau đúng 1 ở mọi phần; lấy trung bình dọc đường nên clip ngắn không được lợi. 500 clip validation mỗi bộ, 1 seed (cánh tay / lòng bàn tay / ngón / chung):
 
-| CSL, 400 clip | Cánh tay | Lòng bàn tay | Ngón tay | Chung |
-|---|---:|---:|---:|---:|
-| `residual` | 0,712 | 0,695 | 0,712 | 0,707 |
-| `protocol` | 0,701 (−0,011) | 0,698 (+0,003) | **0,753 (+0,040 [0,032; 0,048])** | 0,717 (+0,011 [0,006; 0,016]) |
-| `anchor` | 0,711 | 0,706 | 0,720 | 0,712 |
-| `cascade_long` / bản phác của nó | 0,714 / 0,711 | 0,698 / 0,697 | 0,712 / 0,708 | 0,708 / 0,705 |
-| V23 | 0,725 | 0,730 | 0,752 | 0,735 |
-| SignNMFlow (nhóm chạy lại) | 0,802 | 0,779 | 0,772 | 0,784 |
-| MaDiS (đầu ra phát hành) | 0,841 | 0,842 | 0,830 | 0,837 |
-| dãy đúng (oracle) | 0,637 | 0,584 | 0,584 | 0,602 |
+| | PHOENIX | CSL | How2Sign |
+|---|---|---|---|
+| `residual` | 0,713 / 0,736 / 0,749 / **0,733** | 0,649 / 0,652 / 0,633 / **0,644** | 0,777 / 0,841 / 0,843 / **0,820** |
+| `anchor` (không mẫu) | 0,744 (+0,011 [0,006; 0,016]) | 0,649 (+0,005 [0,000; 0,010]) | 0,828 (+0,008 [0,003; 0,013]) |
+| `plain` (không dãy) | 0,747 | 0,660 | 0,829 |
+| `told`, z = 2 thân thường | 0,736 | 0,647 | 0,831 |
+| V23 | 0,745 | 0,671 | 0,838 |
+| SignNMFlow (nhóm chạy lại) | 0,829 | 0,716 | 0,952 |
+| MaDiS (đầu ra phát hành) | 0,821 | 0,766 | 0,935 |
+| Chuyển động trung bình của tập train | 0,837 | 0,872 | 0,848 |
+| Clip thật của một câu khác | 1,003 | 1,006 | 0,986 |
+| `protocol` | | 0,637 / 0,653 / **0,670** / 0,653 (+0,009 [0,005; 0,013]) | |
+| `cascade_long` / bản phác của nó | | 0,644 / 0,642 | |
+| dãy đúng (oracle) | | 0,550 | |
 
+  Mẫu ký hiệu làm mọi phần gần hơn trên **cả ba bộ** (hàng `anchor`). MaDiS và SignNMFlow chỉ hơn chuyển động trung bình 1–2 % trên PHOENIX và **kém hơn nó** trên How2Sign. Của ta hơn 12 / 26 / 3 %. Giới hạn: chuyển động chung chung vẫn được lợi ở thước này (0,84–0,87), nên phải đọc cùng thước gần/xa.
 - Loss không có số hạng cho mặt cũng không làm mặt xấu đi (sai số hàm và nét mặt 0,903 so với 0,902 độ lệch chuẩn), nên không cần thêm số hạng đó.
 
 ## Vòng 48c. Loss theo chuỗi xương (viết 27/12, 02:17, trước khi chạy)
 
-**Loss `chain`.** Ba phần: cánh tay từ xương chậu; hướng hai lòng bàn tay; hình ngón tay nhìn từ lòng bàn tay. Mỗi phần được đo từ bộ phận mang nó, nên không chắc hướng lòng bàn tay không còn là lý do để gập ngón. Mỗi phần chia cho khoảng cách giữa hai câu khác nhau trong tập train (cánh tay 5,6 cm; lòng bàn tay 1,38; ngón 1,8 cm trên CSL), trọng số bằng nhau, **một** đường DTW cho cả người. Vẫn trừ `c` lần cùng sai số tới clip của câu khác. Vậy chỉ còn một hệ số `c` thay cho khoảng 25 hệ số của V23.
+**Loss `chain`.** Ba phần: cánh tay từ xương chậu; hướng hai lòng bàn tay; hình ngón tay nhìn từ lòng bàn tay. Mỗi phần được đo từ bộ phận mang nó, nên không chắc hướng lòng bàn tay không còn là lý do để gập ngón. Mỗi phần chia cho khoảng cách giữa hai câu khác nhau trong tập train (cánh tay 6,2 cm; lòng bàn tay 1,49; ngón 2,1 cm trên CSL), trọng số bằng nhau, **một** đường DTW cho cả người. Vẫn trừ `c` lần cùng sai số tới clip của câu khác. Vậy chỉ còn một hệ số `c` thay cho khoảng 25 hệ số của V23.
 **Chạy:** CSL, chỉ pha 2 (1.200 bước) từ `protocol_aligned.pt`, `--loss chain --contrast 0.25`, để so thẳng với `contrast` (cùng c, loss của bài toán) và `residual` (loss của V23).
-**Quy tắc:** như vòng 48b (Body ≤ 5,275; Hand ≤ 6,784; hình học và bộ đọc không giảm quá 0,5; biên độ tay phải ≥ 0,771), thêm: tầm với của ngón tay phải ≥ 98 % và sai số từng phần ≤ 0,707 trên cùng 400 clip. *Tốt hơn* nếu sai số từng phần giảm ≥ 0,01 với khoảng tin cậy không chứa 0, hoặc Hand hay Body giảm ≥ 0,04 với khoảng tin cậy không chứa 0.
+**Quy tắc:** như vòng 48b (Body ≤ 5,275; Hand ≤ 6,784; hình học và bộ đọc không giảm quá 0,5; biên độ tay phải ≥ 0,771), thêm: tầm với của ngón tay phải ≥ 98 % và sai số từng phần không cao hơn `residual` quá 0,003 trên cùng 500 clip. *Tốt hơn* nếu sai số từng phần giảm ≥ 0,01 với khoảng tin cậy không chứa 0, hoặc Hand hay Body giảm ≥ 0,04 với khoảng tin cậy không chứa 0.
 **Chọn loss cho công thức mới:** đạt cả hai thì lấy bản có sai số từng phần thấp hơn; chỉ một bản đạt thì lấy bản đó; không bản nào đạt thì dùng loss của V23.

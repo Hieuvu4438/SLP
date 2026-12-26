@@ -1,7 +1,7 @@
 """Error of the arms, of the way the palms face and of the shape of the fingers, each seen from the part that carries it, on one
-path for the whole person, in units of the distance between two different sentences of the training clips: 1 = chance. (CPU, validation)
+path for the whole person, in units of the distance between two different sentences of the training clips: 1 = another sentence. (CPU, validation)
 The mean along the path, not the sum: a short clip gains nothing. The same parts as --loss chain (losses.py).
-usage: chain_error.py <corpus> <clips or 0> <output> ...   (names as in parts.outputs)"""
+usage: chain_error.py <corpus> <clips or 0> <output> ...   (names as in parts.outputs; also "mean motion", "another sentence")"""
 
 import sys
 
@@ -18,12 +18,26 @@ from slp.evaluation.smplx_fk import default_fk
 
 c, many, names = sys.argv[1], int(sys.argv[2]), sys.argv[3:]
 va = split(c)
-Z = {n: outputs(c, n, va) for n in names}
+
+
+def control(name):
+    """another sentence = the real clip of a random other sentence; mean motion = 500 training clips averaged at the same relative moment"""
+    rng, T = np.random.default_rng(1), va.targets
+    if name == "another sentence":
+        text = [x["text"] for x in va.inputs]
+        return {i: T[rng.choice([k for k in rng.integers(len(text), size=20) if text[k] != text[i]])] for i in range(len(text))}
+    tr = split(c, "train")
+    at = lambda p, n: np.asarray(p, np.float32)[np.linspace(0, len(p) - 1, n).round().astype(int)]
+    m = np.mean([at(tr.targets[i], 200) for i in rng.permutation(len(tr.inputs))[:500]], 0)
+    return {i: at(m, len(T[i])) for i in range(len(T))}
+
+
+Z = {n: control(n) if n in ("another sentence", "mean motion") else outputs(c, n, va) for n in names}
 torch.set_num_threads(1)
 train = torch.load(f"outputs/chereme_anchor_flow/v20/cache_caget/{c}/train.pt", map_location="cpu", weights_only=True)
 unit = chance(train["state3d"], train["texts"], unpack_chereme_state, np.random.default_rng(0))
 del train
-print(c, "chance:", {k: round(v, 4) for k, v in unit.items()}, flush=True)
+print(c, "two sentences are apart by", {k: round(v, 4) for k, v in unit.items()}, flush=True)
 
 
 def parts_of(p):

@@ -311,6 +311,25 @@ Thước của [Hong và Košecká](https://arxiv.org/abs/2606.01643) (phụ l�
 
 Trên CSL nhiễu và lịch thô-đến-mịn là thừa, phản hồi 3D là thiết yếu. PHOENIX và How2Sign chưa đo; tắt lúc sinh chưa thay được cho train lại không có nó.
 
+## 3.8g Sai số từng bộ phận, đơn vị = khoảng cách giữa hai câu khác nhau (27/12, validation, 500 clip, 1 seed)
+
+Cánh tay từ xương chậu, lòng bàn tay theo hướng, ngón tay nhìn từ lòng bàn tay; một đường DTW cho cả người; trung bình dọc đường, nên clip ngắn không được lợi và gập ngón cũng không (`audit/chain_error.py`). 1 = giống như clip của một câu khác.
+
+| Chung (cánh tay / lòng bàn tay / ngón) | PHOENIX | CSL | How2Sign |
+|---|---|---|---|
+| Clip thật của một câu khác | 1,003 | 1,006 | 0,986 |
+| Chuyển động trung bình của tập train | 0,837 | 0,872 | 0,848 |
+| MaDiS (đầu ra phát hành) | 0,821 | 0,766 | 0,935 |
+| SignNMFlow (nhóm chạy lại) | 0,829 | 0,716 | 0,952 |
+| V23 | 0,745 | 0,671 | 0,838 |
+| `plain` | 0,747 | 0,660 | 0,829 |
+| `anchor` | 0,744 | 0,649 | 0,828 |
+| **`residual`** | **0,733** (0,713 / 0,736 / 0,749) | **0,644** (0,649 / 0,652 / 0,633) | **0,820** (0,777 / 0,841 / 0,843) |
+
+- Mọi hiệu so với `residual` đều có khoảng tin cậy không chứa 0 (riêng `anchor` trên CSL sát 0). Neo và mẫu ký hiệu đóng góp cùng chiều trên cả ba bộ.
+- **Hai hệ đi trước gần như không hơn chuyển động trung bình** trên PHOENIX (1–2 %) và kém hơn nó trên How2Sign. Của ta hơn 12 / 26 / 3 %.
+- Giới hạn: chuyển động chung chung được 0,84–0,87 nên thước này một mình chưa đủ; đọc cùng bảng 3.8d. Trên How2Sign cánh tay của ta (0,777) còn kém dáng trung bình (0,768).
+
 ## 3.9 Chẩn đoán sau báo cáo (26/12, validation, 1 seed)
 
 | Vòng | Câu hỏi | Kết quả | Quyết định |
