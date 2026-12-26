@@ -6,7 +6,7 @@ import torch
 from torch.nn import functional as F
 
 from slp.planning import SignPlanner, content_words, plan_kind
-from slp.planning.evidence import evidence, more_often, place, signed_share
+from slp.planning.evidence import evidence, more_often, signed_share
 from slp.planning.names import RARE, nameless, resolve, write_names
 from slp.planning.reader import SignReader, align, collate, sign_windows, stretch
 from slp.planning.words import content_spans
@@ -157,14 +157,6 @@ def test_a_sign_planner_learns_names_and_plans_every_sentence_unseen(monkeypatch
     assert p([texts[1]]) == [["the", "a"]]  # a sign without a name = the first word of the sentence that has none
 
 
-def test_moments_of_words_are_kept_apart_and_in_order():
-    fit = np.zeros((3, 12))
-    fit[0, 2], fit[1, [2, 6]], fit[2, 10] = 5, (5, 3), 5  # the first two words want the same moment, the second also likes another
-    assert place(fit) == [2, 6, 10]
-    assert place(fit[:1]) == [2]
-    assert place(fit[[2, 0]])[1] >= place(fit[[2, 0]])[0]  # never against the order of the sentence
-
-
 def test_share_of_signed_words():
     rng = np.random.default_rng(0)
     other = rng.normal(size=20000)
@@ -177,9 +169,12 @@ def test_words_that_are_never_signed_have_no_evidence():
     clips, _, words, signed = artificial_corpus()
     vocab = sorted({w for s in words for w in s})
     vectors = {w: np.eye(len(vocab), dtype=np.float32)[i] for i, w in enumerate(vocab) if w != "f"}  # one word without a vector
-    groups = [str(i // 2) for i in range(len(clips))]
+    plans = []  # three signs of 24 frames; words without a sign get the last frames
+    for said, made in zip(words, signed):
+        place = {w: i for i, w in enumerate(made)}
+        plans.append([(w, 24 * place[g], 24 * place[g] + 24) if (g := "a" if w == "large" else w) in place else (w, 64, 72) for w in said])
     says = []
-    z, share = evidence(clips, words, groups, vectors, folds=2, steps=100, batch=48, log=says.append)
+    z, share = evidence(clips, plans, [str(i // 2) for i in range(len(clips))], vectors, folds=2, steps=100, batch=48, log=says.append)
     assert [len(q) for q in z] == [len(q) for q in words] and sum("part" in s for s in says) == 2
     of = lambda w: np.mean([v for q, s in zip(z, words) for v, g in zip(q, s) if g == w])  # noqa: E731
     assert of("the") < 0.5 and all(of(w) > 2 for w in "abdef"), {w: round(of(w), 2) for w in vocab}

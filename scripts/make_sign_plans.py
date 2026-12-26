@@ -68,22 +68,23 @@ def main(argv=None) -> None:
         train = type(train)(train.inputs[: a.limit], [train.targets[i] for i in range(a.limit)])
     names, texts = [x["name"] for x in train.inputs], [x["text"] for x in train.inputs]
     source, clips = cfg["data"]["source"], features(train.targets, a.device)
+    size = [len(m) for m in train.targets]
     a.out.mkdir(parents=True, exist_ok=True)
     if a.plans:
         plans = json.loads(a.plans.read_text(encoding="utf-8"))
     else:
         planner = SignPlanner(LANGUAGE[source], a.device, a.kind, log=say).fit(texts, clips)
-        plans = planner.training_plans(names, [len(m) for m in train.targets])
+        plans = planner.training_plans(names, size)
         plans["val"] = planner([x["text"] for x in val.inputs])  # sentences alone
         planner.save(a.out)
         (a.out / "plans.json").write_text(json.dumps(plans, ensure_ascii=False), encoding="utf-8")
         say(f"{len(plans['train'])} training clips, {len(plans['val'])} validation sentences -> {a.out / 'plans.json'}")
         del planner
-    said = [[g for g, *_ in plans["train"][n]] for n in names]
+    said = [[(g, round(a * k), max(round(a * k) + 1, round(e * k))) for g, a, e in plans["train"][n]] for n, k in zip(names, size)]
     words = Sentences("facebook/mbart-large-cc25", LANGUAGE[source], a.device).vectors(texts)
     z, share = evidence(clips, said, [group_of(source, n, t) for n, t in zip(names, texts)], words, steps=a.steps, seed=a.seed, log=say)
     (a.out / "evidence.json").write_text(json.dumps({n: [round(v, 4) for v in q] for n, q in zip(names, z)}))
-    say(f"{100 * share:.0f} % of the signs of the plans leave a trace in their clips -> {a.out / 'evidence.json'}")
+    say(f"{100 * share:.0f} % of the signs of the training plans are signed -> {a.out / 'evidence.json'}")
 
 
 if __name__ == "__main__":

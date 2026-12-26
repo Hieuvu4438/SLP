@@ -4,9 +4,9 @@ A small network links words and movements without an assumed order: a word looks
 it (softmax over time); a clip has to suit its own words better than the other clips of the batch do. K-fold cross-fitting: every
 clip is judged by a network that has not seen it, nor any clip of its group (video, broadcast or sentence).
 
-z = (how well the word suits its moment - mean of its best moments in clips without it) / the spread of those. Two words of one
-sentence cannot be the same movement: their moments are chosen together and kept apart. `signed_share` compares z with that of the
-words of other sentences and gives the share of the words that leave a trace at all.
+z = (best moment of the word inside the window that the plan gives it - mean of its best moments in clips without it) / the spread of
+those. The windows of a clip follow one another, so two words cannot claim the same movement. `signed_share` compares z with that of
+other words in the same windows and gives the share of the words that are signed at all.
 """
 
 from __future__ import annotations
@@ -100,23 +100,6 @@ def learn(clips: list[Tensor], said: list[list[int]], vectors: Tensor, steps: in
     return net.eval()
 
 
-def place(fit: np.ndarray, clash: float = 4.0, near: int = 3) -> list[int]:
-    """fit [words, moments] -> a moment for every word, all words together: neighbours in the sentence keep their order and stay
-    `near` moments apart where that costs less than `clash`"""
-    n = fit.shape[1]
-    t = np.arange(n)
-    cost = 99.0 * (t[:, None] > t[None]) + clash * np.clip(1 - np.abs(t[:, None] - t[None]) / near, 0, 1)
-    best, back = fit[0].copy(), []
-    for row in fit[1:]:
-        total = best[:, None] - cost
-        back.append(total.argmax(0))
-        best = total.max(0) + row
-    out = [int(best.argmax())]
-    for b in reversed(back):
-        out.append(int(b[out[-1]]))
-    return out[::-1]
-
-
 class Judge:
     """a trained network with what is usual for every word in clips without it"""
 
@@ -143,20 +126,16 @@ class Judge:
             out += [a[b] for a, b in zip(h, m)]
         return out
 
-    def __call__(self, clips: list[Tensor], said: list[list[int]]) -> list[list[float]]:
-        """z of every word of every clip"""
-        q, fit = self._words(), []
-        for h, w in zip(self._moments(clips), said):
-            fit.append((q[w] @ h.T).float() if w else None)
-        unit = np.mean([float(f.std(1).mean()) for f in fit if f is not None and f.shape[1] > 1] or [1.0])
-        out = []
-        for f, w in zip(fit, said):
-            if f is None:
+    def __call__(self, clips: list[Tensor], said: list[list[int]], windows: list[list[tuple[int, int]]]) -> list[list[float]]:
+        """z of every word of every clip, `windows` = first frame and end of each"""
+        q, out = self._words(), []
+        for h, w, at in zip(self._moments(clips), said, windows):
+            if not w:
                 out.append([])
                 continue
-            s = _smooth(f)
-            t = place(((s - s.mean(1, keepdim=True)) / unit).cpu().numpy())
-            out.append(((s[torch.arange(len(w)), t] - self.mean[w]) / self.sd[w]).tolist())
+            s = _smooth((q[w] @ h.T).float())
+            best = torch.stack([row[min(a // 4, len(h) - 1) : max(a // 4 + 1, -(-e // 4))].amax() for row, (a, e) in zip(s, at)])
+            out.append(((best - self.mean[w]) / self.sd[w]).tolist())
         return out
 
 
@@ -165,9 +144,11 @@ def _smooth(s: Tensor) -> Tensor:
     return F.avg_pool1d(s[None], 3, 1, 1, count_include_pad=False)[0]
 
 
-def evidence(clips: list[Tensor], said: list[list[str]], groups: list[str], vectors: dict[str, np.ndarray], folds: int = 4, steps: int = 3000,
-             batch: int = 192, lr: float = 1e-3, seed: int = 0, log: Callable[[str], None] = print) -> tuple[list[list[float]], float]:
-    """z of every word of every clip, and the share of all words that are signed. A word without a vector is known by its use alone"""
+def evidence(clips: list[Tensor], plans: list[list[tuple[str, int, int]]], groups: list[str], vectors: dict[str, np.ndarray], folds: int = 4,
+             steps: int = 3000, batch: int = 192, lr: float = 1e-3, seed: int = 0, log: Callable[[str], None] = print) -> tuple[list[list[float]], float]:
+    """z of every word of every plan [(word, first frame, end), ...], and the share of all words that are signed. A word without a
+    vector is known by its use alone"""
+    said, at = [[w for w, *_ in q] for q in plans], [[(a, e) for _, a, e in q] for q in plans]
     names = sorted({w for q in said for w in q})
     index, width = {w: k for k, w in enumerate(names)}, len(next(iter(vectors.values())))
     x = torch.from_numpy(np.stack([vectors.get(w, np.zeros(width)) for w in names])).float()
@@ -180,20 +161,21 @@ def evidence(clips: list[Tensor], said: list[list[str]], groups: list[str], vect
     for k in range(folds):
         near, far = np.flatnonzero(fold != k).tolist(), np.flatnonzero(fold == k).tolist()
         judge = Judge(learn([clips[i] for i in near], [lab[i] for i in near], x, steps, batch, lr, seed + k, log), [clips[i] for i in near], [lab[i] for i in near])
-        for i, z in zip(far, judge([clips[i] for i in far], [lab[i] for i in far])):
+        for i, z in zip(far, judge([clips[i] for i in far], [lab[i] for i in far], [at[i] for i in far])):
             out[i] = z
             own += z
-        swap = np.argsort(np.random.default_rng(k).random(len(far)) + np.array([len(lab[i]) for i in far]))  # sentences of the same length
-        wrong = [[w for w in lab[far[j]] if w not in lab[i]] for i, j in _pairs(far, swap)]
-        other += [z for q in judge([clips[i] for i, _ in _pairs(far, swap)], wrong) for z in q]
-        log(f"evidence, part {k + 1} of {folds}: {len(far)} clips, mean z {np.mean(own):.2f}, of other sentences {np.mean(other):.2f}, "
-            f"a word has more in its own clip in {100 * more_often(np.array(own), np.array(other)):.1f} %")
+        wrong = _exchanged([lab[i] for i in far], np.random.default_rng(k))
+        keep = [[j for j, w in enumerate(q) if w not in lab[i]] for i, q in zip(far, wrong)]  # not said there by chance
+        other += [z for q in judge([clips[i] for i in far], [[q[j] for j in v] for q, v in zip(wrong, keep)], [[at[i][j] for j in v] for i, v in zip(far, keep)]) for z in q]
+        log(f"evidence, part {k + 1} of {folds}: {len(far)} clips, mean z {np.mean(own):.2f}, of other words {np.mean(other):.2f}, "
+            f"a word has more in its own window in {100 * more_often(np.array(own), np.array(other)):.1f} %")
     return out, signed_share(np.array(own), np.array(other))
 
 
-def _pairs(ids: list[int], order: np.ndarray) -> list[tuple[int, int]]:
-    """every clip with the place in `ids` of the clip that follows in the given order"""
-    return [(ids[a], int(b)) for a, b in zip(order.tolist(), np.roll(order, -1).tolist())]
+def _exchanged(said: list[list[int]], rng: np.random.Generator) -> list[list[int]]:
+    """the same words in other places, as many per clip as before"""
+    words = iter(rng.permutation([w for q in said for w in q]).tolist())
+    return [[next(words) for _ in q] for q in said]
 
 
 def more_often(a: np.ndarray, b: np.ndarray) -> float:
@@ -203,5 +185,5 @@ def more_often(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def signed_share(own: np.ndarray, other: np.ndarray, below: float = 0.0) -> float:
-    """1 - share of true null hypotheses (Storey, 2002): words that are not signed have the z of words of other sentences"""
+    """1 - share of true null hypotheses (Storey, 2002): words that are not signed have the z of other words"""
     return float(1 - min(1.0, (own < below).mean() / max((other < below).mean(), 1e-9)))
