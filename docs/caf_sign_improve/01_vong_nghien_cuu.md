@@ -1743,3 +1743,39 @@ Thước gần/xa của vòng 52 (thân trên / cánh tay / bàn tay, %, thấp 
 
 Pha 1 dài gấp ba **giúp** CSL (nội dung +4,5, gần/xa −1,0) nhưng pha 1 dài 13,5 lượt **hại** PHOENIX (Hand +0,13, vòng 43b). Loss train không cho biết điều đó. Từ nay mọi lượt train để riêng khoảng 256 clip train cùng mọi clip của các câu đó (1,4 % CSL, 3,6 % PHOENIX, 0,8 % How2Sign), in loss trên chúng bằng trọng số trung bình, luôn cùng nhiễu và thời điểm; ở pha 2 chúng được xử lý đúng như khi sinh (dãy của bộ lập dãy chưa thấy câu, không báo bằng chứng, trục thời gian của mạng) và in thêm đúng sai số của bài toán (`error`), nên so được giữa các loại loss.
 **Dùng để:** chọn số lượt qua dữ liệu của từng pha theo một quy tắc chung cho cả ba bộ (dừng ở chỗ loss trên câu để riêng thấp nhất), thay vì chọn tay từng bộ. Validation không bị dùng cho việc này. `--watch 256`.
+
+## Vì sao `protocol` làm ngón tay mềm: co ngón để đỡ sai (27/12, 02:09–02:15, CPU, CSL validation, 400 clip)
+
+Sai số Hand của bài toán so 21 khớp tính từ cổ tay. Khi mạng không chắc lòng bàn tay hướng về đâu, câu trả lời có sai số trung bình thấp nhất là **tầm với ngắn**; xương không co được nên ngón phải gập lại. Kiểm bằng `audit/curl.py` (đo dọc đường DTW của từng bàn tay, tay phải):
+
+| | Tầm với của đầu ngón, % người thật | nơi hướng đúng / nơi hướng sai | Góc lệch lòng bàn tay | Sai hình ngón, mm | Sai số của bài toán, mm |
+|---|---:|---|---:|---:|---:|
+| `residual` | 98,9 | 99,8 / 97,8 | 39,2° | 15,9 | 46,2 |
+| `protocol` | **93,4** | 95,6 / **91,1** | 39,1° | 16,4 | **45,4** |
+| `anchor` | 98,3 | 99,4 / 97,1 | 39,9° | 16,0 | 46,9 |
+| V23 | 98,5 | 99,4 / 97,1 | 42,1° | 17,0 | 48,7 |
+| SignNMFlow / MaDiS | 100,4 / 99,8 | | 44,1° / 47,3° | 17,2 / 18,8 | 51,5 / 55,9 |
+| dãy đúng (oracle) | 99,3 | 99,7 / 99,2 | 32,3° | 12,9 | 40,1 |
+
+- Hướng lòng bàn tay **không** đúng hơn, hình ngón **sai hơn**, mà sai số của bài toán giảm. Giả thuyết được xác nhận: phần Hand tốt lên của `protocol` là do gập ngón, không phải do ký đúng hơn.
+- **Chấm từng bộ phận trong hệ trục của chính nó** (`audit/chain_error.py`): cánh tay từ xương chậu, lòng bàn tay theo hướng, ngón tay từ lòng bàn tay; một đường DTW cho cả người; đơn vị là khoảng cách giữa hai câu khác nhau trong tập train, nên 1 = ngẫu nhiên; lấy trung bình dọc đường nên clip ngắn không được lợi:
+
+| CSL, 400 clip | Cánh tay | Lòng bàn tay | Ngón tay | Chung |
+|---|---:|---:|---:|---:|
+| `residual` | 0,712 | 0,695 | 0,712 | 0,707 |
+| `protocol` | 0,701 (−0,011) | 0,698 (+0,003) | **0,753 (+0,040 [0,032; 0,048])** | 0,717 (+0,011 [0,006; 0,016]) |
+| `anchor` | 0,711 | 0,706 | 0,720 | 0,712 |
+| `cascade_long` / bản phác của nó | 0,714 / 0,711 | 0,698 / 0,697 | 0,712 / 0,708 | 0,708 / 0,705 |
+| V23 | 0,725 | 0,730 | 0,752 | 0,735 |
+| SignNMFlow (nhóm chạy lại) | 0,802 | 0,779 | 0,772 | 0,784 |
+| MaDiS (đầu ra phát hành) | 0,841 | 0,842 | 0,830 | 0,837 |
+| dãy đúng (oracle) | 0,637 | 0,584 | 0,584 | 0,602 |
+
+- Loss không có số hạng cho mặt cũng không làm mặt xấu đi (sai số hàm và nét mặt 0,903 so với 0,902 độ lệch chuẩn), nên không cần thêm số hạng đó.
+
+## Vòng 48c. Loss theo chuỗi xương (viết 27/12, 02:17, trước khi chạy)
+
+**Loss `chain`.** Ba phần: cánh tay từ xương chậu; hướng hai lòng bàn tay; hình ngón tay nhìn từ lòng bàn tay. Mỗi phần được đo từ bộ phận mang nó, nên không chắc hướng lòng bàn tay không còn là lý do để gập ngón. Mỗi phần chia cho khoảng cách giữa hai câu khác nhau trong tập train (cánh tay 5,6 cm; lòng bàn tay 1,38; ngón 1,8 cm trên CSL), trọng số bằng nhau, **một** đường DTW cho cả người. Vẫn trừ `c` lần cùng sai số tới clip của câu khác. Vậy chỉ còn một hệ số `c` thay cho khoảng 25 hệ số của V23.
+**Chạy:** CSL, chỉ pha 2 (1.200 bước) từ `protocol_aligned.pt`, `--loss chain --contrast 0.25`, để so thẳng với `contrast` (cùng c, loss của bài toán) và `residual` (loss của V23).
+**Quy tắc:** như vòng 48b (Body ≤ 5,275; Hand ≤ 6,784; hình học và bộ đọc không giảm quá 0,5; biên độ tay phải ≥ 0,771), thêm: tầm với của ngón tay phải ≥ 98 % và sai số từng phần ≤ 0,707 trên cùng 400 clip. *Tốt hơn* nếu sai số từng phần giảm ≥ 0,01 với khoảng tin cậy không chứa 0, hoặc Hand hay Body giảm ≥ 0,04 với khoảng tin cậy không chứa 0.
+**Chọn loss cho công thức mới:** đạt cả hai thì lấy bản có sai số từng phần thấp hơn; chỉ một bản đạt thì lấy bản đó; không bản nào đạt thì dùng loss của V23.
