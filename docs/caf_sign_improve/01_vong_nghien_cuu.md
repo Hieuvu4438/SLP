@@ -1644,3 +1644,8 @@ Checkpoint sau (b) còn trên đĩa (`v22/stage2/caf_v22_s2b_full.pt`): chỉ h�
 - *49b:* `--init none`, chỉ chạy nếu còn thời gian máy.
 **Quy tắc 49a:** so với cùng công thức đi từ V23: Hand và Body đều không kém quá 0,03, hình học và bộ đọc không giảm quá 1 điểm. Đạt thì mọi bản sau đều đi từ (b).
 Để đi từ đó, mã khởi tạo các phần mới đúng như V23 (embedding 0,02; lớp cuối của phản hồi 3D và của điều chế đầu ra bằng 0). 19 kiểm tra đạt; bản `residual` cũ cho đúng chuyển động cũ (chênh 0,0 trên CPU).
+
+**Đổi thứ tự hàng đợi (27/12, 00:50, trước khi có số của vòng 48).**
+- Bỏ `em_short` (hai lượt PHOENIX): cửa sổ căn lại đã trượt trên CSL (vòng 42b-2), và khi mạng tự viết dáng thì không còn mẫu để căn. Checkpoint `csl/em.pt` đã xóa, số vẫn còn trong nhật ký.
+- Thay vì thử từng thay đổi rồi mới ghép, chạy luôn **công thức mới đủ** trên CSL (`form`): đi từ checkpoint chung ba bộ, `--passes 5 2`, mạng viết dáng có báo z, loss theo kết quả vòng 48. Đạt thì bảng ablation sẽ bỏ từng phần của công thức đó; không đạt thì tách ra tìm chỗ hỏng.
+**Quy tắc cho `form` trên CSL**, đọc ở z = "như thường": Body ≤ 5,265 + 0,03 và Hand ≤ 6,774 + 0,03 (`residual`), hình học và bộ đọc không giảm quá 1 điểm, biên độ tay phải không giảm quá 0,03. *Tốt hơn* chỉ được nói nếu Hand hoặc Body giảm ≥ 0,04 với khoảng tin cậy không chứa 0 và co biên độ không giải thích quá một nửa.

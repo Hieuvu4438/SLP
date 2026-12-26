@@ -242,7 +242,7 @@ Báo cáo đầy đủ, bảng so với các paper và ảnh: `methods/sign_resi
 
 ## 3.8b Hai cột còn lại của SEEL (validation, 1 seed)
 
-**SiCLIP R@1** (mã phát hành của MaDiS). PHOENIX: người thật 62,6; MaDiS 59,7; V23 75,7; `residual` 74,2; `told` 77,3. CSL: 52,0; 42,0; 48,8; 48,3. SEEL in 62,5 và 41,8 trên test. Cột này thưởng cả dáng điển hình (người thật không đứng đầu), nên chỉ dùng để so cùng cột.
+**SiCLIP R@1** (mã phát hành của MaDiS). PHOENIX: người thật 62,6; MaDiS 59,7; V23 75,7; `residual` 74,2; `told` 77,3. CSL: 52,0; 42,0; 48,8; 48,3. How2Sign: người thật 35,5; MaDiS 26,5; SignNMFlow 30,4; V23 36,4; `residual` 37,3. SEEL in 62,5, 41,8 và 36,1 trên test. Cột này thưởng cả dáng điển hình (người thật không đứng đầu), nên chỉ dùng để so cùng cột.
 
 **DTW-JPE (All)**. Mã của ta tính cả 144 khớp, gồm chân đứng yên, nên **không đặt cạnh số của SEEL được**. Theo 55 khớp SMPL-X (định nghĩa gần nhất dò được từ tỉ lệ All/Body của MaDiS trong bảng của SEEL, chưa xác nhận): `residual` 9,24 / 10,82 / 12,80, bằng 0,913 / 0,918 / 0,964 lần MaDiS; SEEL là 0,901 / 0,910 / 0,868 lần theo số in của họ. Vậy ở cột này ta ngang SEEL trên PHOENIX, CSL và kém trên How2Sign, giống cột Body.
 
