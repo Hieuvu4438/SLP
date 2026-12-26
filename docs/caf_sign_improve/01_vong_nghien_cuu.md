@@ -1938,3 +1938,27 @@ Cách thứ ba đơn giản nhất (không cần thuật toán đặt chỗ, b�
 - Ở giữa: chỉ xem lại nếu `gap.py` cho thấy phần hụt nằm ở ký hiệu có nhiều clip.
 **Vì sao 0,015.** Khoảng 0,18 ứng với khoảng 0,41 Body và 0,27 Hand khi đã biết đúng dãy (mục 4 ở trên); 0,015 ứng với khoảng 0,03 Body, dưới mức đó thì không đo được bằng một seed.
 **Đi kèm** (`gap.py`, CPU, ngay khi `form1_a` xong): phần hụt so với sàn nằm ở ký hiệu hiếm, ở từ ký không rõ, hay trải đều?
+
+## Người thật được bao nhiêu điểm? (27/12, 05:01–05:38; `companions.py`, validation, CPU)
+
+Validation có 280 câu CSL do hai người ký, và 212 câu How2Sign có từ hai clip (hầu hết là hai phiên dịch viên cùng dịch một video). Clip của người thứ hai được chấm y như đầu ra của một mô hình. Mọi hàng tính trên cùng các clip đó. Sai số từng phần và "gần câu mình": thấp là tốt; 1 (hoặc 100) là khoảng cách giữa hai câu khác nhau.
+
+| CSL, 560 clip | Body | Hand | Độ dài | Biên độ T / P | Cánh tay / lòng bàn tay / ngón | Gần câu mình: người / tay / bàn tay |
+|---|---:|---:|---:|---:|---:|---:|
+| **Người thật thứ hai** | 5,580 | **6,286** | 1,000 | 1,00 / 1,00 | 0,722 / **0,616** / **0,571** | **67,5 / 71,0 / 62,2** |
+| `residual` | **5,097** | 6,608 | 0,976 | 1,02 / 0,81 | **0,654** / 0,661 / 0,643 | 74,4 / 76,1 / 70,5 |
+| V23 | 5,125 | 6,801 | 0,976 | 1,02 / 0,80 | 0,669 / 0,694 / 0,677 | 75,8 / 77,8 / 73,5 |
+| SignNMFlow | 5,535 | 7,175 | 0,897 | 0,98 / 0,88 | 0,738 / 0,737 / 0,699 | 76,3 / 77,8 / 74,0 |
+| MaDiS | 5,586 | 7,450 | 0,824 | 0,97 / 0,69 | 0,776 / 0,798 / 0,743 | 84,1 / 85,3 / 83,1 |
+
+| How2Sign, 429 clip | Body | Hand | Độ dài | Biên độ T / P | Cánh tay / lòng bàn tay / ngón | Gần câu mình: người / tay / bàn tay |
+|---|---:|---:|---:|---:|---:|---:|
+| **Người thật thứ hai** | **8,516** | **10,613** | 1,000 | 1,00 / 1,01 | 1,117 / 1,018 / 1,024 | 96,6 / 105,3 / 95,4 |
+| `residual` | 6,329 | 8,631 | 0,955 | 1,14 / 0,91 | 0,881 / 0,845 / 0,849 | 93,0 / 95,2 / 93,8 |
+| V23 | 6,452 | 8,860 | 0,955 | 1,10 / 0,87 | 0,900 / 0,869 / 0,865 | 94,1 / 95,7 / 94,8 |
+| MaDiS | 6,421 | 9,347 | **0,575** | 0,60 / 0,54 | 0,956 / 0,972 / 0,956 | 96,1 / 96,8 / 97,0 |
+
+- **CSL:** các thước đo đồng hành xếp người thật đứng đầu ở lòng bàn tay, ngón tay và cả ba cột "gần câu mình", rồi tới ta, V23, SignNMFlow, MaDiS. Hand cũng vậy. Riêng Body và cánh tay thì mô hình đứng trên người thật, vì mỗi người có dáng ngồi và tầm tay riêng, còn mô hình đưa ra dáng trung bình.
+- **How2Sign: người thật được 8,52 / 10,61, kém mọi mô hình.** Hai phiên dịch viên dịch cùng một câu khác nhau bằng hai câu bất kỳ (sai số từng phần 1,02–1,12). Vậy trên How2Sign, *mọi* thước đo so với một clip mẫu đều không đo được nội dung; thắng DTW ở đây nghĩa là gần tư thế trung bình hoặc ngắn hơn.
+- **Hệ quả cho bài báo:** (1) bảng nào cũng có hàng "người thật thứ hai"; (2) Body của SEEL trên How2Sign (5,62, test) không phải bằng chứng về chất lượng ký, và ta không chạy theo con số đó; (3) nội dung trên How2Sign phải đo bằng cách khác (Uni-Sign chọn câu, SiCLIP).
+- *Giới hạn:* chỉ những câu có hai clip; trên How2Sign chúng nằm trong ít video. 5 câu trong 212 có hai clip của cùng một người.
