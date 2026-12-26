@@ -1957,8 +1957,42 @@ Validation có 280 câu CSL do hai người ký, và 212 câu How2Sign có từ 
 | `residual` | 6,329 | 8,631 | 0,955 | 1,14 / 0,91 | 0,881 / 0,845 / 0,849 | 93,0 / 95,2 / 93,8 |
 | V23 | 6,452 | 8,860 | 0,955 | 1,10 / 0,87 | 0,900 / 0,869 / 0,865 | 94,1 / 95,7 / 94,8 |
 | MaDiS | 6,421 | 9,347 | **0,575** | 0,60 / 0,54 | 0,956 / 0,972 / 0,956 | 96,1 / 96,8 / 97,0 |
+| SignNMFlow | 7,345 | 10,537 | 0,933 | 0,63 / 0,68 | 1,017 / 0,987 / 0,972 | 97,0 / 98,1 / 96,6 |
 
 - **CSL:** các thước đo đồng hành xếp người thật đứng đầu ở lòng bàn tay, ngón tay và cả ba cột "gần câu mình", rồi tới ta, V23, SignNMFlow, MaDiS. Hand cũng vậy. Riêng Body và cánh tay thì mô hình đứng trên người thật, vì mỗi người có dáng ngồi và tầm tay riêng, còn mô hình đưa ra dáng trung bình.
 - **How2Sign: người thật được 8,52 / 10,61, kém mọi mô hình.** Hai phiên dịch viên dịch cùng một câu khác nhau bằng hai câu bất kỳ (sai số từng phần 1,02–1,12). Vậy trên How2Sign, *mọi* thước đo so với một clip mẫu đều không đo được nội dung; thắng DTW ở đây nghĩa là gần tư thế trung bình hoặc ngắn hơn.
 - **Hệ quả cho bài báo:** (1) bảng nào cũng có hàng "người thật thứ hai"; (2) Body của SEEL trên How2Sign (5,62, test) không phải bằng chứng về chất lượng ký, và ta không chạy theo con số đó; (3) nội dung trên How2Sign phải đo bằng cách khác (Uni-Sign chọn câu, SiCLIP).
 - *Giới hạn:* chỉ những câu có hai clip; trên How2Sign chúng nằm trong ít video. 5 câu trong 212 có hai clip của cùng một người.
+
+## Vòng 58. Dáng ký hiệu theo ngữ cảnh (viết 27/12, 05:59, trước khi train)
+
+**Quan sát 1** (`gap.py csl form1_a`, 256 clip để riêng, 7.821 token, biết đúng dãy, biên và z; đơn vị của loss `draft`):
+
+| Token thuộc | Dáng trung bình | Dáng viết | Bản phác | Sàn giữa người với người | Tỉ lệ token | Phần của tổng hụt |
+|---|---:|---:|---:|---:|---:|---:|
+| tất cả | 0,960 | 0,716 | 0,649 | 0,483 | 100 % | 100 % |
+| trước ký hiệu đầu, sau ký hiệu cuối | 0,952 | 0,925 | 0,811 | 0,577 | 11 % | 16 % |
+| ký hiệu có 0–4 clip | 1,040 | 0,998 | 0,933 | 0,564 | 4 % | 9 % |
+| 5–29 clip | 0,978 | 0,690 | 0,639 | 0,471 | 9 % | 10 % |
+| 30–99 clip | 0,979 | 0,634 | 0,595 | 0,451 | 23 % | 20 % |
+| **≥ 100 clip** | 0,945 | **0,691** | 0,620 | 0,473 | **53 %** | **46 %** |
+| z < 2 (ký không rõ) | 0,97 | 0,86 | 0,78 | 0,52 | 14 % | 22 % |
+
+Phần hụt **không** nằm ở ký hiệu hiếm. Ký hiệu quen nhất cũng còn 0,69 khi chỉ biết tên: dáng của nó thay đổi theo câu.
+
+**Quan sát 2** (`name_worth.py csl`): tên tự tìm giải thích 27,9 % chuyển động, gloss thật 32,1 %. Vậy tên không phải chỗ nghẽn trên CSL.
+
+**Ý.** Tổng hợp tiếng nói đã gặp đúng việc này: một âm nghe khác nhau tuỳ âm đứng cạnh, nên người ta chuyển từ mô hình từng âm sang âm trong ngữ cảnh (triphone). Ngôn ngữ ký hiệu cũng có hiện tượng dính (coarticulation). Người viết dáng hiện chỉ biết tên của chính ký hiệu đó.
+**Phép thử rẻ** (`context_forms.py`, CPU, 5 % câu train để riêng; phần phương sai giải thích được của các lần ký chưa thấy):
+
+| Người viết dáng biết | CSL | PHOENIX |
+|---|---:|---:|
+| Tên, z | 31,7 % | 8,1 % |
+| + độ dài và chỗ của ký hiệu trong clip | 33,0 % | 8,5 % |
+| **+ một ký hiệu mỗi bên** | **38,1 %** | (đang chạy) |
+| + hai ký hiệu mỗi bên | 37,0 % | – |
+
+Lợi ở mọi nhóm: ký hiệu có 0–4 clip 5,0 → 12,4 %, từ 100 clip trở lên 32,8 → 39,3 %. Thấy xa hơn thì học thuộc nhiều hơn mà không hơn.
+**Vào mạng** (`--beside 1`): đầu vào của người viết là tên + z + độ dài của ba ký hiệu liền nhau. Phần còn lại của công thức giữ nguyên. Lúc sinh, độ dài lấy từ chính mạng. Thêm `--patience 6`: pha 1 tự dừng khi sáu lần xem liền nhau trên câu để riêng không khá hơn (`form1_a` xấu dần từ bước 2.250 tới 5.750, chạy tiếp là phí).
+**Lo ngại viết trước.** (1) Qwen đã thấy cả dãy, nên bản phác có thể đã học phần này rồi; vòng 42b đã cho thấy mẫu tốt hơn không chắc đem lại bản đủ tốt hơn. (2) Lúc sinh, ký hiệu bên cạnh có thể sai (dãy CSL đúng khoảng 60 %), khi đó dáng của ký hiệu đúng cũng bị kéo sai theo. Vì vậy loss trên câu để riêng chỉ là cửa thứ nhất; cửa thứ hai là điểm validation sau pha 2 với dãy của bộ lập dãy.
+**Quy tắc.** Cửa 1: loss bản phác tốt nhất trên câu để riêng giảm ≥ 0,015 so với `form1_a` (0,646) và loss flow không xấu hơn (0,371). Đạt thì chạy pha 2 và chấm như vòng 55. Cửa 2: so với `form1`, Body và Hand không kém hơn 0,01, và Hand ≤ −0,03 hoặc hình học/bộ đọc ≥ +1. Trượt cửa 1: bỏ khỏi công thức.

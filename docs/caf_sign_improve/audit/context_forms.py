@@ -3,7 +3,7 @@
 Speech synthesis went from phones to phones in context. Here the form of a sign (six phases of the codec's latent) is written by
 least squares from its name and evidence alone, and from more: the length of its window, the names of both neighbours, the whole plan
 through a small transformer. 5 % of the training sentences are kept apart; the numbers are shares of the variance of their uses.
-usage: context_forms.py <corpus> [steps=3000] [tag=winx] [width=512] [drop=0.1] [only=<model>,...]
+usage: context_forms.py <corpus> [steps=3000] [tag=winx] [width=512] [drop=0.1] [only=<model>+...]
 """
 
 import json
@@ -26,6 +26,7 @@ c = sys.argv[1]
 k = dict(a.split("=") for a in sys.argv[2:])
 steps, width, drop, P = int(k.get("steps", 3000)), int(k.get("width", 512)), float(k.get("drop", 0.1)), 6
 torch.manual_seed(0)
+torch.backends.mha.set_fastpath_enabled(False)  # gives nan for a float mask in eval mode
 tr = torch.load(f"outputs/chereme_anchor_flow/v20/cache_caget/{c}/train.pt", map_location="cpu", weights_only=True)
 plans = json.loads(Path(f"outputs/caf_improve/plans/{c}.json").read_text())["train"]
 Z = json.loads(Path(f"outputs/caf_improve/plans/{c}_{k.get('tag', 'winx')}_evidence.json").read_text())
@@ -110,9 +111,9 @@ def explained(g):
 
 
 train = (~out).nonzero()[:, 0]
-kinds = {"own name": (False, 0, 0), "own name, length": (True, 0, 0), "one neighbour each side": (True, 1, 0), "two neighbours each side": (True, 2, 0), "transformer, 2 layers": (True, 0, 2), "transformer, 4 layers": (True, 0, 4)}
+kinds = {"name": (False, 0, 0), "name and length": (True, 0, 0), "one neighbour each side": (True, 1, 0), "two neighbours each side": (True, 2, 0), "transformer": (True, 0, 2)}
 for tag, kind in kinds.items():
-    if "only" in k and tag not in k["only"].split(","):
+    if tag not in k.get("only", tag).split("+"):
         continue
     torch.manual_seed(0)
     g, rng, t0 = Writer(*kind), torch.Generator().manual_seed(0), time.time()
