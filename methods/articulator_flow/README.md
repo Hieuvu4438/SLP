@@ -11,7 +11,8 @@ Câu văn → chuyển động ngôn ngữ ký hiệu SMPL-X, **không dùng glo
 
 - **Bản báo cáo hiện tại là `residual`** (V23 rút gọn + neo theo ký hiệu + mẫu và phần sửa), đã chấm test một lần trên cả ba bộ. Mã, báo cáo và checkpoint của bản đó đã tách sang [`methods/sign_residual_flow/`](../sign_residual_flow/README.md) và không sửa nữa; folder này là nơi phát triển tiếp. Số test ở docs/03, mục 3.8.
 - **Đang thử: `form1`**, một công thức train chung cho cả ba bộ, bỏ kho mẫu, bỏ 25 hệ số loss của V23 và bỏ sáu chặng train riêng từng bộ. Mô tả ở docs/02, mục 2.8. Chưa có điểm.
-- **Vì sao đổi loss.** Dạy thẳng bằng sai số của bài toán thì DTW giảm nhưng động tác nhỏ đi và ngón tay co lại ở chỗ mạng không chắc (docs/03, 3.8g và vòng 48). Hai loss mới trừ bớt sai số tới câu khác để không thưởng dáng trung chung; đang chạy.
+- **Vì sao đổi loss.** Dạy thẳng bằng sai số của bài toán thì DTW giảm nhưng động tác nhỏ đi và ngón tay co lại ở chỗ mạng không chắc (docs/03, 3.8g và vòng 48). Hai cách sửa đầu tiên đều trượt (vòng 48b, 48c). Loss của `form1` là cách thứ ba: vẫn sai số đó, nhưng mỗi bàn tay được so hai lần, *như nhìn thấy* và *sau khi xoay hai lòng bàn tay trùng nhau*, cộng một số hạng giữ lượng cử động (docs/02, 2.8). Có bản đối chứng dùng loss của V23.
+- **So công bằng về độ dài và biên độ:** kéo mọi hệ về cùng độ dài clip hoặc cùng biên độ thì `residual` vẫn thấp hơn MaDiS và SignNMFlow ở cả ba bộ (docs/03, 3.8h). Số chính luôn là số ở độ dài tự nhiên.
 - **Thước đo mới, không ăn gian được bằng clip ngắn hay động tác nhỏ:** tỉ lệ độ dài, biên độ cổ tay, sai số từng bộ phận, độ gần câu của mình. Trên validation `residual` tốt hơn MaDiS và SignNMFlow ở cả ba bộ theo sai số từng bộ phận và độ gần câu của mình; biên độ lớn hơn MaDiS ở mọi ô, nhưng tay phải còn nhỏ hơn SignNMFlow trên PHOENIX và CSL (docs/03, 3.8c–3.8g). Mã ở bộ chấm chính thức.
 - **Mẫu cân theo bằng chứng + báo bằng chứng cho mạng (How2Sign, validation, 1 seed):** một mạng gióng chưa thấy clip cho biết từ nào thật sự được ký; 69 % số từ của How2Sign gần như không được ký. Hỏi tay "ký rõ", thân "như thường": DTW ngang V23, bộ dịch bên ngoài chọn đúng câu 0,921 (V23 0,573).
 - Phần tăng nội dung đến từ *neo theo ký hiệu*, đã kiểm trên cả ba bộ. Trên CSL chỗ nghẽn là đoán dãy ký hiệu, nhưng học bằng gloss thật cũng chỉ được thêm ít, nên không dựng kiến trúc quanh việc lập dãy.
@@ -61,7 +62,7 @@ PYTHONPATH=.:src python -m methods.articulator_flow.train csl <tên> --plans out
 docs/caf_sign_improve/audit/review.sh csl <tên>
 ```
 
-**Phụ thuộc.** Khởi tạo từ checkpoint V23, dùng codec và latent đã lưu của V23 (`outputs/chereme_anchor_flow/`), và tệp dãy ký hiệu làm sẵn (`outputs/caf_improve/plans/`), hiện chỉ có cho train và validation.
+**Phụ thuộc.** Khởi tạo từ checkpoint V23, dùng codec và latent đã lưu của V23 (`outputs/chereme_anchor_flow/`), và tệp dãy ký hiệu làm sẵn (`outputs/caf_improve/plans/`). Dãy dựng lại được từ đầu bằng `python scripts/make_sign_plans.py csl_smplx --out <thư mục>` (mã chung ở `src/slp/planning/`; cần `nltk` và `jieba`), không đọc gloss.
 
 ## Mã
 
