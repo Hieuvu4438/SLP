@@ -1,0 +1,114 @@
+# 2. Kiến trúc và cách train
+
+> **Đọc phần nào?** Mục 2.1–2.5 mô tả kiến trúc bốn luồng (`cascade`), đã tạm gác vì lợi quá ít. Hướng đang theo là mục **2.6**, dựng trên bản báo cáo `residual` ([`methods/sign_residual_flow/`](../../sign_residual_flow/README.md)).
+
+## 2.1 Toàn cảnh
+
+```
+Câu văn
+  ▼
+① Dãy ký hiệu (không gloss)               ký GÌ
+  ▼
+② Qwen3-0.6B đọc [câu | dãy ký hiệu]      ký LÚC NÀO: độ dài clip, độ dài từng ký hiệu
+  ▼
+③ Neo: mỗi token biết ký hiệu của mình và vị trí trong ký hiệu đó
+  ▼
+④ Qwen3-0.6B điền mọi token cùng lúc      BẢN PHÁC 128D + trạng thái
+  ▼
+⑤ Flow bốn luồng, 6 bước Euler ◄─┐        thân → cổ tay → bàn tay
+  ▼                              │
+⑥ Tư thế 3D của ước lượng ───────┘
+  ▼
+⑦ Bộ giải mã của V23 → SMPL-X 133 số mỗi khung
+```
+
+Qwen chạy hai lần cho mỗi câu (② và ④). V23 chạy phần vẽ của Qwen sáu lần. Chưa đo thời gian sinh thực tế.
+
+## 2.2 Biểu diễn chuyển động
+
+Một token = 4 khung hình = 128 số, chia bốn phần 32 số: thân + mặt, cổ tay, tay trái (dáng riêng), tay phải (dáng riêng). Codec lấy nguyên từ V23, đóng băng.
+
+## 2.3 Từng module
+
+**① Dãy ký hiệu.** PHOENIX, How2Sign: các từ mang nghĩa của câu. CSL: tên tự tìm từ chuyển động lặp lại, do 5 mBART train chéo đoán (mỗi câu train được đoán bởi mạng chưa thấy câu đó).
+Hiện là tệp làm sẵn, **nằm ngoài mô hình này**, lấy từ `plan_render_refine`.
+
+**② Thời lượng.** Qwen đọc hai chiều. Bộ đoán độ dài clip của V23, cộng một lớp nhỏ đoán log độ dài của từng ký hiệu.
+
+**③ Neo theo ký hiệu.** Mỗi token được cộng thêm: trạng thái Qwen của ký hiệu chứa nó, vị trí trong ký hiệu (sóng sin/cos) và độ dài ký hiệu. Lớp ra khởi tạo bằng 0, nên lúc đầu mạng trùng V23.
+
+**④ Bản phác.** Qwen nhận câu và các token trống đã gắn neo, xuất cùng lúc cho mọi token: bản phác `d` (128D) và trạng thái `h` (1024D).
+
+**⑤ Flow bốn luồng** (`Articulators`, 23 triệu tham số, rộng 384, sâu 6). Mỗi luồng nhận 32 số đang có, 32 số bản phác, tư thế 3D, trạng thái `h` và đồng hồ riêng. Mỗi khối có:
+1. Attention theo thời gian trong từng luồng.
+2. Attention giữa bốn luồng ở cùng thời điểm.
+3. Mạng truyền thẳng. Cả ba được điều khiển bằng AdaLN khởi tạo 0.
+
+Đầu ra là *phần cần sửa* so với bản phác, khởi tạo bằng 0. Đây là **một** ODE trên cả 128 số, không phải bốn flow độc lập.
+
+**⑥ Phản hồi 3D.** Ước lượng hiện tại được giải mã, dựng khung xương, rút 124 số: khớp thân, mốc cơ thể, hướng lòng bàn tay, dáng ngón, vận tốc cổ tay, mặt. Bước đầu đọc từ bản phác. Không có gradient qua kênh này.
+
+## 2.4 Flow
+
+- Xuất phát: `y₀ = d + 0,3 · ε`, `ε` là nhiễu mượt theo thời gian.
+- Đích: latent của chuyển động thật `y₁`. Đường thẳng: `y_t = (1 − t) y₀ + t y₁`, mỗi luồng một `t`.
+- Mạng đoán thẳng `x₁`; vận tốc `v = (x₁ − y) / (1 − t)`; bước Euler `y ← y + Δt · v`.
+
+| Sau bước | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---:|---:|---:|---:|---:|---:|
+| Thân + mặt | 0,35 | 0,65 | 0,85 | 0,95 | 0,98 | 1 |
+| Cổ tay | 0,22 | 0,48 | 0,74 | 0,90 | 0,97 | 1 |
+| Hai bàn tay | 0,16 | 0,36 | 0,64 | 0,85 | 0,95 | 1 |
+
+Các số lấy từ lịch so le của V23, nơi chúng áp cho vị trí token chứ không cho bộ phận. **Chưa dò** số bước, độ lệch giữa các luồng, hay mức nhiễu 0,3.
+
+**Vì sao không đi từ nhiễu.** Ở V23, nhiễu không ảnh hưởng tới đầu ra (docs/01, mục 1.2). Bản phác đã gần đích, và dựng 3D được ngay từ bước đầu. Cái giá: kém đa dạng, và bản phác chọn sai ký hiệu thì flow khó cứu.
+
+**So với anchor / transition của V23.** V23 chốt trước mỗi token thứ tư (anchor), chốt sau các token còn lại (transition). Bản này bỏ thứ tự theo thời gian đó, thay bằng thứ tự theo bộ phận. Ghép cả hai là ý tưởng đang chờ (docs/05).
+
+## 2.5 Train
+
+Khởi tạo Qwen từ V23 của từng bộ dữ liệu; flow bốn luồng và neo từ đầu. AdamW, lr 9e-5 (Qwen) và 3e-4 (phần khác), EMA.
+
+| Pha | Bước | Lô | Loss |
+|---|---:|---:|---|
+| 1. Căn giờ | 3.000 | 32 | Bản phác: MSE tới latent thật. Flow: MSE của `x₁` ở `t` ngẫu nhiên, 40 % số clip ở `t = 0`. Thêm loss độ dài clip và từng ký hiệu |
+| 2. Chạy thật | 1.200 | 12 | Đủ sáu bước, chấm trên cơ thể 3D: soft-DTW (V23) + 0,12 × loss biên độ; giữ loss pha 1 với trọng số 0,3 |
+
+Pha 2: một nửa số clip được cho xem dãy ký hiệu của bộ lập dãy chưa thấy câu đó (khi có), để quen với lỗi lúc sinh. Gradient của flow không chạy ngược vào bản phác ở pha 1.
+
+**Biến thể chia việc (`--split`, đang thử).** Soft-DTW chỉ dạy bản phác; flow chỉ học theo pha 1 và không thấy trạng thái `h`, để nó chỉ vận chuyển bản phác tới chuyển động thật.
+
+**Phần cứng.** Đo trên RTX 5880 Ada: CSL 61 phút, đỉnh 18 GB. Pha 2 tính lại từng bước ở lượt lan truyền ngược để vừa bộ nhớ.
+
+## 2.6 Hướng đang theo: mẫu theo bằng chứng, và báo bằng chứng cho mạng (`told`)
+
+```
+Lúc chuẩn bị (chỉ clip train)
+  mạng gióng, chưa thấy clip đó ──► z: từ này có thật sự được ký trong clip không?
+        │                    │
+        ▼                    ▼
+  mẫu ký hiệu = trung bình    neo của ký hiệu + lớp nhúng của z
+  có trọng số max(z, 0)²      (mạng biết từ nào được ký, từ nào bị bỏ)
+
+Lúc sinh (chỉ câu văn)
+  tay: hỏi z = 2 "ký rõ"  ·  thân: hỏi mức z thường gặp của từ đó
+```
+
+**Vấn đề nhắm tới.** Dãy ký hiệu lấy từ câu, nhưng người ký bỏ nhiều từ: 69 % số từ của How2Sign, 54 % của PHOENIX và 14 % của CSL có z < 1 khi đo gióng chéo. Mạng thấy dãy sai quá thường xuyên nên học cách không nghe dãy, và kéo mẫu ký hiệu về dáng chung chung.
+
+| Thành phần | Cách làm |
+|---|---|
+| Bằng chứng z | (đỉnh gióng của từ trong clip − trung bình ở các clip không có từ đó) / độ lệch chuẩn. Gióng chéo 4 phần, chia theo video, bản tin hoặc câu; mạng gióng thứ k không thấy phần k |
+| Mẫu ký hiệu | Mỗi lần dùng có trọng số `max(z, 0)² + 0,001`, chuẩn hoá về trung bình 1 cho mỗi ký hiệu; vẫn bỏ phần của chính clip đang học |
+| Lớp nhúng z | MLP trên (z/3, (z/3)², có biết z hay không), cộng vào neo; lớp ra khởi tạo bằng 0. Lúc train giấu z ở 10 % số clip |
+| Mức hỏi lúc sinh | Một số cho mọi từ, hoặc mức thường gặp của từ trong tập train cộng một hằng số (`usual+1.3`) |
+| Thân như thường (`calm`) | Mỗi bước flow chạy hai lần; 32 số của thân, cổ, đầu lấy từ lần hỏi mức thường gặp, phần tay lấy từ lần hỏi z cao |
+
+**Vì sao tách thân.** Hỏi z cao cho cả người thì mạng lấy luôn dáng người của các clip ký rõ. 84 % phần Body mất đi là do thân, cổ và xương đòn, không phải do tay.
+
+**Chi phí.** Mỗi câu chạy Qwen gấp đôi so với `residual` khi bật `calm`. Chưa đo thời gian.
+
+**Ranh giới công bằng.** z chỉ được tính trên clip train. Lúc sinh không có clip nào để đo z; con số đưa vào là một mức do ta chọn, đặt trên validation How2Sign và giữ nguyên cho bộ khác.
+
+**Điểm đã có người làm.** Báo cho mạng độ tin cậy của điều kiện: [Coherence-Aware Diffusion](https://arxiv.org/abs/2405.20324). Xem docs/04.
