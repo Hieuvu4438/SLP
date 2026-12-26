@@ -87,9 +87,9 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--lr", type=float, nargs=2, default=(9e-5, 3e-4), help="transformer, other parts")
     p.add_argument("--flow", type=float, default=0.3, help="weight of flow matching in the rollout phase")
     p.add_argument("--envelope", type=float, default=0.12)
-    p.add_argument("--loss", choices=("v23", "protocol", "chain"), default="v23", help="rollout phase: V23's coupled soft-DTW, dynamics and envelope losses; only the DTW-JPE of the benchmark; or arms, palm directions and finger shapes on one path, each in units of the distance between two sentences")
-    p.add_argument("--contrast", type=float, default=0.0, help="--loss protocol, chain: this share of the same error to the clip of another sentence of the batch is taken off (0 to 1)")
-    p.add_argument("--size", type=float, default=0.0, help="--loss protocol, chain: weight of the squared log ratio of how large the movements of a clip are and should be")
+    p.add_argument("--loss", choices=("v23", "protocol", "shape", "chain"), default="v23", help="rollout phase: V23's coupled soft-DTW, dynamics and envelope losses; only the DTW-JPE of the benchmark; the same with a second look at every hand, both palms turned alike; or arms, palm directions and finger shapes on one path, each in units of the distance between two sentences")
+    p.add_argument("--contrast", type=float, default=0.0, help="not with --loss v23: this share of the same error to the clip of another sentence of the batch is taken off (0 to 1)")
+    p.add_argument("--size", type=float, default=0.0, help="not with --loss v23: weight of the squared log ratio of how large the movements of a clip are and should be")
     p.add_argument("--clip-length", choices=("v23", "poisson"), default="v23", help="how the clip length is learned: V23's loss with five constants, or the Poisson likelihood of the number of tokens; its best answer is the mean, so all clips together come out as long as real ones")
     p.add_argument("--unseen", type=float, default=0.5, help="share of clips shown the plan of a planner that has not seen the sentence")
     p.add_argument("--direct", type=float, default=0.0, help="weight of the frame by frame loss; it replaces the DTW loss where a clip stands on its own time line")
@@ -312,7 +312,7 @@ def train_network(a: argparse.Namespace) -> Path:
                     L["error"] = protocol_loss(st, gt, half)  # the same number for every kind of loss
                 if a.loss != "v23":
                     other = torch.tensor(another([train["texts"][i] for i in ids], rng), device=dev) if a.contrast else None
-                    L["dtw"] = protocol_loss(st, gt, half, other, a.contrast) if a.loss == "protocol" else chain_loss(st, gt, half, apart, other, a.contrast)
+                    L["dtw"] = chain_loss(st, gt, half, apart, other, a.contrast) if a.loss == "chain" else protocol_loss(st, gt, half, other, a.contrast, shape=a.loss == "shape")
                     if a.size:
                         L["size"] = a.size * size_loss(st, gt, half, apart)
                 elif free.any():

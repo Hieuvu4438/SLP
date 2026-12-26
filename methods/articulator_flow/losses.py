@@ -102,14 +102,17 @@ def _contrasted(groups, pred, ref, mask: Tensor, other: Tensor | None, contrast:
     return total / n.sum()
 
 
-def protocol_loss(pred: dict[str, Tensor], ref: dict[str, Tensor], mask: Tensor, other: Tensor | None = None, contrast: float = 0.0, unit: float = 0.10) -> Tensor:
+def protocol_loss(pred: dict[str, Tensor], ref: dict[str, Tensor], mask: Tensor, other: Tensor | None = None, contrast: float = 0.0, unit: float = 0.10, shape: bool = False) -> Tensor:
     """The error of the benchmark itself as a loss: DTW-JPE Body + DTW-JPE Hand (mean of both hands).
 
     Body = 12 upper-body joints from the pelvis, a hand = 21 joints from its wrist, each on its own best path. Summed along the
     paths as the benchmark does, so a long clip counts more; per frame of the batch, in units of 10 cm, so it does not depend on
     the corpus. The clip has the length of the reference: a shorter clip is no way to lower this loss. Bent fingers are: where the
-    way the palm faces is unsure, a short reach is the best answer to it."""
-    groups = [(lambda s, k=k: [s[k]], [w / unit]) for k, w in (("body", 1.0), ("lhand", 0.5), ("rhand", 0.5))]
+    way the palm faces is unsure, a short reach is the best answer to it.
+    shape = True: every hand is compared twice on its path, as it is seen and with both palms turned alike, so that bending the
+    fingers costs as much as it saves."""
+    see = lambda k: (lambda s: [s[k], s[k + "_c"]], [0.5 / unit] * 2) if shape else (lambda s: [s[k]], [0.5 / unit])  # noqa: E731
+    groups = [(lambda s: [s["body"]], [1 / unit]), see("lhand"), see("rhand")]
     return _contrasted(groups, pred, ref, mask, other, contrast)
 
 

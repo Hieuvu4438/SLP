@@ -365,7 +365,7 @@ def test_clips_are_left_out_with_all_clips_of_their_sentence():
     assert (out == hold_out(texts, 12, np.random.default_rng(0))).all() and (out != hold_out(texts, 12, np.random.default_rng(1))).any()
 
 
-def test_bent_fingers_pay_off_in_the_error_of_the_benchmark_but_not_in_the_chain_loss():
+def test_bent_fingers_pay_off_in_the_error_of_the_benchmark_but_not_in_the_other_losses():
     from methods.articulator_flow.geometry import canonical_hand_coords, palm_orthonormal_frame
     from methods.articulator_flow.losses import chain_loss, protocol_loss
 
@@ -384,6 +384,7 @@ def test_bent_fingers_pay_off_in_the_error_of_the_benchmark_but_not_in_the_chain
     units, ref = dict(arms=0.1, palms=1.0, fingers=0.03), state(hand, body)
     open_, bent = state(hand @ away, body), state(near @ away, body)
     assert protocol_loss(bent, ref, mask) < protocol_loss(open_, ref, mask)
+    assert protocol_loss(bent, ref, mask, shape=True) > protocol_loss(open_, ref, mask, shape=True) and protocol_loss(ref, ref, mask, shape=True).abs() < 1e-3
     assert chain_loss(bent, ref, mask, units) > chain_loss(open_, ref, mask, units) + 0.05
     assert chain_loss(ref, ref, mask, units).abs() < 1e-3
     mixed = {k: v.flip(0) for k, v in state(hand, body).items()}
