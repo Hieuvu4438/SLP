@@ -8,12 +8,12 @@ Dòng chính là bản **không dùng gloss**, cùng điều kiện với MaDiS,
 
 | Cổng | Điều kiện | Trạng thái 24/12 |
 |---|---|---|
-| G1 Nội dung | số dấu đọc được ≥ 1,8 lần V23 trên PHOENIX và CSL | thử: 44,4 so với 25,9 (PHOENIX, 1,7 lần); 40,9 so với 22,5 (CSL, 1,8 lần); chờ lần chạy cuối |
-| G2 DTW | Body, Hand không kém V23 khi hai hệ có cùng nhịp tay | chờ lần chạy cuối |
-| G3 Tự nhiên | khoảng cách tới chuyển động thật < 2/3 của V23 | thử: 48 so với 183 (PHOENIX): đạt; hai bộ kia chờ lần chạy cuối |
-| G4 Nội dung, thước đo ngoài | dịch ngược Uni-Sign BLEU-4 trên CSL cao hơn V23, MaDiS, SignNMFlow | chờ lần chạy cuối |
-| G5 Lặp lại | lần chạy chính thức lệch lần thử không quá 0,05 | chờ lần chạy cuối |
-| G6 How2Sign | hơn MaDiS và SignNMFlow ở Body, Hand khi giữ đúng độ dài | chờ lần chạy cuối |
+| G1 Nội dung | số dấu đọc được ≥ 1,8 lần V23 trên PHOENIX và CSL | CSL **đạt**: 43,5 so với 22,5 (1,93 lần). PHOENIX **chưa đạt**: 45,1 so với 25,9 (1,74 lần). Hình học không dùng mạng: 39,5 so với 28,4 và 46,9 so với 36,9 |
+| G2 DTW | Body, Hand không kém V23 khi hai hệ có cùng nhịp tay | **đạt một phần**. PHOENIX (nhịp ,81 và ,79): Body hơn 0,06, Hand kém 0,21. CSL (mốc 2 Hz, nhịp ,72 và ,73): Body kém 0,07, Hand hơn 0,04 |
+| G3 Tự nhiên | khoảng cách tới chuyển động thật < 2/3 của V23 | PHOENIX 58 so với 183: **đạt**. CSL 21 so với 66: **đạt**. How2Sign đang chạy |
+| G4 Nội dung, thước đo ngoài | dịch ngược Uni-Sign BLEU-4 trên CSL cao hơn V23, MaDiS, SignNMFlow | chờ GPU |
+| G5 Lặp lại | lần chạy chính thức lệch lần thử không quá 0,05 | PHOENIX **đạt** (4,64 / 6,39; thử 4,70 / 6,46 với một bộ vẽ, chính thức một bộ vẽ 4,69 / 6,44). CSL chưa có lần thử cùng cấu hình; dự đoán của tôi trước khi chạy (khoảng 5,32 / 6,89) **lạc quan hơn 0,1** so với thực tế (5,42 / 7,02) |
+| G6 How2Sign | hơn MaDiS và SignNMFlow ở Body, Hand khi giữ đúng độ dài | đang chạy |
 | G7 Ổn định | 3 seed, độ lệch chuẩn nhỏ hơn 1/3 khoảng cách tới hệ đứng sau | chưa |
 | G8 Test | một lần, cấu hình đã khoá, cây git sạch, **bạn đồng ý** | chưa |
 
@@ -42,6 +42,8 @@ Nếu một cổng trượt thì quay lại đúng thành phần chịu trách n
 
 So với SEEL chỉ có thể kết luận trên **test**. Trước khi được phép chạy test, chỉ có ước lượng: V23 và MaDiS có cùng độ lệch test − validation (PHOENIX −0,24 / −0,36; CSL +0,21 / +0,32; How2Sign 0,00 / −0,13, trung bình của hai hệ thống).
 
+**Mốc tần số đã khoá ở 1 Hz (24/12, 22:35).** Mốc này đặt từ PHOENIX validation trước khi có kết quả cuối của CSL. Tôi đã xem bốn mốc khác (0; 0,5; 1,5; 2 Hz) trên cả hai bộ. Mốc cao hơn cho DTW thấp hơn, và trên PHOENIX đủ để Body ước lượng xuống dưới số công bố của SignNMFlow (4,37). Đổi mốc vì lý do đó là chọn tham số theo đối thủ, nên không đổi; bảng luôn in cả đường cong.
+
 **Thước đo, cho cả ba bộ dữ liệu:**
 
 | Nhóm | Thước đo | Vì sao cần |
@@ -61,8 +63,9 @@ So với SEEL chỉ có thể kết luận trên **test**. Trước khi được
 |---|---|---|
 | Đứng yên ở tư thế trung bình, đúng độ dài | DTW thấp có nghĩa gì? | có |
 | DTW vẽ theo nhịp tay | PRR thắng nhờ đứng yên hơn hay nhờ đúng hơn? | có |
-| PRR với kế hoạch tráo giữa các câu cùng số dấu | DTW thấp có nhờ nội dung? | đang chạy lại với bản cuối |
-| PRR ở đúng độ dài của MaDiS | phần nào của DTW là do độ dài? | đang chạy lại với bản cuối |
+| PRR với kế hoạch tráo giữa các câu cùng số dấu | DTW thấp có nhờ nội dung? | có (PHOENIX, CSL) |
+| PRR ở đúng độ dài của MaDiS | phần nào của DTW là do độ dài? | có (PHOENIX, CSL) |
+| Nhận dấu bằng hình học, không mạng nào chấm | Bộ đọc có dễ dãi với PRR không? | có (PHOENIX, CSL) |
 | Người ký thật khác, cùng câu (CSL) | mức trần thực tế | có |
 | Kế hoạch đúng; người ký đúng; cả hai | còn bao nhiêu chỗ ở từng thành phần | có (bản có gloss) |
 

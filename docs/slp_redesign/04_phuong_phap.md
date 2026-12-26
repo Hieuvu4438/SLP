@@ -20,7 +20,28 @@ Text không cho biết hết mọi thứ. Lỗi "co về trung bình" sinh ra kh
 | Hình bàn tay, tay đang ký hay nghỉ, hai tay có gặp nhau không | rời rạc | **chọn** một khả năng; trung bình của hai hình tay là một bàn tay không ai dùng, trung bình của hai chỗ gặp nhau là chỗ hai tay không gặp |
 | Nét cử động **nhanh** mà phép trung bình làm mất | thuộc về phân phối, không thuộc về câu | **vận chuyển** sang phân phối chuyển động thật, không lấy mẫu |
 
-*Bảng kết quả được điền khi ba lần chạy cuối xong (đang chạy, 24/12). Số của các lần thử: [thí nghiệm](03_thi_nghiem.md).*
+**Kết quả** (validation, một seed; How2Sign đang chạy). Chi tiết: mục 8 của [thí nghiệm](03_thi_nghiem.md).
+
+<!-- bang:begin -->
+| | Hệ | Body ↓ | Hand ↓ | Dấu đọc được % ↑ | Cách thật ↓ | Biên độ tay T/P | Nhịp tay | Độ dài |
+|---|---|---:|---:|---:|---:|---|---:|---:|
+| PHOENIX | *Người thật* | – | – | *68,8* | – | 1 / 1 | 1 | 1 |
+| PHOENIX | MaDiS | 5,19 | 6,94 | 17,6 | 101 | 0,71 / 0,69 | 0,49 | 0,99 |
+| PHOENIX | SignNMFlow (chạy lại) | 5,17 | 6,98 | 24,0 | 51 | 0,80 / 0,80 | 0,67 | 0,99 |
+| PHOENIX | MoRAE (`morae_slp` v2) | 5,32 | 6,97 | 30,4 | 27 | 0,90 / 0,89 | 0,76 | 0,99 |
+| PHOENIX | CAF-Sign V23 | 4,70 | 6,18 | 25,9 | 183 | 0,86 / 0,71 | 0,79 | 1,02 |
+| PHOENIX | **PRR** | **4,64** | **6,39** | **45,1** | 58 | 0,85 / 0,81 | 0,81 | 1,02 |
+| PHOENIX | PRR, vận chuyển mọi tần số | 4,99 | 6,70 | 44,9 | 44 | 1,00 / 0,98 | 0,88 | 1,02 |
+| PHOENIX | PRR, mỗi clip một người ký | 5,27 | 6,90 | 40,6 | 36 | 0,86 / 0,87 | 0,87 | 1,02 |
+| CSL-Daily | *Người thật* | – | – | *71,5* | – | 1 / 1 | 1 | 1 |
+| CSL-Daily | MaDiS | 5,78 | 7,65 | 14,8 | 44 | 1,00 / 0,71 | 0,76 | 0,82 |
+| CSL-Daily | SignNMFlow (chạy lại) | 5,72 | 7,38 | 33,3 | 13 | 0,99 / 0,85 | 0,86 | 0,89 |
+| CSL-Daily | MoRAE (`morae_slp` v2) | 6,11 | 7,90 | 24,2 | 29 | 0,94 / 0,79 | 0,65 | 0,95 |
+| CSL-Daily | CAF-Sign V23 | 5,27 | 6,98 | 22,5 | 66 | 0,99 / 0,64 | 0,73 | 0,97 |
+| CSL-Daily | **PRR** | **5,42** | **7,02** | **43,5** | 21 | 0,95 / 0,82 | 0,83 | 0,98 |
+| CSL-Daily | PRR, vận chuyển mọi tần số | 5,79 | 7,29 | 43,5 | 16 | 1,00 / 1,01 | 0,91 | 0,98 |
+| CSL-Daily | PRR, mỗi clip một người ký | 5,88 | 7,30 | 41,8 | 20 | 0,98 / 0,83 | 0,82 | 0,98 |
+<!-- bang:end -->
 
 ## 1. Sơ đồ
 
@@ -158,7 +179,7 @@ So sánh dọc **đường DTW tối ưu**, một đường cho thân, một đ�
 - *Vì sao.* Phần chậm là chỗ đặt tay và dáng người. Bản vẽ đã đặt tay theo kế hoạch; flow không biết câu nên phần chậm mà nó thêm vào chỉ là một tư thế khác, không đúng hơn. Bỏ phần đó đi, Body giảm 0,33 mà số dấu đọc được không đổi và nhịp tay chỉ từ ,93 xuống ,85 ([thí nghiệm](03_thi_nghiem.md), 3.15).
 - *Vì sao là một mốc tần số.* Muốn vừa ít sai vị trí vừa đủ tốc độ thì cách trộn tối ưu giữa bản vẽ và bản đã vận chuyển là một bộ lọc bỏ phần chậm: ở tần số $\omega$ lấy $\frac{(\omega/\omega_0)^2}{1+(\omega/\omega_0)^2}$ của phép vận chuyển. Mốc $\omega_0$ chỉ là tỉ giá giữa hai loại sai số, không phụ thuộc bộ dữ liệu. Trên PHOENIX, phần dưới 1 Hz chiếm 53% quãng đường bình phương mà flow kéo tay đi nhưng chỉ chứa 4% tốc độ.
 - *Vì sao 1 Hz.* Một giây chứa khoảng hai dấu. Dưới 0,5 Hz thì DTW tăng nhanh, trên 1 Hz thì nhịp tay mất nhanh. Trị số chọn trên PHOENIX validation và dùng nguyên cho hai bộ còn lại.
-- **Hai tay gặp nhau** (`decode.meet`). Bản vẽ là trung bình của nhiều chỗ nên hai tay hiếm khi gặp nhau, và phần chậm của nó kéo hai tay ra xa. Chỗ nào bản vận chuyển đưa hai cổ tay lại gần hơn 12 cm thì lấy cả phần chậm của hai cánh tay, xa hơn 22 cm thì không, ở giữa trộn dần. Chỉ khoảng 5% số khung bị đổi, DTW thêm 0,016; số clip có hai tay gặp nhau từ 95 lên 114, người thật 131 ([thí nghiệm](03_thi_nghiem.md), 3.16).
+- **Hai tay gặp nhau** (`decode.meet`). Bản vẽ là trung bình của nhiều chỗ nên hai tay hiếm khi gặp nhau, và phần chậm của nó kéo hai tay ra xa. Chỗ nào bản vận chuyển đưa hai cổ tay lại gần hơn 12 cm thì lấy cả phần chậm của hai cánh tay, xa hơn 22 cm thì không, ở giữa trộn dần. Chỉ khoảng 5% số khung bị đổi, DTW thêm 0,012; số clip có hai tay gặp nhau từ 88 lên 113, người thật 131 ([thí nghiệm](03_thi_nghiem.md), 3.16).
 - **Hai đầu clip** (`decode.fade`). Khung đầu và khung cuối chỉ có hàng xóm ở một phía nên không tách được nhanh với chậm, và một cánh tay đang hạ xuống sẽ bị kéo rơi. Trong 5 khung ở mỗi đầu, kết quả trở dần về bản vẽ. Số clip có cú giật giảm từ 4,6 xuống 0,4%, DTW không tăng (3.15).
 - Mốc tần số cũng là **con số chọn độ sống động**, cùng một bộ trọng số, không huấn luyện lại:
 
@@ -179,9 +200,9 @@ Lập kế hoạch, rồi coi mọi dấu là **chắc chắn** (nếu đưa xá
 | 2. Tên dấu | câu + chuyển động train | vài giây / 50 phút / vài giây |
 | 3. Căn dấu vào khung | chuyển động train + tên dấu | 7 / 13 / – phút |
 | 4. Bộ lập kế hoạch | cặp câu – tên dấu của train | – / 57 phút / – |
-| 5. Hai bộ vẽ | clip train | 33 / @T5C / @T5H phút |
-| 6. Hai bộ vẽ phụ, mỗi bộ bỏ ra một nửa số câu | clip train | 16 / @T6C / @T6H phút |
-| 7. Flow vận chuyển, hai mạng | clip train và bản vẽ của bước 6 | 12 / @T7C / @T7H phút |
+| 5. Hai bộ vẽ | clip train | 33 / 66 / @T5H phút |
+| 6. Hai bộ vẽ phụ, mỗi bộ bỏ ra một nửa số câu | clip train | 16 / 33 / @T6H phút |
+| 7. Flow vận chuyển, hai mạng | clip train và bản vẽ của bước 6 | 12 / 27 / @T7H phút |
 
 - AdamW, tốc độ học 3e-4 (mBART 3e-5), lô 64, số thực 16 bit.
 - Bộ vẽ: tốc độ học giữ nguyên, lấy trung bình trọng số của nửa sau quá trình học. Flow: tốc độ học giảm theo cosine, EMA 0,999.
@@ -192,7 +213,47 @@ Lập kế hoạch, rồi coi mọi dấu là **chắc chắn** (nếu đưa xá
 
 ## 4. Mỗi lỗi được xử lý ở đâu
 
-*Bảng này được điền khi ba lần chạy cuối xong (đang chạy, 24/12).*
+<!-- loi:begin -->
+*PHOENIX*
+
+| Vấn đề | V23 | MaDiS | SignNMFlow | **PRR** | **PRR, 0 Hz** | Người thật | PRR xử lý ở |
+|---|---:|---:|---:|---:|---:|---:|---|
+| Nội dung: dấu đọc được, % | 25,9 | 17,6 | 24,0 | 45,1 | 44,9 | 68,8 | kế hoạch dấu (2.2–2.5) |
+| Co về trung bình: biên độ cổ tay T / P | 0,86 / 0,71 | 0,71 / 0,69 | 0,80 / 0,80 | 0,85 / 0,81 | 1,00 / 0,98 | 1,00 / 1,00 | trả lại biên độ, flow (2.8, 2.9) |
+| Cách chuyển động thật | 183 | 101 | 51 | 58 | 44 | 0 | chọn hình tay, flow |
+| Ngón tay nửa khép: ngón duỗi / gập rõ, % | 30,8 | 34,4 | 36,8 | 44,2 | 44,2 | 40,0 | chọn hình bàn tay (2.8) |
+| Hình bàn tay đúng T / P, % | 15,9 / 15,0 | 14,6 / 13,5 | 13,0 / 12,9 | 19,5 / 20,1 | 19,4 / 20,1 | 100,0 / 100,0 | chọn hình bàn tay |
+| Hướng lòng bàn tay, lệch T / P, độ | 47,8 / 48,0 | 52,8 / 51,3 | 54,5 / 55,2 | 48,6 / 47,6 | 52,2 / 50,9 | 0,0 / 0,0 | bộ vẽ theo từng dấu, loss góc (2.6, 2.7) |
+| Vị trí cổ tay, lệch T / P, cm | 10,9 / 9,3 | 10,9 / 10,6 | 11,2 / 10,6 | 9,9 / 9,2 | 10,6 / 9,8 | 0,0 / 0,0 | bộ vẽ theo từng dấu, loss khớp |
+| Tay đặt đúng vùng T / P, % | 48,6 / 60,2 | 48,8 / 55,9 | 49,6 / 56,5 | 53,7 / 61,7 | 50,7 / 59,8 | 100,0 / 100,0 | bộ vẽ theo từng dấu |
+| Chuỗi vai, lệch góc T / P, độ | 10,3 / 12,8 | 11,4 / 14,5 | 11,5 / 14,4 | 10,8 / 12,9 | 11,7 / 13,9 | 0,0 / 0,0 | loss khớp qua forward kinematics (2.7) |
+| Chuỗi khuỷu, lệch góc T / P, độ | 21,7 / 20,1 | 23,2 / 21,6 | 23,5 / 22,7 | 20,8 / 19,9 | 22,2 / 21,3 | 0,0 / 0,0 | như trên |
+| Biên độ vai T / P | 0,44 / 0,66 | 0,54 / 0,66 | 0,54 / 0,71 | 0,67 / 0,78 | 0,85 / 0,94 | 1,00 / 1,00 | trả lại biên độ |
+| Thân, cổ, đầu: biên độ | 0,60 | 0,73 | 0,65 | 0,75 | 1,02 | 1,00 | bộ vẽ, flow |
+| Dùng đúng một hay hai tay, % | 78,4 | 79,8 | 81,0 | 83,2 | 81,8 | 100,0 | hai trạng thái cho mỗi cánh tay (2.6) |
+| Hai tay: lệch khoảng cách, cm | 13,9 | 15,2 | 15,2 | 13,4 | 14,4 | 0,0 | thân và hai tay chung một mạng |
+| Hai tay chạm nhau đúng chỗ, % | 0,0 | 8,4 | 9,2 | 35,9 | 37,4 | 100,0 | như trên |
+
+*CSL-Daily*
+
+| Vấn đề | V23 | MaDiS | SignNMFlow | **PRR** | **PRR, 0 Hz** | Người thật | PRR xử lý ở |
+|---|---:|---:|---:|---:|---:|---:|---|
+| Nội dung: dấu đọc được, % | 22,5 | 14,8 | 33,3 | 43,5 | 43,5 | 71,5 | kế hoạch dấu (2.2–2.5) |
+| Co về trung bình: biên độ cổ tay T / P | 0,99 / 0,64 | 1,00 / 0,71 | 0,99 / 0,85 | 0,95 / 0,82 | 1,00 / 1,01 | 1,00 / 1,00 | trả lại biên độ, flow (2.8, 2.9) |
+| Cách chuyển động thật | 66 | 44 | 13 | 21 | 16 | 0 | chọn hình tay, flow |
+| Ngón tay nửa khép: ngón duỗi / gập rõ, % | 26,9 | 31,2 | 32,2 | 43,4 | 43,3 | 40,0 | chọn hình bàn tay (2.8) |
+| Hình bàn tay đúng T / P, % | 24,6 / 19,1 | 21,0 / 17,0 | 25,5 / 21,4 | 29,3 / 26,0 | 29,4 / 26,1 | 100,0 / 100,0 | chọn hình bàn tay |
+| Hướng lòng bàn tay, lệch T / P, độ | 48,9 / 53,7 | 56,4 / 58,7 | 52,8 / 56,9 | 49,6 / 52,2 | 52,2 / 55,3 | 0,0 / 0,0 | bộ vẽ theo từng dấu, loss góc (2.6, 2.7) |
+| Vị trí cổ tay, lệch T / P, cm | 10,9 / 9,2 | 12,5 / 10,5 | 12,0 / 10,2 | 11,0 / 9,2 | 11,9 / 9,9 | 0,0 / 0,0 | bộ vẽ theo từng dấu, loss khớp |
+| Tay đặt đúng vùng T / P, % | 53,3 / 61,3 | 48,7 / 57,6 | 52,1 / 59,2 | 52,6 / 63,1 | 49,0 / 61,1 | 100,0 / 100,0 | bộ vẽ theo từng dấu |
+| Chuỗi vai, lệch góc T / P, độ | 11,7 / 12,0 | 13,7 / 13,6 | 13,3 / 13,2 | 12,2 / 12,1 | 13,0 / 13,2 | 0,0 / 0,0 | loss khớp qua forward kinematics (2.7) |
+| Chuỗi khuỷu, lệch góc T / P, độ | 20,8 / 20,9 | 23,3 / 22,7 | 22,9 / 22,5 | 20,7 / 20,5 | 21,8 / 22,3 | 0,0 / 0,0 | như trên |
+| Biên độ vai T / P | 0,82 / 0,68 | 0,89 / 0,67 | 0,89 / 0,81 | 0,86 / 0,79 | 0,96 / 0,96 | 1,00 / 1,00 | trả lại biên độ |
+| Thân, cổ, đầu: biên độ | 0,76 | 0,75 | 0,79 | 0,75 | 1,01 | 1,00 | bộ vẽ, flow |
+| Dùng đúng một hay hai tay, % | 84,6 | 80,8 | 81,8 | 82,9 | 82,2 | 100,0 | hai trạng thái cho mỗi cánh tay (2.6) |
+| Hai tay: lệch khoảng cách, cm | 15,0 | 17,7 | 16,6 | 15,3 | 16,6 | 0,0 | thân và hai tay chung một mạng |
+| Hai tay chạm nhau đúng chỗ, % | 44,5 | 38,0 | 51,2 | 75,1 | 73,7 | 100,0 | như trên |
+<!-- loi:end -->
 
 ## 5. Cơ sở của từng lựa chọn
 
@@ -205,11 +266,11 @@ Lập kế hoạch, rồi coi mọi dấu là **chắc chắn** (nếu đưa xá
 | Hai mạng, ngón học với hình đúng | Tách luồng theo bộ phận: TalkFlow, GestureLSM | ngón rõ 24,7 → 42,2% (thật 40,0) |
 | Loss dọc đường DTW | – | Body 4,83 → 4,80, Hand 6,51 → 6,48 (nhỏ) |
 | Trung bình qua người ký | chưa thấy trong tài liệu ký hiệu mà chúng tôi đọc | Body 4,80 → 4,49 |
-| Trung bình của hai bộ vẽ | cách làm quen thuộc (ensemble) | Body −0,05, Hand −0,05, biên độ và số dấu giữ nguyên (bản cuối trên PHOENIX); bộ thứ ba không thêm gì |
+| Trung bình của hai bộ vẽ | cách làm quen thuộc (ensemble) | PHOENIX: Body −0,05, Hand −0,05; CSL: −0,03, −0,02; biên độ và số dấu giữ nguyên; bộ thứ ba không thêm gì |
 | Hai trạng thái cho cánh tay | hữu thanh / vô thanh trong tiếng nói | Hand 6,30 → 6,21 |
 | Chọn hình bàn tay | token giữ hình tay kém (Gesture-token probe), nên chỉ dùng bảng hình cho phép chọn | hình tay đúng 16,2 / 16,1 → 19,2 / 19,0%, ngón rõ 22 → 41% (thật 40), Hand +0,02 |
 | Phần chậm từ bản vẽ, phần nhanh từ flow | Wavelet style transfer: thay tần số thấp bằng bản tối ưu sai số thì PSNR +1,1 dB, độ tự nhiên giữ nguyên (ảnh, ICCV 2019). Chưa thấy ai dùng cho chuyển động | ở cùng nhịp tay: Body −0,16, Hand −0,13 so với đi một phần đường. Thay cho phép khuếch đại 1–3 Hz của bản trước |
-| Hai tay gặp nhau thì lấy cả phần chậm của flow | chưa thấy trong tài liệu ký hiệu mà chúng tôi đọc | clip có hai tay gặp nhau 95 → 114 (thật 131), tìm đúng 34 → 37%, DTW +0,016 (bản cuối trên PHOENIX) |
+| Hai tay gặp nhau thì lấy cả phần chậm của flow | chưa thấy trong tài liệu ký hiệu mà chúng tôi đọc | PHOENIX: clip có hai tay gặp nhau 88 → 113 (thật 131), tìm đúng 33 → 36%, DTW +0,012. CSL: 483 → 550 (thật 418, tức là đã quá nhiều), tìm đúng 69 → 75%, DTW +0,02 |
 | Flow học trên bản vẽ của câu lạ | Tight cascade: học trên đầu ra chéo của tầng trước | biên độ ,88 / ,87 → 1,00 / ,98, nhịp ,83 → ,93, dấu 41,9 → 43,1% |
 | Hai mức nhiễu trong một clip khi học flow | Self-Flow (ICML 2026); From SRA to Self-Flow | bản sống động: Body 5,13 → 5,03, Hand 6,80 → 6,73, cùng nhịp. Loss tự giám sát của bài đó không thêm gì nên không dùng |
 | Nhiễu xuất phát 0,2; không reflow | PMRF: đủ nhỏ, nhưng khác 0; Rectified Flow | 0,05 không hơn; reflow chỉ lợi khoảng 0,03 |
@@ -258,6 +319,7 @@ Cùng một mô hình. Dữ liệu khó hơn ở ba điểm: chủ đề rất r
 ## 9. Giới hạn
 
 - Kết quả hiện tại: validation, một seed. **Chưa chạy test.**
+- **Chưa thắng ở mọi cột.** CSL: Body kém V23 0,14 và theo ước lượng kém SEEL 0,15. PHOENIX: Hand kém V23 0,21 và kém số công bố của SignNMFlow. SiCLIP trên CSL kém SignNMFlow và V23.
 - Bản chính không đọc gloss khi huấn luyện, nhưng trong lúc phát triển tôi có nhìn số kiểm tra bằng gloss (điểm đọc dấu trên validation, độ đúng của tên tự viết trên train). Luật "từ hai clip mỗi câu thì tự viết gloss" cũng đặt ra sau khi đã thấy cả ba bộ dữ liệu.
 - Huấn luyện có dùng mã người ký của clip train. MaDiS, SEEL, SignNMFlow không dùng thông tin này; phải ghi rõ khi so sánh. Lúc sinh thì không ai được biết.
 - DTW khi chỉ có text bị chặn dưới bởi việc không biết người ký; phần này không thuộc về mô hình.
