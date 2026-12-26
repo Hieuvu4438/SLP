@@ -334,6 +334,31 @@ Cánh tay từ xương chậu, lòng bàn tay theo hướng, ngón tay nhìn t�
 - **Hai hệ đi trước gần như không hơn chuyển động trung bình** trên PHOENIX (1–2 %) và kém hơn nó trên How2Sign. Của ta hơn 12 / 26 / 3 %.
 - Giới hạn: chuyển động chung chung được 0,84–0,87 nên thước này một mình chưa đủ; đọc cùng bảng 3.8d. Trên How2Sign cánh tay của ta (0,777) còn kém dáng trung bình (0,768).
 
+## 3.8h Đưa mọi hệ về cùng biên độ và cùng độ dài (27/12, validation, 1 seed)
+
+DTW-JPE thưởng cho clip ngắn và động tác nhỏ. Vì vậy lấy đầu ra của mỗi hệ, phóng to thu nhỏ chuyển động quanh dáng trung bình của clip, hoặc kéo dài và rút ngắn clip, rồi chấm lại (`audit/fair.py`, vẽ bằng `audit/fair_plot.py`). Đây chỉ là chẩn đoán; điểm báo cáo của ta luôn ở độ dài tự nhiên.
+
+| Bộ | Hệ | Nguyên trạng Body / Hand | Biên độ cổ tay | Tổng độ dài | Khi biên độ = 1 | Khi độ dài = 1 |
+|---|---|---|---|---|---|---|
+| PHOENIX | MaDiS | 5,186 / 6,942 | 0,69 | 0,99 | 5,71 / 7,42 | 5,21 / 6,97 |
+| PHOENIX | SignNMFlow (chạy lại) | 5,173 / 6,980 | 0,82 | 0,99 | 5,43 / 7,39 | 5,19 / 7,00 |
+| PHOENIX | **`residual`** | 4,680 / 6,134 | 0,88 | 1,02 | 4,79 / 6,26 | 4,65 / 6,09 |
+| CSL | MaDiS | 5,781 / 7,650 | 0,83 | 0,82 | 6,09 / 7,92 | ≥ 5,98 / ≥ 7,92 |
+| CSL | SignNMFlow (chạy lại) | 5,719 / 7,381 | 0,93 | 0,89 | 5,83 / 7,53 | ≥ 5,95 / ≥ 7,68 |
+| CSL | **`residual`** | 5,265 / 6,774 | 0,91 | 0,97 | 5,38 / 6,90 | 5,35 / 6,87 |
+| How2Sign (600 clip) | MaDiS | 6,534 / 9,529 | 0,62 | 0,65 | ≥ 6,91 / ≥ 9,92 | ≥ 6,70 / ≥ 9,77 |
+| How2Sign (600 clip) | SignNMFlow (chạy lại) | 7,353 / 10,667 | 0,65 | 0,93 | ≥ 7,82 / ≥ 11,39 | 7,59 / 10,97 |
+| How2Sign (600 clip) | **`residual`** | 6,243 / 8,791 | 0,97 | 0,99 | 6,27 / 8,80 | 6,28 / 8,84 |
+
+(≥ : dải đã thử chưa tới 1 nên điểm thật còn cao hơn. Biên độ là trung bình hai cổ tay so với người thật.)
+
+![DTW-JPE theo biên độ và theo độ dài](figures/cung_bien_do_cung_do_dai.png)
+
+- **Ở mọi biên độ và mọi độ dài mà hai hệ cùng có, đường của `residual` nằm dưới, trên cả ba bộ.** Phần hơn không đến từ clip ngắn hay động tác nhỏ.
+- Kéo về cùng độ dài thật thì khoảng cách **rộng ra** trên CSL (Hand 0,88 thành ≥ 1,05 so với MaDiS) và How2Sign, vì clip của MaDiS chỉ dài 0,82 và 0,65 so với thật.
+- Body của cả ba hệ đều giảm khi thu nhỏ động tác, nên điểm Body không phân biệt được "đúng hơn" với "rụt rè hơn". Biên độ phải luôn in kèm.
+- Giới hạn: SEEL chưa công bố mã và đầu ra nên không có trong hình; phóng to quanh dáng trung bình là phép thử đơn giản, không phải động tác mà hệ đó sẽ sinh nếu được train để cử động rộng hơn.
+
 ## 3.9 Chẩn đoán sau báo cáo (26/12, validation, 1 seed)
 
 | Vòng | Câu hỏi | Kết quả | Quyết định |
@@ -374,6 +399,8 @@ Cánh tay từ xương chậu, lòng bàn tay theo hướng, ngón tay nhìn t�
 | 51a | Báo thêm cho mạng đó độ chắc z là từ được ký? | Phương sai giải thích được: PHOENIX 5,9 → 7,7 %, CSL 30,0 → 31,4 %, How2Sign 3,5 → 6,0 %; bảng cân theo z của `told` chỉ được 0,7 / 29,1 / −5,5 % | Một mạng thay cả bảng, cách cân và ngưỡng |
 | 48 | Chỉ dùng đúng sai số của bài toán làm loss pha 2? (CSL) | Body **5,156** (−0,109 [0,088; 0,132]), Hand **6,633** (−0,141 [0,118; 0,164]), thước gần/xa thân trên 73,7 (−1,1). Nhưng biên độ tay phải 0,801 → **0,650**, bộ đọc −5,0 điểm | **Trượt**: tối ưu thẳng DTW làm ký hiệu co lại. Đang thử thêm đúng một số hạng tương phản giữa các câu (48b) |
 | 48 (đối chứng) | Có phải chỉ do co nhỏ không? | Ở cùng biên độ 0,65, `protocol` hơn `residual` thu nhỏ 0,064/0,199; ở cùng biên độ 0,78 thì ngang DTW (5,271/6,811), bộ đọc kém 2,5 điểm, thân trên và cánh tay hơn 1,5 điểm | Một phần là thật, một phần là co |
+| 48b | Thêm số hạng trừ 1/4 sai số tới clip của câu khác? (CSL) | Body 5,243, Hand 6,781 (bằng `residual` trong sai số); biên độ tay phải 0,65 → 0,72 (`residual` 0,80); hình học −1,7, bộ đọc −1,7 điểm; ngón tay duỗi lại được một nửa. Ảnh nhìn ngang `residual` | **Trượt**, bỏ. Gần/xa tốt lên 2–3 điểm nhưng đó là thứ loss được dạy nên không tính là bằng chứng |
+| 48d | Biên độ đáng giá bao nhiêu điểm? (CSL, `residual` phóng quanh dáng trung bình) | × 0,9: 5,219 / 6,758; × 1: 5,265 / 6,774; × 1,25 (biên độ thật): 5,579 / 7,165; bộ đọc 44,4 / 45,1 / 45,3 | Biên độ phải có số hạng riêng trong loss; bảng 3.8h |
 | 52 | Độ dài clip học bằng loss Poisson, không hệ số? | Tổng độ dài 1,026 / 0,966 / 1,003 khi hồi quy đơn giản trên mảnh từ, không nhân hệ số; sai số mỗi clip ngang bộ đoán của V23 | Dùng trong công thức mới |
 | 48 (bộ phận) | `protocol` mất nội dung ở đâu? | Ghép bộ phận: ngón của `protocol` trên thân và tay của `residual` làm bộ đọc giảm 7 điểm; thân và tay của `protocol` với ngón của `residual` giảm 3,5. Hình tay phải khác nhau mỗi clip 15,3 → 10,7 | Loss mới phải giữ được hình ngón tay |
 | – | Có người ký thuận tay trái làm nhòe dáng không? | Không, ở mọi người ký tay phải cao hơn trong 49–85 % thời gian | Loại ý lật gương |
