@@ -138,3 +138,19 @@ TP-Flow (arXiv 2609.27780) cũng dùng mẫu theo nhiệm vụ nhưng **đã b�
 Ba lượt tìm hôm nay không thấy bài sinh ký hiệu nào vừa ước lượng từng từ có được ký hay không, vừa dùng nó làm điều kiện cho mạng sinh. Đây là kết quả tìm kiếm có giới hạn, **không phải bằng chứng là chưa ai làm**.
 
 **Phát biểu dự kiến cho paper, nếu vòng 51 đạt:** *Mỗi từ của câu được viết thành một dáng ký hiệu theo tên và theo độ chắc là nó được ký; độ chắc được đo không cần gloss bằng một mạng gióng chưa thấy clip. Flow chỉ học phần câu này khác với dáng đó. Không có kho chuyển động, không truy hồi.*
+
+## 4.10 Loss theo chuỗi xương, và cách chấm có mốc đối chứng (tra ngày 27/12, 02:40)
+
+**Đã có người làm:**
+
+| Bài | Nội dung liên quan | Hệ quả |
+|---|---|---|
+| [Auditing the Evaluation of SLP with Known-Content Controls](https://neurips.cc/virtual/2026/poster/175052) (Pelykh, Mercanoglu Sincan, Bowden; workshop NeurIPS 2026; mới đọc tóm tắt, bản đầy đủ trên OpenReview không mở được) | In điểm của mọi hệ cạnh điểm của các mốc biết trước nội dung (âm, theo mức, dương); chỉ ra hệ có thể được điểm tốt mà không mang nội dung | Việc đặt hàng "chuyển động trung bình" và "clip thật của câu khác" cạnh hệ của ta **không phải ý mới**; làm theo và trích dẫn |
+| [BackTranslation2.0](https://arxiv.org/abs/2606.28673) (ECCV 2026) | Thước dựa trên ngôn ngữ học, kiểm với người chấm; dữ liệu ký hiệu Anh | Trích dẫn khi nói về giới hạn của DTW |
+| [SignFML](https://arxiv.org/abs/2612.11238) (BMVC 2026) | Không gloss, flow matching trong latent, U-Net hai tỉ lệ, chỉ PHOENIX với khung xương 178 điểm; thước "Total Distance" (quãng đường cổ tay so với thật) để bắt lỗi "lazy motion"; CFG 6,0 nâng BLEU dịch ngược | Khác bài toán chấm (không có SMPL-X, không DTW-JPE) nên không so số được. Biên độ và tốc độ mà ta in là cùng ý với Total Distance; trích dẫn |
+| [Geometry-Aware Losses](https://arxiv.org/abs/2509.23011) (2025) | Loss theo khớp cha: tăng trọng số ngón tay, ràng buộc độ dài và hướng xương | Đo bộ phận trong hệ của bộ phận mang nó là ý đã có trong ước lượng tư thế và cả SLP |
+| [SignFLIP](https://arxiv.org/abs/2609.35225) (2026) | Loss bàn tay tính từ cổ tay, để ngón tay không bị trung bình hoá | Đúng dạng mà ta vừa thấy **bị lách bằng cách gập ngón** khi hướng lòng bàn tay không chắc |
+
+**Chưa thấy bài nào nêu** (tìm có giới hạn, không phải bằng chứng là chưa ai làm): sai số bàn tay tính từ cổ tay thưởng cho ngón gập khi hướng lòng bàn tay không chắc; và một loss DTW mà đơn vị của từng phần là khoảng cách giữa hai câu khác nhau, có trừ sai số tới clip của câu khác.
+
+**Phát biểu dự kiến, nếu vòng 48c đạt:** *Tối ưu thẳng thước DTW-JPE cho điểm tốt nhất nhưng bằng hai mẹo: động tác nhỏ lại và ngón tay gập lại. Chúng tôi đo mỗi bộ phận từ bộ phận mang nó, tính bằng đơn vị "một câu khác", và trừ đi phần gần với câu khác; một hệ số thay cho khoảng 25.*
