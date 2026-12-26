@@ -1924,5 +1924,17 @@ Cách thứ ba đơn giản nhất (không cần thuật toán đặt chỗ, b�
 | *`residual`, validation, dãy đúng (oracle)* | *4,69* | *5,72* |
 
 - **Biết đúng dãy thì mạng đang có đã sai ít như trung bình của 3–5 người thật.** Phần vẽ trên CSL gần chạm sàn; phần còn mất chủ yếu ở việc đoán ký hiệu từ câu.
-- **DTW-JPE không đo "giống người".** Người thật được 5,68/6,94 (validation: 5,84/6,63), kém hơn mọi mô hình tốt ở Body. Một hệ thống thắng Body là nhờ gần *trung bình*. Vì vậy bảng so sánh phải kèm độ dài, biên độ và thước đo nội dung.
+- **DTW-JPE không đo "giống người".** Người thật được 5,68/6,94 trên train và 5,58/6,29 trên 560 clip validation có hai người ký (`companions.py`), kém hơn mọi mô hình tốt ở Body. Một hệ thống thắng Body là nhờ gần *trung bình*. Vì vậy bảng so sánh phải kèm độ dài, biên độ và thước đo nội dung.
 - *Giới hạn:* câu train và câu validation không trùng nhau; ngoại suy vô hạn dựa vào ba điểm.
+
+## Vòng 57. Pha 1 học thuộc câu train: dropout trong Qwen có giúp không? (viết 27/12, 05:08, trước khi chạy)
+
+**Quan sát.** `form1_a` trên CSL: loss bản phác trên câu để riêng tốt nhất ở bước 2.250 (0,646), rồi *tăng* (0,657 ở bước 4.250), trong khi trên câu train vẫn giảm (0,45). Sàn giữa những người ký cùng câu là 0,469. Qwen không có dropout nào, trong khi ta tinh chỉnh cả 600 triệu trọng số trên 18.401 clip của 6.578 câu.
+**Giả thuyết.** Một phần khoảng 0,18 là do học thuộc, nên giảm được bằng cách học khó hơn.
+**Phép thử.** `--loose 0.1`: dropout 0,1 trên trọng số chú ý và trên hai nhánh của mọi lớp Qwen (mức mặc định của các mô hình như BERT). Mọi thứ khác giữ nguyên: cùng seed, cùng lịch 10 lượt, cùng 256 clip để riêng. So điểm tốt nhất trên các clip đó.
+**Quy tắc.**
+- Bản phác tốt nhất giảm ≥ 0,015 và loss flow không xấu hơn: đưa vào công thức, train lại pha 2 từ đó.
+- Giảm < 0,005: đóng hướng "học khó hơn" (kể cả cắt đoạn, ghép ký hiệu), coi phần hụt là do thiếu thông tin.
+- Ở giữa: chỉ xem lại nếu `gap.py` cho thấy phần hụt nằm ở ký hiệu có nhiều clip.
+**Vì sao 0,015.** Khoảng 0,18 ứng với khoảng 0,41 Body và 0,27 Hand khi đã biết đúng dãy (mục 4 ở trên); 0,015 ứng với khoảng 0,03 Body, dưới mức đó thì không đo được bằng một seed.
+**Đi kèm** (`gap.py`, CPU, ngay khi `form1_a` xong): phần hụt so với sàn nằm ở ký hiệu hiếm, ở từ ký không rõ, hay trải đều?

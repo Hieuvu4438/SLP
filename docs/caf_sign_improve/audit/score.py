@@ -1,4 +1,5 @@
-"""Score checkpoints of the sign-anchored model on validation, with the clip lengths of V23.
+"""Score checkpoints of the sign-anchored model on validation, with the clip lengths of V23, the same for all, or with those that the
+network tells itself ("ownlength", as in the final evaluation).
 
 usage: score.py <corpus> <run> [plan: own | shuffled | oracle | glossplan | core = signs and the ways between them, see core_plans.py | crowd<P> = mean of P signers | crowd<P>x<K> = in the first K steps only | bare = the prototypes without the flow]   -> outputs/caf_improve/pred, scores in outputs/slp_redesign/scores.jsonl
 """
@@ -14,7 +15,7 @@ from common import load, split
 from methods.articulator_flow.infer import Generator
 
 ask = [a[5:] for a in sys.argv[1:] if a.startswith("sure=")]  # how clear the signs should be, for networks that know evidence: 3 | usual | none
-c, run, kind = ([a for a in sys.argv[1:] if not a.startswith("sure=") and a != "calm"] + ["own"])[:3]
+c, run, kind = ([a for a in sys.argv[1:] if not a.startswith("sure=") and a not in ("calm", "ownlength")] + ["own"])[:3]
 va = split(c)
 free = load(f"{c}_free")
 path = Path(f"outputs/caf_improve/ckpt/{c}/{run}.pt")
@@ -35,8 +36,11 @@ if ask:
 if "calm" in sys.argv:
     who["calm"] = True
     ask[0] += "calm"
-p = g(va.inputs, plans, frames=[len(free[i]) for i in range(len(va.inputs))], **who)
-name = f"anchor_{run}" + ("" if kind == "own" else f"_{kind}") + (f"_{ask[0]}" if ask else "")
+free = [len(free[i]) for i in range(len(va.inputs))]
+p = g(va.inputs, plans, frames=None if "ownlength" in sys.argv else free, **who)
+name = f"anchor_{run}" + ("" if kind == "own" else f"_{kind}") + (f"_{ask[0]}" if ask else "") + ("_ownlength" if "ownlength" in sys.argv else "")
+real = sum(map(len, va.targets))
+print(f"total length against the real clips {sum(map(len, p)) / real:.3f} (V23 {sum(free) / real:.3f})", flush=True)
 np.savez(f"outputs/caf_improve/pred/{c}_{name}.npz", **{str(i): x for i, x in enumerate(p)})
 s = kit.Scorer(c)
 s(name, p)
