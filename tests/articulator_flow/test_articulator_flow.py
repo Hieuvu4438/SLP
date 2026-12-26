@@ -239,6 +239,18 @@ def test_the_protocol_loss_is_the_error_of_the_benchmark():
     assert abs(float(got) * sum(n) * 0.10 - want) < 1e-3 * want
     got.backward()
     assert p["body"].grad[0].abs().sum() > 0 and p["body"].grad[1, 6:].abs().sum() == 0  # no gradient from padding
+    away = sum(w * dtw_cost(pairwise_part_cost(p[k][b, : n[b]].detach(), r[k][1 - b, : n[1 - b]], None, "root"))[0] for b in range(2) for k, w in (("body", 1.0), ("lhand", 0.5), ("rhand", 0.5)))
+    got = protocol_loss(p, r, mask, torch.tensor([1, 0]), 0.2)
+    assert abs(float(got) * sum(n) * 0.10 - (want - 0.2 * away)) < 1e-3 * want
+
+
+def test_the_other_clip_never_says_the_same_sentence():
+    from methods.articulator_flow.losses import another
+
+    texts = ["a", "a", "b", "c", "b"]
+    for seed in range(20):
+        assert all(texts[k] != texts[i] for i, k in enumerate(another(texts, np.random.default_rng(seed))))
+    assert another(["a", "a"], np.random.default_rng(0)) == [0, 1]
 
 
 def test_a_network_can_write_the_prototypes_from_the_names_alone():
@@ -295,3 +307,35 @@ def test_a_state_without_3d_feedback_can_be_the_start():
     broken = {k: v for k, v in old.state_dict().items() if not k.startswith("out_head.")}
     with pytest.raises(ValueError):
         SignAnchorFlow(9, qwen_config=TINY).load_v23(broken)
+
+
+def test_the_best_answer_of_the_length_loss_is_the_mean_length():
+    from methods.articulator_flow.losses import count_loss
+
+    real = torch.tensor([20.0, 30.0, 70.0])
+    guess = torch.linspace(25, 60, 351)
+    loss = torch.stack([count_loss(u.expand(3), real) for u in guess])
+    assert abs(guess[loss.argmin()].item() - 40.0) < 0.06
+    assert count_loss(real, real).abs() < 1e-6 and loss.min() > 0
+
+
+def test_the_draft_starts_at_the_forms_and_only_the_trunk_stays_calm():
+    from methods.articulator_flow.cascade import CascadeFlow
+
+    torch.manual_seed(0)
+    net = CascadeFlow(6, qwen_config=TINY, latent_dim=128, width=48, depth=2, phases=6, surety=True, writes=True).eval()
+    for q in net.out_head[-1].parameters():
+        q.data.zero_()
+    text, mask, lang, tok = batch()
+    base, noise, seen = torch.randn(2, 12, 128), torch.randn(2, 12, 128), lambda x, m: x[..., :124] * 0.1
+    anchor, calm = torch.randn(2, 12, 64), torch.randn(2, 12, 64)
+    w = tok.float()[..., None]
+    assert torch.allclose(net.rollout(text, mask, lang, tok, noise, anchor, seen, base=base), base * w, atol=1e-6)  # untrained = the forms as they are
+    for q in (*net.out_head[-1].parameters(), *(p for f in net.articulators.leave for p in f.parameters())):
+        q.data.normal_(0, 0.05)
+    one, two = (net.rollout(text, mask, lang, tok, noise, q, seen, base=base) for q in (anchor, calm))
+    mix = net.rollout(text, mask, lang, tok, noise, anchor, seen, base=base, calm=calm, trunk=32)
+    draft = net.rollout(text, mask, lang, tok, noise, anchor, seen, base=base, calm=calm, trunk=32, both=True)[1]
+    first, second = (net.draft(text, mask, lang, tok, q, base=base)[1] * w for q in (anchor, calm))
+    assert torch.allclose(draft, torch.cat([second[..., :32], first[..., 32:]], -1), atol=1e-5) and not torch.allclose(one, two, atol=1e-3)
+    assert torch.allclose(net.rollout(text, mask, lang, tok, noise, anchor, seen, base=base, calm=anchor), one, atol=1e-5) and not torch.allclose(mix, one, atol=1e-4)

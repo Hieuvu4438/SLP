@@ -29,7 +29,7 @@ from .language import (
     sample_smooth_gp_noise,
     sample_staggered_training_times,
 )
-from .losses import direct_loss, protocol_loss
+from .losses import another, count_loss, direct_loss, protocol_loss
 from .model import SignAnchorFlow, layout, sign_levels
 from .objectives import chereme_bound_soft_dtw_divergence, full_orientation_envelope_loss
 from .plans import GAP, RARE, SignBook, signers
@@ -74,6 +74,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--flow", type=float, default=0.3, help="weight of flow matching in the rollout phase")
     p.add_argument("--envelope", type=float, default=0.12)
     p.add_argument("--loss", choices=("v23", "protocol"), default="v23", help="rollout phase: V23's coupled soft-DTW, dynamics and envelope losses, or only the DTW-JPE of the benchmark")
+    p.add_argument("--contrast", type=float, default=0.0, help="--loss protocol: this share of the same error to the clip of another sentence of the batch is taken off (0 to 1)")
+    p.add_argument("--clip-length", choices=("v23", "poisson"), default="v23", help="how the clip length is learned: V23's loss with five constants, or the Poisson likelihood of the number of tokens; its best answer is the mean, so all clips together come out as long as real ones")
     p.add_argument("--unseen", type=float, default=0.5, help="share of clips shown the plan of a planner that has not seen the sentence")
     p.add_argument("--direct", type=float, default=0.0, help="weight of the frame by frame loss; it replaces the DTW loss where a clip stands on its own time line")
     p.add_argument("--signers", action="store_true", help="tell the network who signs a training clip; at inference nobody does")
@@ -100,6 +102,10 @@ def parser() -> argparse.ArgumentParser:
 
 def train_network(a: argparse.Namespace) -> Path:
     """trains as the options say; returns the checkpoint"""
+    if a.cascade and a.phases and not a.residual:
+        raise SystemExit("--cascade: the forms of the signs are what the draft corrects (--residual)")
+    if a.contrast and a.loss != "protocol":
+        raise SystemExit("--contrast belongs to --loss protocol")
     if a.writes and a.evidence and not a.tell_evidence:
         raise SystemExit("--writes: evidence does not weigh the uses, it is told to the network (--tell-evidence)")
     torch.set_num_threads(4)
@@ -131,7 +137,8 @@ def train_network(a: argparse.Namespace) -> Path:
         people = sorted(set(who))
         print(f"{len(people)} signers", flush=True)
     order = dict(chain=ORDER, together=TOGETHER).get(a.cascade)
-    net = (CascadeFlow(len(book), order=order, spread=a.spread, blind=a.split) if order else SignAnchorFlow(len(book), signers=len(people), phases=a.phases, surety=a.tell_evidence > 0, writes=a.writes)).to(dev)
+    knows = dict(signers=len(people), phases=a.phases, surety=a.tell_evidence > 0, writes=a.writes)
+    net = (CascadeFlow(len(book), order=order, spread=a.spread, blind=a.split, **knows) if order else SignAnchorFlow(len(book), **knows)).to(dev)
     print(f"{sum(q.numel() for n, q in net.named_parameters() if not n.startswith('qwen.')) / 1e6:.0f} M parameters beside the language model", flush=True)
     if a.start:
         net.load_state_dict(torch.load(a.start, map_location="cpu", weights_only=True)["net"], strict=False)
@@ -209,7 +216,7 @@ def train_network(a: argparse.Namespace) -> Path:
             P, mine = plans(ids, a.unseen if roll else 0.0) if own else ({}, torch.ones(len(ids), dtype=torch.bool, device=dev))
             by = who and torch.tensor([0 if rng.random() < a.hide_signer else people.index(who[i]) + 1 for i in ids], device=dev)
             R = net.read(text, text_mask, lang, *(P[z] for z in ("sign", "pieces", "item") if own), who=by)
-            L["units"] = 0.25 * net.duration_field.compute_loss({"total_units": R["units"], "tok_dur": torch.zeros_like(text_mask, dtype=torch.float)}, units, text_mask)
+            L["units"] = 0.25 * (count_loss(R["units"], units) if a.clip_length == "poisson" else net.duration_field.compute_loss({"total_units": R["units"], "tok_dur": torch.zeros_like(text_mask, dtype=torch.float)}, units, text_mask))
             anchor = anchor_roll = level = level_roll = src = src_roll = seen = seen_roll = None
             if own:
                 cut = P["cut"] * units[:, None, None]
@@ -237,7 +244,7 @@ def train_network(a: argparse.Namespace) -> Path:
             w = tm.float()
             fresh = lambda s: sample_smooth_gp_noise(y.shape, device=dev, ell=net.gp_ell) if s is None else s + a.spread * sample_smooth_gp_noise(y.shape, device=dev, ell=net.gp_ell)
             if order:
-                state, draft = net.draft(text, text_mask, lang, tm, anchor)
+                state, draft = net.draft(text, text_mask, lang, tm, anchor, by, src if a.residual else None)
                 t = training_times(torch.tensor(order, device=dev).expand(len(ids), -1), 0.0 if a.split else 0.4)
                 now, start = spread_times(t, net.latent_dim), draft.detach()
                 noise = start + a.spread * sample_smooth_gp_noise(y.shape, device=dev, ell=net.gp_ell)
@@ -257,13 +264,13 @@ def train_network(a: argparse.Namespace) -> Path:
                 need = (1 - 0.5 * t) * w * mine[:, None]
                 L["flow"] = (a.flow if roll else 1.0) * (((x1 - y).square() * part).mean(-1) * need).sum() / need.sum().clamp_min(1)
             if roll:
-                z = net.draft(text, text_mask, lang, tm, anchor_roll)[1] if a.split else net.rollout(text, text_mask, lang, tm, fresh(src_roll), anchor_roll, feel, by, level=level_roll, body=seen_roll, base=src_roll if a.residual else None, **(dict(both=True) if a.draft_dtw else {}))
+                z = net.draft(text, text_mask, lang, tm, anchor_roll, by, src_roll if a.residual else None)[1] if a.split else net.rollout(text, text_mask, lang, tm, fresh(None if order else src_roll), anchor_roll, feel, by, level=level_roll, body=seen_roll, base=src_roll if a.residual else None, **(dict(both=True) if a.draft_dtw else {}))
                 z, first = z if a.draft_dtw else (z, None)
                 st, gt = decode_state(codec, scale, fk, z, tm, half), unpack_chereme_state(s3)
                 free = ~told if a.direct and own else torch.ones(len(ids), dtype=torch.bool, device=dev)
                 part_of = lambda q, k: {n: v[k] for n, v in q.items()}
                 if a.loss == "protocol":
-                    L["dtw"] = protocol_loss(st, gt, half)
+                    L["dtw"] = protocol_loss(st, gt, half, torch.tensor(another([train["texts"][i] for i in ids], rng), device=dev) if a.contrast else None, a.contrast)
                 elif free.any():
                     o = chereme_bound_soft_dtw_divergence(part_of(st, free), part_of(gt, free), half[free], **dtw)
                     L["dtw"] = (o["soft_dtw"] + 0.25 * o["dynamics"]) * free.float().mean()

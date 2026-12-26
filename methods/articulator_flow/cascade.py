@@ -102,25 +102,36 @@ class CascadeFlow(SignAnchorFlow):
         self.order, self.spread, self.blind = tuple(order), spread, blind
         self.articulators = Articulators(self.dim, self.latent_dim, width, depth, 6 if width % 64 == 0 else 4, kw.get("dropout", 0.1))
 
-    def draft(self, text: Tensor, text_mask: Tensor, lang: Tensor, tok: Tensor, anchor: Tensor | None = None, who: Tensor | None = None) -> tuple[Tensor, Tensor]:
-        """the one pass of the language model: its state [B,M,C] and the draft [B,M,D]"""
-        zero = torch.zeros(*tok.shape, self.latent_dim, device=tok.device)
-        return self.flow(text, text_mask, lang, zero, torch.zeros_like(tok, dtype=torch.float), tok, anchor, None, who, state=True)
+    def draft(self, text: Tensor, text_mask: Tensor, lang: Tensor, tok: Tensor, anchor: Tensor | None = None, who: Tensor | None = None, base: Tensor | None = None) -> tuple[Tensor, Tensor]:
+        """the one pass of the language model: its state [B,M,C] and the draft [B,M,D].
+        base = the usual forms of the signs on the time line: the draft is what this sentence makes of them"""
+        start = torch.zeros(*tok.shape, self.latent_dim, device=tok.device) if base is None else base
+        return self.flow(text, text_mask, lang, start, torch.zeros_like(tok, dtype=torch.float), tok, anchor, None, who, base=base, state=True)
 
     def finish(self, state: Tensor, y: Tensor, t: Tensor, draft: Tensor, body: Tensor, tok: Tensor) -> Tensor:
         """clean estimate [B,M,D] from y at times t [B,P]"""
         return draft + self.articulators(torch.zeros_like(state) if self.blind else state, y, t, draft, body, tok)
 
     def rollout(self, text: Tensor, text_mask: Tensor, lang: Tensor, tok: Tensor, noise: Tensor, anchor: Tensor | None = None,
-                feel: Callable[[Tensor, Tensor], Tensor] | None = None, who: Tensor | None = None, *_, both: bool = False, **__) -> Tensor | tuple[Tensor, Tensor]:
-        """six steps from the draft; both: returns the draft too"""
+                feel: Callable[[Tensor, Tensor], Tensor] | None = None, who: Tensor | None = None, crowd: int = 1, together: int = 6, level: Tensor | None = None, body: Tensor | None = None,
+                base: Tensor | None = None, calm: Tensor | None = None, trunk: int = 32, both: bool = False) -> Tensor | tuple[Tensor, Tensor]:
+        """six steps from the draft. noise: without the forms, which belong to the draft; both: returns the draft too;
+        calm = other anchors for trunk, neck and head as in SignAnchorFlow.rollout (`crowd`, `level`, `body` do not exist here)"""
         w = tok.float()[..., None]
-        state, draft = self.draft(text, text_mask, lang, tok, anchor, who)
+        state, draft = self.draft(text, text_mask, lang, tok, anchor, who, base)
+        low = None if calm is None else self.draft(text, text_mask, lang, tok, calm, who, base)
+        arms = lambda quiet, x: torch.cat([quiet[..., :trunk], x[..., trunk:]], -1)
+        draft = draft if low is None else arms(low[1], draft)
         plan = torch.tensor(STAGGERED_SCHEDULE_6, device=tok.device)[:, list(self.order)]
         y, x1 = (draft.detach() + self.spread * noise.float()) * w, draft
+
+        def step(x: Tensor, y: Tensor, k: int) -> Tensor:
+            t, seen = plan[k][None].expand(len(tok), -1), feel(x, tok)
+            z = self.finish(state, y, t, draft, seen, tok)
+            return z if low is None else arms(self.finish(low[0], y, t, draft, seen, tok), z)
+
         for k in range(len(plan) - 1):
             t, u = (spread_times(plan[q][None], self.latent_dim) for q in (k, k + 1))
-            step = lambda x, y, k=k: self.finish(state, y, plan[k][None].expand(len(tok), -1), draft, feel(x, tok), tok)
-            x1 = checkpoint(step, x1, y, use_reentrant=False) if torch.is_grad_enabled() else step(x1, y)  # six 3D bodies do not fit
+            x1 = checkpoint(step, x1, y, k, use_reentrant=False) if torch.is_grad_enabled() else step(x1, y, k)  # six 3D bodies do not fit
             y = (y + (u - t) * (x1 - y) / (1 - t).clamp_min(1e-4)) * w
         return (x1 * w, draft * w) if both else x1 * w

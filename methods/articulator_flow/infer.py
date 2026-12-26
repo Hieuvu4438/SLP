@@ -38,10 +38,12 @@ class Generator:
         self.tok = Qwen3TokenizerAdapter(DEFAULT_QWEN_PATH, max_length=128)
         self.book = SignBook(s["names"], self.tok)
         self.share, self.sign_levels = s.get("share", []), s.get("sign_levels", False)
-        if s.get("cascade"):
-            net = CascadeFlow(len(self.book), order=s["cascade"], spread=s["spread"], blind=s.get("blind", False))
+        self.drafts = bool(s.get("cascade"))
+        knows = dict(signers=len(self.share), phases=s.get("phases", 0), surety=s.get("surety", False), writes=s.get("writes", False))
+        if self.drafts:
+            net = CascadeFlow(len(self.book), order=s["cascade"], spread=s["spread"], blind=s.get("blind", False), **knows)
         else:
-            net = SignAnchorFlow(len(self.book), signers=len(self.share), phases=s.get("phases", 0), surety=s.get("surety", False), writes=s.get("writes", False))
+            net = SignAnchorFlow(len(self.book), **knows)
         self.net = net.to(self.dev).eval()
         lost = self.net.load_state_dict(s["net"], strict=False)
         assert not lost.unexpected_keys and all("embed_tokens" in k for k in lost.missing_keys)
@@ -111,8 +113,8 @@ class Generator:
                     g = torch.Generator(self.dev).manual_seed(stable_seed(f"{self.corpus}:{inputs[i]['name']}"))
                     z.append(noise * sample_smooth_gp_noise((1, k, self.net.latent_dim), device=self.dev, ell=self.net.gp_ell, generator=g)[0])
                 z = pad_sequence(z, batch_first=True)
-                z = z if src is None else src + self.spread * z
-                y = (src if src is not None else self.net.draft(text, mask, lg, tm, anchor)[1]) if bare else self.net.rollout(text, mask, lg, tm, z, anchor, self.feel, by, max(1, crowd), together, level, self.feel(src, tm) if self.feel_prototype else None, src if self.residual else None, **({} if low is None else dict(calm=low, trunk=self.codec.latent_dims[0])))
+                z = z if src is None or self.drafts else src + self.spread * z
+                y = (self.net.draft(text, mask, lg, tm, anchor, by, src)[1] if self.drafts else src) if bare else self.net.rollout(text, mask, lg, tm, z, anchor, self.feel, by, max(1, crowd), together, level, self.feel(src, tm) if self.feel_prototype else None, src if self.residual else None, **({} if low is None else dict(calm=low, trunk=self.codec.latent_dims[0])))
                 x = self.codec.decode(self.scale.inverse(y, tm), tm, self.fk).pose_133.float().cpu().numpy()
             for i, q, k in zip(ids, x, n.tolist()):
                 out[i] = q[: 4 * k].copy()
