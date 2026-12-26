@@ -11,8 +11,11 @@ eval:
 
 method:
   trained: null            # a finished checkpoint: no training, only prediction
-  plans: outputs/caf_improve/plans/{corpus}.json   # gloss-free signs of every sentence (docs/02_kien_truc.md)
+  plans: outputs/caf_improve/plans/{corpus}.json   # gloss-free signs of every sentence (docs/02_kien_truc.md), or the folder that scripts/make_sign_plans.py wrote: it also plans new sentences
+  evidence: null           # how surely every sign of a training clip is signed (train.tell_evidence); taken from the folder if `plans` is one
   more_plans: null         # signs of further sentences, {name: [sign, ...]}; made beforehand from the sentences alone
+  clear: usual             # networks that know evidence: how clearly to sign. usual = as each sign is in the training clips on average, or a number z
+  calm: false              # true: only the arms sign as clearly as that, the trunk as usual
   batch_size: 32           # at prediction
   stretch: 1.0             # factor on the clip lengths that the network tells; one number per corpus, set on validation
   train:                   # passed on to train.py

@@ -4,8 +4,9 @@ import numpy as np
 import pytest
 import torch
 
+from methods.articulator_flow.model import SignAnchorFlow, layout, loosen, owners
 from methods.chereme_anchor_flow.flow_llm import CheremeAnchorFlowLLM
-from methods.articulator_flow.model import SignAnchorFlow, layout, owners
+from slp.planning import SignPlanner, content_words
 
 TINY = dict(vocab_size=128, hidden_size=64, intermediate_size=128, num_hidden_layers=2, num_attention_heads=4, num_key_value_heads=2, max_position_embeddings=256, rms_norm_eps=1e-6)
 
@@ -195,19 +196,23 @@ def test_the_method_hands_over_the_plan_of_every_sentence_and_the_length_factor(
     from methods.articulator_flow.method import Method
 
     m, seen = Method.__new__(Method), {}
-    m.hparams, m.ctx, m.plans = dict(batch_size=2, stretch=1.1), SimpleNamespace(ckpt_dir=tmp_path / "checkpoints"), {"a/1": ["x"], "b": ["y", "z"]}
+    m.hparams, m.ctx, m.plans = dict(batch_size=2, stretch=1.1, clear="usual", calm=False), SimpleNamespace(ckpt_dir=tmp_path / "checkpoints"), {"a/1": ["x"], "b": ["y", "z"]}
 
-    def generator(inputs, plans, batch, stretch):
-        seen.update(plans=plans, stretch=stretch)
+    def generator(inputs, plans, batch, stretch, sure, calm):
+        seen.update(plans=plans, stretch=stretch, sure=sure, calm=calm)
         return [np.full((4, 133), k, np.float32) for k in range(len(inputs))]
 
     m.generator = generator
     out = m.predict([dict(name="b", text=""), dict(name="a/1", text="")])
-    assert seen == dict(plans=[["y", "z"], ["x"]], stretch=1.1)
+    assert seen == dict(plans=[["y", "z"], ["x"]], stretch=1.1, sure="usual", calm=False)
     kept = np.load(tmp_path / "predictions.npz")
     assert (kept["a__1"] == out[1]).all() and (kept["b"] == out[0]).all()
     with pytest.raises(KeyError):
         m.predict([dict(name="c", text="")])
+    SignPlanner("en_XX", "cpu", "words").save(tmp_path / "plans")  # a folder with a planner: the new sentence is planned from its text
+    m.planner = str(tmp_path / "plans")
+    m.predict([dict(name="c", text="The dog sleeps."), dict(name="b", text="")])
+    assert seen["plans"][0] == content_words("The dog sleeps.", "en_XX") != [] and seen["plans"][1] == ["y", "z"]
 
 
 def test_a_gap_leads_from_the_core_before_to_the_core_after():
@@ -306,6 +311,19 @@ def test_a_network_of_all_corpora_tells_the_same_name_apart_by_corpus():
     x = net.prototypes(sign, pieces, lang=lang)
     assert (x[0] - x[1]).abs().max() > 1e-3
     assert SignAnchorFlow(6, qwen_config=TINY).tongue is None  # a network of one corpus has no such weights
+
+
+def test_dropout_inside_the_language_model_is_for_training_only():
+    torch.manual_seed(0)
+    net = SignAnchorFlow(9, qwen_config=TINY).eval()
+    text, mask, lang, tok = batch()
+    y, t = torch.randn(2, 12, 128), torch.zeros(2, 12)
+    before = net.flow(text, mask, lang, y, t, tok)
+    loosen(net.qwen, 0.3)
+    assert torch.equal(net.flow(text, mask, lang, y, t, tok), before)
+    net.qwen.train()  # what is left of the network has dropouts of its own, still switched off
+    one, two = (net.flow(text, mask, lang, y, t, tok) for _ in range(2))
+    assert not torch.allclose(one, two, atol=1e-3) and one[0].isfinite().all()
 
 
 def test_a_state_without_3d_feedback_can_be_the_start():
