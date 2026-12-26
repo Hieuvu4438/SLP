@@ -111,6 +111,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--save-aligned", action="store_true")
     p.add_argument("--watch", type=int, default=0, help="> 0: about so many training clips are left out with all clips of their sentences, and the losses on them are printed: they show when a phase has become too long")
     p.add_argument("--watch-every", type=int, default=250)
+    p.add_argument("--keep-best", action="store_true", help="--watch: every phase hands on the averaged weights with the lowest loss on the clips left out, so a phase may be too long for a corpus but not harm it")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", type=Path, default=Path("outputs/caf_improve/ckpt"))
     return p
@@ -120,6 +121,8 @@ def train_network(a: argparse.Namespace) -> Path:
     """trains as the options say; returns the checkpoint"""
     if a.cascade and a.phases and not a.residual:
         raise SystemExit("--cascade: the forms of the signs are what the draft corrects (--residual)")
+    if a.keep_best and not a.watch:
+        raise SystemExit("--keep-best needs clips to --watch")
     if a.contrast and a.loss == "v23":
         raise SystemExit("--contrast belongs to --loss protocol or chain")
     if a.writes and a.evidence and not a.tell_evidence:
@@ -330,7 +333,7 @@ def train_network(a: argparse.Namespace) -> Path:
     if a.watch:
         print(f"{len(aside)} clips of {len({train['texts'][i] for i in aside})} sentences are left out and watched", flush=True)
     net.train()
-    t0, log = time.monotonic(), {}
+    t0, log, best = time.monotonic(), {}, None
     for step in range(a.aligned + a.rollout):
         roll = step >= a.aligned
         k, total = (step - a.aligned, a.rollout) if roll else (step, a.aligned)
@@ -351,7 +354,19 @@ def train_network(a: argparse.Namespace) -> Path:
             print(f"step {step + 1} " + " ".join(f"{n} {torch.stack(v).float().mean():.4f}" for n, v in log.items()) + f" ({time.monotonic() - t0:.0f} s, {torch.cuda.max_memory_allocated() / 1e9:.0f} GB)", flush=True)
             log = {}
         if a.watch and ((k + 1) % a.watch_every == 0 or k + 1 == total or (roll and not k)):
-            print(f"watch {step + 1} " + " ".join(f"{n} {v:.4f}" for n, v in watch(roll).items()) + f" ({time.monotonic() - t0:.0f} s)", flush=True)
+            seen = watch(roll)
+            print(f"watch {step + 1} " + " ".join(f"{n} {v:.4f}" for n, v in seen.items()) + f" ({time.monotonic() - t0:.0f} s)", flush=True)
+            now = sum(v for n, v in seen.items() if n != "error")
+            if a.keep_best and (best is None or now < best[0]):
+                best = now, step + 1, {n: q.cpu().clone() for n, q in ema.items()}
+        if best and k + 1 == total:
+            print(f"best after {best[1]} steps", flush=True)
+            with torch.no_grad():
+                for n, q in named:
+                    ema[n].copy_(best[2][n])
+                    q.copy_(best[2][n])
+            opt.state.clear()
+            best = None
         if a.save_aligned and step + 1 == a.aligned:
             save(a.out / a.corpus / f"{a.name}_aligned.pt")
     save(a.out / a.corpus / f"{a.name}.pt")
