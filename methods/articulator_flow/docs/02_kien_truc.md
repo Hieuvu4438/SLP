@@ -158,7 +158,7 @@ Về lý thuyết, nghiệm của loss này là trung bình có điều kiện `
 
 ## 2.8 Công thức đang thử: viết dáng, phác, hoàn thiện (`form1`)
 
-> Viết 27/12/2026, 02:55; loss sửa lúc 03:57. Mã đã xong và có test; **chưa có điểm**. Quy tắc nhận: vòng 55 trong nhật ký, tóm tắt ở docs/05.
+> Viết 27/12/2026, 02:55; loss sửa lúc 03:56. Mã đã xong và có test; **chưa có điểm**. Quy tắc nhận: vòng 55 trong nhật ký, tóm tắt ở docs/05.
 
 ```
 Câu văn ──► dãy ký hiệu
@@ -187,13 +187,13 @@ Câu văn ──► dãy ký hiệu
 | ④ Flow có phản hồi 3D | Sửa sai lệch chỉ thấy được trên cơ thể 3D | Tắt phản hồi: Body +0,71, Hand +0,82 (CSL, 3.8f) |
 | Một đồng hồ cho cả bốn luồng | Bỏ lịch thô-đến-mịn | Tắt lịch này ở `residual` không đổi điểm nào (3.8f) |
 
-**Loss.** Pha 1 chỉ có bình phương tối thiểu trên latent: dáng, bản phác, flow, cộng độ dài. Pha 2 thêm hai số hạng, chấm cơ thể 3D sau đủ sáu bước (`--loss chain --size 1`, vòng 48d):
+**Loss.** Pha 1 chỉ có bình phương tối thiểu trên latent: dáng, bản phác, flow, cộng độ dài. Pha 2 thêm hai số hạng, chấm cơ thể 3D sau đủ sáu bước (`--loss shape --size 1`, vòng 48e):
 
-- **Sai số theo chuỗi cánh tay:** cánh tay so từ hông, hướng lòng bàn tay so bằng góc, ngón tay so trong hệ trục của lòng bàn tay; một đường DTW cho cả người. Mỗi phần chia cho khoảng cách giữa hai câu bất kỳ, nên ba phần cân nhau mà không cần hệ số. Lý do đo từng bộ phận từ bộ phận mang nó: học thẳng DTW-JPE thì mạng **gập ngón tay lại** ở những chỗ không chắc hướng lòng bàn tay (vòng 48).
+- **Sai số của bài toán, mỗi bàn tay chấm hai lần:** Body + ½ mỗi bàn tay, ba đường DTW riêng, đúng như DTW-JPE. Trên đường của mình, mỗi bàn tay được so một lần *như nhìn thấy* và một lần *sau khi xoay hai lòng bàn tay trùng nhau*. Lý do: học thẳng DTW-JPE thì mạng **gập ngón tay lại** ở những chỗ không chắc hướng lòng bàn tay (vòng 48); lần so thứ hai làm việc gập ngón không còn lợi.
 - **Cỡ của động tác:** bình phương log tỉ số giữa độ trải của chuyển động sinh và thật trên cả clip, trung bình của sáu phần động. Lý do: mọi sai số khoảng cách đều thưởng cho động tác nhỏ lại khi không chắc (vòng 48, 48b). Số hạng này chỉ giữ *tổng lượng cử động*, còn sai số quyết định cử động đi đâu.
 
 Hai số hạng đều ở đơn vị tự nhiên nên hệ số đặt là 1, chọn trước khi chạy. Loss của V23 (khoảng 25 hệ số) chạy từ cùng điểm xuất phát, làm hàng đối chứng (`form1_v23loss`); nếu loss mới không đạt thì dùng nó.
-Đã thử và bỏ: trừ một phần sai số tới clip của câu khác (`--contrast`, vòng 48b).
+Đã thử và bỏ: trừ một phần sai số tới clip của câu khác (`--contrast`, vòng 48b); chỉ chấm từng bộ phận từ bộ phận mang nó (`--loss chain`, vòng 48c: ngón tay đúng hơn nhưng Hand kém 0,20).
 
 **Không có hệ số riêng cho từng bộ.** Độ dài học bằng loss Poisson, nghiệm là trung bình nên tổng độ dài sinh ra bằng tổng độ dài thật. Lịch train tính bằng lượt qua dữ liệu (`--passes 10 1`). Khoảng 256 clip train được để riêng cùng mọi clip của câu đó; mỗi pha chuyển tiếp bộ trọng số tốt nhất trên các clip này (`--watch 256 --keep-best`), nên bộ nào học thuộc sớm thì tự dừng sớm. Validation của bộ dữ liệu không dùng để dừng.
 

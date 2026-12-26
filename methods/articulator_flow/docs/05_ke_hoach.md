@@ -1,6 +1,6 @@
 # 5. Kế hoạch
 
-Cập nhật 27/12/2026, 03:57. Mỗi lúc một tiến trình GPU, chạy lần lượt. Quy tắc đầy đủ và giờ viết: `docs/caf_sign_improve/01_vong_nghien_cuu.md`.
+Cập nhật 27/12/2026, 03:56. Mỗi lúc một tiến trình GPU, chạy lần lượt. Quy tắc đầy đủ và giờ viết: `docs/caf_sign_improve/01_vong_nghien_cuu.md`.
 
 ## 5.1 Đích của đợt này
 
@@ -10,7 +10,7 @@ Một phương pháp, **một công thức train cho cả ba bộ**, không có 
 |---|---|---|---|
 | Kho mẫu ký hiệu (bảng trung bình latent, ngưỡng 5 clip, bỏ clip đang học) | Dễ bị coi là truy hồi | Mạng tự viết dáng từ tên ký hiệu và độ chắc là từ đó được ký, `--writes --tell-evidence` | 50, 51 |
 | Qwen chạy sáu lần, lịch thô-đến-mịn | Lịch này thừa trên CSL (vòng 40); Qwen sáu lần tốn thời gian | Qwen phác một lần, flow bốn luồng hoàn thiện, `--cascade together` | 53, 55 |
-| Loss pha 2 của V23, khoảng 25 hệ số đặt tay | Không ai kiểm được từng hệ số | Hai số hạng ở đơn vị tự nhiên: sai số theo chuỗi cánh tay và cỡ của động tác, `--loss chain --size 1` | 48c, 48d |
+| Loss pha 2 của V23, khoảng 25 hệ số đặt tay | Không ai kiểm được từng hệ số | Hai số hạng: sai số của bài toán với mỗi bàn tay chấm hai lần, và cỡ của động tác, `--loss shape --size 1` | 48c–48e |
 | Khởi tạo từ V23 riêng từng bộ (sáu chặng train) | Khó giải thích | Checkpoint chung ba bộ, chỉ học flow matching | 49a |
 | Loss độ dài 5 hệ số, rồi nhân hệ số riêng từng bộ | Độ dài bị ngắn khi train tiếp | Loss Poisson, không hệ số, `--clip-length poisson` | 52b |
 | Số bước cố định: 13,5 / 5,2 / 3,1 lượt qua dữ liệu | PHOENIX học quá, CSL và How2Sign học thiếu | Theo lượt, tự dừng bằng loss trên câu train để riêng, `--passes --watch --keep-best` | 43, 53, 54 |
@@ -20,8 +20,8 @@ Một phương pháp, **một công thức train cho cả ba bộ**, không có 
 | Lượt | Quy tắc, đã viết trước |
 |---|---|
 | `contrast` trên CSL (vòng 48b): sai số bài toán, trừ 1/4 sai số tới câu khác | **Trượt**: biên độ 0,72, bộ đọc −1,7 (docs/03, 3.9) |
-| `chain` trên CSL (vòng 48c): sai số theo chuỗi cánh tay, cũng trừ 1/4 | Body ≤ 5,275, Hand ≤ 6,784; nội dung không giảm quá 0,5; biên độ tay phải ≥ 0,771; tầm với ngón ≥ 98 %; sai số theo chuỗi không hơn `residual` quá 0,003 |
-| `form1` và `form1_v23loss` trên CSL, từ cùng một pha 1 (vòng 48d): chọn loss | Dùng loss mới nếu `form1` đạt vòng 55 và không kém bản kia quá 0,03 ở Body hay Hand, hoặc quá 1 điểm ở cả hai thước nội dung |
+| `chain` trên CSL (vòng 48c): sai số theo chuỗi cánh tay, cũng trừ 1/4 | **Trượt**: Hand 6,978 (+0,20), biên độ 0,71; ngón tay thì đúng hơn (docs/03, 3.9) |
+| `form1` và `form1_v23loss` trên CSL, từ cùng một pha 1 (vòng 48e): chọn loss | Dùng loss mới nếu `form1` đạt vòng 55 và không kém bản kia quá 0,03 ở Body hay Hand, hoặc quá 1 điểm ở cả hai thước nội dung |
 | `form1` trên CSL: đủ công thức mới (vòng 55) | Ở z = "như thường": Body ≤ 5,295, Hand ≤ 6,804; nội dung không giảm quá 1; biên độ ≥ 0,771; tầm với ≥ 98 %; tổng độ dài tự đoán 0,95–1,05. *Tốt hơn* nếu sai số theo chuỗi giảm ≥ 0,01 hoặc gần/xa hơn ≥ 1 điểm ở ít nhất hai trong ba góc nhìn |
 | `form1` trên PHOENIX (seed 1, rồi 0) và How2Sign | Vòng 51b |
 | Trượt vòng 55 thì tách | (i) Qwen sáu lần; (ii) không báo z; (iii) khởi tạo từ V23 |

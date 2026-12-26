@@ -1838,3 +1838,24 @@ Pha 1 không phụ thuộc loss pha 2 nên chạy tách (`form1_a`), sau đó ph
 **Chạy ở đâu.** Không chạy thêm trên kiến trúc cũ. Pha 2 của công thức mới chạy hai lần từ cùng checkpoint `form1_a`: `form1` với loss này và `form1_v23loss` với loss của V23 (đồng thời là hàng ablation).
 **Quy tắc.** Dùng loss mới nếu `form1` đạt quy tắc vòng 55 và không kém `form1_v23loss` quá 0,03 ở Body hay Hand, hoặc quá 1 điểm ở cả hai thước nội dung. Không thì dùng loss của V23. Nếu `chain` (c = 0,25) bất ngờ đạt đủ quy tắc 48c thì chạy thêm bản đó trên công thức mới.
 
+## Kết quả vòng 48c: `chain` (c = 0,25) trên CSL (27/12, 04:07–04:10; validation, 1 seed) → **không đạt**
+
+| | `residual` | `contrast` | `chain` | Ngưỡng |
+|---|---:|---:|---:|---:|
+| Body | 5,265 | 5,243 | 5,273 (+0,007 [−0,021; 0,034]) | ≤ 5,275 ✓ |
+| Hand | 6,774 | 6,781 | **6,978** (+0,204 [0,170; 0,238]) | ≤ 6,784 ✗ |
+| Hình học / bộ đọc % | 45,2 / 45,1 | 43,6 / 43,5 | 44,6 (−0,7) / 43,7 (−1,5) | ✗ |
+| Biên độ tay trái / phải | 1,01 / 0,80 | 0,85 / 0,72 | 0,84 / **0,71** | phải ≥ 0,771 ✗ |
+| Tầm với ngón phải % | 98,9 | 95,5 | **99,4** | ≥ 98 ✓ |
+| Sai số từng phần (cánh tay / lòng bàn tay / ngón / chung) | 0,649 / 0,652 / 0,633 / 0,644 | 0,642 / 0,653 / 0,649 / 0,648 | 0,644 / 0,648 / **0,620** / **0,637** (−0,007 [−0,011; −0,003]) | ≤ 0,647 ✓ |
+
+- **Hai điều dự đoán trước đều đúng**: biên độ quanh 0,72 (được 0,71) và ngón tay duỗi lại (99,4 %). Điều **không** lường trước: Hand kém 0,20.
+- Vì sao: `chain` không còn nhìn bàn tay như bộ chấm nhìn (vị trí khớp từ cổ tay, trục của phòng, mỗi tay một đường riêng). Hình ngón tay đúng hơn, nhưng vị trí khớp tay trái xa hơn (41,4 → 44,2 mm) và lòng bàn tay trái lệch hơn (31,9° → 33,4°).
+- Vậy bỏ một trong hai cách nhìn đều hỏng: chỉ nhìn từ cổ tay thì gập ngón, chỉ nhìn từ lòng bàn tay thì mất vị trí.
+
+## Vòng 48e. Mỗi bàn tay được chấm hai lần (viết 27/12, 04:16, trước khi pha 2 của `form1` chạy)
+
+**Đổi so với 48d.** `form1` không dùng `--loss chain` nữa mà dùng `--loss shape`: đúng sai số của bài toán (Body, hai bàn tay, ba đường riêng), nhưng trên đường của mình mỗi bàn tay được so hai lần, *như nhìn thấy* và *sau khi xoay hai lòng bàn tay trùng nhau*, cùng đơn vị 10 cm. Lý do đổi là kết quả 48c ở trên; lúc đổi chưa có điểm nào của `form1`.
+**Kiểm trước khi train** (`audit/bend.py`, CSL, 200 clip, kéo ngón tay của `residual` về phía cổ tay): cách nhìn của bộ chấm muốn ngón co lại (× 0,96 tay trái, × 0,94 tay phải); cách nhìn từ lòng bàn tay thì không (× 0,99); tổng hai cách thấp nhất ở đúng × 1,00 trong các mức đã thử. Số hạng cỡ: trọng số giữ được cỡ hiện tại của `residual` là 0,95 với loss này (0,74 với sai số bài toán, 0,82 với `chain`), nên **giữ trọng số 1**.
+**Quy tắc: như 48d**, thay `chain` bằng `shape`: dùng loss mới nếu `form1` đạt vòng 55 và không kém `form1_v23loss` quá 0,03 ở Body hay Hand, hoặc quá 1 điểm ở cả hai thước nội dung. Không thì dùng loss của V23.
+**Dự đoán:** biên độ tay phải 0,78–0,88, tầm với ngón ≥ 98 %, Body và Hand cách `form1_v23loss` dưới 0,05.
