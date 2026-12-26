@@ -1859,3 +1859,20 @@ Pha 1 không phụ thuộc loss pha 2 nên chạy tách (`form1_a`), sau đó ph
 **Kiểm trước khi train** (`audit/bend.py`, CSL, 200 clip, kéo ngón tay của `residual` về phía cổ tay): cách nhìn của bộ chấm muốn ngón co lại (× 0,96 tay trái, × 0,94 tay phải); cách nhìn từ lòng bàn tay thì không (× 0,99); tổng hai cách thấp nhất ở đúng × 1,00 trong các mức đã thử. Số hạng cỡ: trọng số giữ được cỡ hiện tại của `residual` là 0,95 với loss này (0,74 với sai số bài toán, 0,82 với `chain`), nên **giữ trọng số 1**.
 **Quy tắc: như 48d**, thay `chain` bằng `shape`: dùng loss mới nếu `form1` đạt vòng 55 và không kém `form1_v23loss` quá 0,03 ở Body hay Hand, hoặc quá 1 điểm ở cả hai thước nội dung. Không thì dùng loss của V23.
 **Dự đoán:** biên độ tay phải 0,78–0,88, tầm với ngón ≥ 98 %, Body và Hand cách `form1_v23loss` dưới 0,05.
+
+## Hai phép đo phụ trong lúc chờ (27/12, 04:20–04:30)
+
+**Ảnh của `chain`** (`outputs/caf_improve/review/csl_chain_vs_residual`, chọn clip theo quy tắc định sẵn): nhìn bằng mắt gần như giống `residual`. Cả hai bản đều đưa bàn tay phẳng chung chung ở những ký hiệu mà dãy không chắc. Theo từng bộ phận trên 1.077 clip, `chain` chọn dáng bàn tay đúng hơn (tay phải 22,9 → 25,0 %, tay trái 27,5 → 28,7 %) và cổ tay trái gần hơn (11,4 → 10,5 cm), nhưng tốc độ cổ tay chỉ còn 0,49 / 0,45 của người thật (`residual` 0,66 / 0,83). Vậy phần Hand kém đi không phải do ngón tay.
+
+**Dãy ký hiệu trên CSL sai ở đâu** (so với gloss của validation, chỉ để chẩn đoán; gloss không vào mô hình):
+
+| | |
+|---|---:|
+| Ký hiệu thật / ký hiệu được lập | 8.173 / 7.338 |
+| Tìm thấy, không kể thứ tự | 56,7 % |
+| Tìm thấy, đúng thứ tự | 51,9 % |
+| Ký hiệu bị thiếu mà mạng đã biết tên | 98 % của 3.537 |
+| Ký hiệu bị thiếu mà từ đó có ngay trong câu | 23 % |
+| Cả dãy đúng hoàn toàn | 1,2 % |
+
+Vậy thiếu sót nằm ở **chọn ký hiệu cho câu**, không phải ở từ vựng hay cách vẽ. Dãy đúng thì Hand còn 5,721 (vòng 15b), nhưng bộ lập dãy học từ gloss thật cũng chỉ lấy được −0,069 (vòng 16), nên hướng này cần kiến thức ngoài 6.578 câu train, không phải mạng lớn hơn.
