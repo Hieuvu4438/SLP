@@ -61,6 +61,15 @@ def sign_levels(start: Tensor, end: Tensor, item: Tensor, tok: Tensor) -> Tensor
     return torch.where(first, 0, torch.where((u - 0.5).abs() <= 0.3, 1, 2))
 
 
+def loosen(qwen: nn.Module, p: float) -> None:
+    """dropout on the attention weights and on both branches of every layer. Qwen was pretrained without any, on far more text
+    than there are signed sentences"""
+    for layer in qwen.layers:
+        layer.self_attn.attention_dropout = p
+        layer.self_attn.register_forward_hook(lambda m, _, out: (F.dropout(out[0], p, m.training), *out[1:]))
+        layer.mlp.register_forward_hook(lambda m, _, out: F.dropout(out, p, m.training))
+
+
 def clarity(evidence: Tensor) -> Tensor:
     """evidence z of every item, nan = not known -> what a network is shown of it [..., 3]"""
     z = evidence.nan_to_num().clamp(-3, 5) / 3

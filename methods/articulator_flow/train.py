@@ -31,7 +31,7 @@ from .language import (
     sample_staggered_training_times,
 )
 from .losses import another, chain_loss, chance, count_loss, direct_loss, protocol_loss, size_loss
-from .model import SignAnchorFlow, layout, sign_levels
+from .model import SignAnchorFlow, layout, loosen, sign_levels
 from .objectives import chereme_bound_soft_dtw_divergence, full_orientation_envelope_loss
 from .plans import GAP, RARE, SignBook, signers
 from .prototypes import Uses, bridge
@@ -85,6 +85,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--start", type=Path, default=None, help="checkpoint of this module to go on from; one of all corpora may go on with a single one")
     p.add_argument("--batch", type=int, nargs=2, default=(32, 12))
     p.add_argument("--lr", type=float, nargs=2, default=(9e-5, 3e-4), help="transformer, other parts")
+    p.add_argument("--loose", type=float, default=0.0, help="dropout inside the language model, which has none of its own")
     p.add_argument("--flow", type=float, default=0.3, help="weight of flow matching in the rollout phase")
     p.add_argument("--envelope", type=float, default=0.12)
     p.add_argument("--loss", choices=("v23", "protocol", "shape", "chain"), default="v23", help="rollout phase: V23's coupled soft-DTW, dynamics and envelope losses; only the DTW-JPE of the benchmark; the same with a second look at every hand, both palms turned alike; or arms, palm directions and finger shapes on one path, each in units of the distance between two sentences")
@@ -189,6 +190,8 @@ def train_network(a: argparse.Namespace) -> Path:
     if a.residual and not a.start:
         torch.nn.init.zeros_(net.out_head[-1].weight)
         torch.nn.init.zeros_(net.out_head[-1].bias)
+    if a.loose:
+        loosen(net.qwen, a.loose)
     feel = make_proprio_feedback_fn(codec, scale, fk)
     named = [(n, q) for n, q in net.named_parameters() if q.requires_grad]
     ema = {n: q.detach().clone() for n, q in named}
