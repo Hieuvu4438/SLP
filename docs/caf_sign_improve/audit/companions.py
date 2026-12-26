@@ -1,5 +1,7 @@
-"""The companions of DTW-JPE from the official module (src/slp/evaluation/metrics.py) on stored validation outputs. (CPU)
-usage: companions.py <corpus> <clips or 0> <output> ...   (names as in parts.outputs)"""
+"""DTW-JPE and its companions from the official module (src/slp/evaluation/metrics.py) on stored validation outputs. (CPU)
+usage: companions.py <corpus> <clips or 0> <output> ...   (names as in parts.outputs)
+All outputs are scored on the clips that they have in common. "other signer" = the clip of another person who signs the same sentence:
+what a human gets on these measures, on the sentences that two people signed."""
 
 import sys
 
@@ -9,7 +11,7 @@ from parts import outputs
 
 from slp.evaluation import evaluate
 
-NAMES = ["length_ratio", "wrist_range_left", "wrist_range_right", "part_error_arms", "part_error_palms", "part_error_fingers", "part_error_all", "nearness_body", "nearness_arms", "nearness_hands"]
+NAMES = ["soke_dtw_jpe_body", "soke_dtw_jpe_hand", "length_ratio", "wrist_range_left", "wrist_range_right", "part_error_arms", "part_error_palms", "part_error_fingers", "part_error_all", "nearness_body", "nearness_arms", "nearness_hands"]
 c, many, names = sys.argv[1], int(sys.argv[2]), sys.argv[3:]
 va = split(c)
 Z = {n: outputs(c, n, va) for n in names}

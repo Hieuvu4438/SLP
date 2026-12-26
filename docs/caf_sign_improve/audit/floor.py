@@ -13,19 +13,8 @@ from collections import defaultdict
 import numpy as np
 import torch
 
-c = sys.argv[1] if len(sys.argv) > 1 else "csl"
-pairs = int(sys.argv[2]) if len(sys.argv) > 2 else 4000
-d = torch.load(f"outputs/chereme_anchor_flow/v20/cache_caget/{c}/train.pt", map_location="cpu", weights_only=True)
-plan = json.load(open(f"outputs/caf_improve/plans/{c}.json"))["train"]
 part = torch.tensor([1.0] * 32 + [1.5] * 32 + [1.35] * 32 + [1.35] * 32)
 part = part / part.mean()
-Y = [y.float() for y in d["y"]]
-mean = torch.cat(Y).mean(0)
-home = defaultdict(list)
-for i, t in enumerate(d["texts"]):
-    home[t].append(i)
-home = [q for q in home.values() if len(q) > 1]
-rng = np.random.default_rng(0)
 
 
 def at(y, t):
@@ -68,24 +57,36 @@ def warp(a, b, p, q):
     return np.interp(np.arange(n) + 0.5, x, y) - 0.5
 
 
-rows = defaultdict(list)
-for k in rng.choice(len(home), pairs):
-    i, j = rng.choice(home[k], 2, replace=False)
-    a, b, p, q = Y[i], Y[j], plan[d["names"][i]], plan[d["names"][j]]
-    if len(a) < 3 or len(b) < 3:
-        continue
-    line = np.linspace(0, len(b) - 1, len(a))
-    known = warp(a, b, p, q) if p and q else line
-    e = {"mean motion": a - mean, "other person, same total length": a - at(b, line), "other person, same sign borders": a - at(b, known)}
-    x = Y[home[rng.integers(len(home))][0]]
-    e["other sentence"] = a - at(x, np.linspace(0, len(x) - 1, len(a)))
-    for name, v in e.items():
-        s = (v.square() * part)
-        rows[name].append([float(s.mean()) * len(a), len(a), *[float(s[:, u : u + 32].mean() / part[u]) * len(a) for u in (0, 32, 64, 96)]])
-print(f"{c}: {len(rows['mean motion'])} pairs; mean squared difference per token, weighted as the loss; then trunk+face, arms, left hand, right hand (unweighted)")
-for name, v in rows.items():
-    v = np.array(v)
-    w = v.sum(0)
-    r = w / w[1]
-    half = 0.5 if "person" in name else 1.0
-    print(f"  {name:36s} {r[0]:.3f}" + (f"  -> variance between people {half * r[0]:.3f}" if half < 1 else "") + "   by stream " + " ".join(f"{half * r[k]:.3f}" for k in (2, 3, 4, 5)))
+if __name__ == "__main__":
+    c = sys.argv[1] if len(sys.argv) > 1 else "csl"
+    pairs = int(sys.argv[2]) if len(sys.argv) > 2 else 4000
+    d = torch.load(f"outputs/chereme_anchor_flow/v20/cache_caget/{c}/train.pt", map_location="cpu", weights_only=True)
+    plan = json.load(open(f"outputs/caf_improve/plans/{c}.json"))["train"]
+    Y = [y.float() for y in d["y"]]
+    mean = torch.cat(Y).mean(0)
+    home = defaultdict(list)
+    for i, t in enumerate(d["texts"]):
+        home[t].append(i)
+    home = [q for q in home.values() if len(q) > 1]
+    rng = np.random.default_rng(0)
+    rows = defaultdict(list)
+    for k in rng.choice(len(home), pairs):
+        i, j = rng.choice(home[k], 2, replace=False)
+        a, b, p, q = Y[i], Y[j], plan[d["names"][i]], plan[d["names"][j]]
+        if len(a) < 3 or len(b) < 3:
+            continue
+        line = np.linspace(0, len(b) - 1, len(a))
+        known = warp(a, b, p, q) if p and q else line
+        e = {"mean motion": a - mean, "other person, same total length": a - at(b, line), "other person, same sign borders": a - at(b, known)}
+        x = Y[home[rng.integers(len(home))][0]]
+        e["other sentence"] = a - at(x, np.linspace(0, len(x) - 1, len(a)))
+        for name, v in e.items():
+            s = (v.square() * part)
+            rows[name].append([float(s.mean()) * len(a), len(a), *[float(s[:, u : u + 32].mean() / part[u]) * len(a) for u in (0, 32, 64, 96)]])
+    print(f"{c}: {len(rows['mean motion'])} pairs; mean squared difference per token, weighted as the loss; then trunk+face, arms, left hand, right hand (unweighted)")
+    for name, v in rows.items():
+        v = np.array(v)
+        w = v.sum(0)
+        r = w / w[1]
+        half = 0.5 if "person" in name else 1.0
+        print(f"  {name:36s} {r[0]:.3f}" + (f"  -> variance between people {half * r[0]:.3f}" if half < 1 else "") + "   by stream " + " ".join(f"{half * r[k]:.3f}" for k in (2, 3, 4, 5)))
