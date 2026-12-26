@@ -1,0 +1,1646 @@
+# Cải tiến V23: nhật ký các vòng nghiên cứu
+
+Bắt đầu 25/12/2026. V23 (`methods/chereme_anchor_flow/`) giữ nguyên. Mã mới nay nằm ở `methods/articulator_flow/` (chuyển ngày 25/12, 16:25); mọi chỗ ghi `sign_anchor/` ở dưới là thư mục cũ của cùng mã đó. Báo cáo tổng hợp: `methods/articulator_flow/docs/`.
+Mọi số ở đây đo trên validation, một seed, độ dài clip lấy đúng của V23 trừ khi ghi khác. Chưa đụng tới test.
+
+## Vòng 1. Thành phần nào của V23 đang có tác dụng?
+
+**Cách đo.** Tắt từng phần lúc sinh, cùng checkpoint, cùng nhiễu, cùng độ dài. Mạng đã được train với các phần này, nên mức giảm là
+cận trên của đóng góp. Script: `audit/switches.py`.
+
+| Tắt phần nào | PHOENIX Body / Hand / ký hiệu % | CSL Body / Hand / ký hiệu % | Kết luận |
+|---|---|---|---|
+| Không tắt gì (V23) | 4,696 / 6,184 / 25,9 | 5,273 / 6,976 / 22,3 | |
+| Pha từ vựng | 4,703 / 6,186 / 25,2 | 5,281 / 6,991 / 22,1 | **Bỏ** |
+| Nhiễu ban đầu (đặt bằng 0) | 4,702 / 6,178 / 25,9 | 5,270 / 6,963 / 22,6 | Không có tác dụng |
+| CFG 1,5 thay vì 1 | 4,715 / 6,201 / 26,7 | 5,282 / 6,994 / 23,1 | **Bỏ** |
+| 12 bước thay vì 6 | 4,701 / 6,186 / 25,3 | 5,270 / 6,981 / 22,1 | Giữ 6 bước |
+| Lịch so le (đổi sang đều) | 4,832 / 6,335 / 25,5 | 5,439 / 7,172 / 20,6 | Giữ |
+| Phản hồi 3D | 4,718 / 6,264 / 19,2 | 5,491 / 7,475 / 11,2 | **Giữ** |
+| Chỉ 1 bước | 4,517 / 6,540 / 10,1 | 5,341 / 7,453 / 8,4 | Sáu bước mới có nội dung |
+
+Ký hiệu: tỷ lệ gloss đúng mà bộ đọc `judge` nhận ra, chuyển động thật đạt 68 / 72 %. How2Sign chưa đo.
+
+**Phát hiện.** Nhiễu bằng 0 cho cùng kết quả, nên V23 không lấy mẫu: nó là một phép hồi quy sáu bước, mỗi bước tự nhìn lại tư thế 3D của mình.
+Hai phần làm nên V23 là phản hồi 3D và lịch từ thô tới mịn.
+
+**Tư thế nền trên How2Sign** (`audit/base.py`, 500 clip). Tư thế trung bình theo thời gian của V23 lệch tham chiếu 3,26 cm, xa hơn cả tư thế
+trung bình của tập train (2,92 cm). Thay nền của V23 bằng trung vị train, giữ nguyên chuyển động: Body 6,41 → 6,08. PHOENIX và CSL thì ngược lại,
+nền của V23 tốt hơn (4,70 so với 4,79 và 5,22 so với 5,59). Trên How2Sign, V23 đoán một thứ câu văn không cho biết.
+
+## Vòng 2. Neo token vào ký hiệu thay vì vào vị trí chia hết cho 4
+
+**Quan sát.** V23 mất nội dung ở bước từ câu sang latent: codec giữ 72 % ký hiệu, bản sinh chỉ còn 26 % (PHOENIX) và 23 % (CSL).
+V23 không biết ký hiệu nào nằm ở đâu. Neo của nó cách đều 4 token. Pha từ vựng của nó đi theo thứ tự câu nói.
+
+**Giả thuyết.** Khi mỗi token chuyển động biết mình thuộc ký hiệu nào và đang ở đâu trong ký hiệu đó, bài toán trở thành hồi quy đã căn giờ.
+Flow matching thường khi đó dạy được nội dung mà các loss DTW không dạy được.
+
+**Thay đổi duy nhất.** Transformer đọc `[câu | dãy ký hiệu]` một lượt, cho ra số token của từng ký hiệu, rồi cộng vào mỗi token chuyển động
+trạng thái của ký hiệu chứa nó cùng vị trí trong ký hiệu. Lớp ra khởi tạo bằng 0, nên bước 0 trùng V23 (có test).
+Dãy ký hiệu không dùng gloss: từ nội dung của câu (PHOENIX, How2Sign), tên tự tìm từ chuyển động lặp lại (CSL).
+
+**Đối chứng.** `plain`: cùng mã, cùng khởi tạo từ V23, cùng lịch và loss, không có dãy ký hiệu.
+Cả hai nhánh bỏ: đẩy xa hai mẫu, bộ đọc tương phản, pha từ vựng, CFG. So `plain` với `b1hot` (loss đầy đủ của V23, cùng mức lr) cho biết các phần đó có cần không.
+
+**Quy tắc quyết định, viết trước khi chạy (25/12, 02:19).**
+- Giữ neo nếu trên **cả** PHOENIX và CSL: ký hiệu nhận ra tăng ≥ 10 điểm so với `plain`, và Body, Hand không xấu hơn `plain` quá 0,05 / 0,10.
+- Neo chỉ có tác dụng qua nội dung nếu đưa dãy ký hiệu của câu khác thì số ký hiệu đúng phải rơi mạnh.
+- Bỏ hẳn các loss phụ nếu `plain` không thua `b1hot` quá 0,05 Body, 0,05 Hand và 1 điểm ký hiệu.
+
+**Kết quả CSL** (validation, 1.077 clip, so ghép cặp với V23, 95 %).
+
+| Bản | Body | Hand | Ký hiệu % |
+|---|---:|---:|---:|
+| V23 | 5,274 | 6,976 | 22,2 |
+| Có neo | **5,231** (−0,042 [−0,074, −0,009]) | **6,815** (−0,161 [−0,208, −0,113]) | **35,5** (+13,2 [+12,3, +14,2]) |
+| Có neo, dãy ký hiệu của câu khác | 5,551 | 7,438 | 17,1 |
+| Có neo, chỉ flow matching căn giờ, chưa rollout | 5,843 | 7,274 | 34,3 |
+
+Biên độ tay phải 0,786 (V23: 0,789), độ dài bằng nhau. Nội dung đi qua neo: đổi dãy ký hiệu thì mất một nửa.
+Nội dung có ngay sau bước flow matching căn giờ. Rollout với DTW mang lại hình học, gần như không thêm nội dung.
+So với một người ký thật khác của cùng câu (560 clip): hình tay phải đúng 19,0 → 22,4 % (người thật 33,4), lòng bàn tay phải lệch 53,6 → 51,3°
+(người thật 45,2). Khuỷu và cổ tay không đổi. Video (`outputs/caf_improve/look`): 胖, 不 rõ hơn, nhưng ở câu 697 hai ký hiệu cuối 哪, 买 nhập vào nhau.
+
+**Kết quả PHOENIX** (519 clip). Có neo: Body 4,723 (+0,027 [−0,016, +0,069]), Hand 6,241 (+0,057 [+0,010, +0,104]), ký hiệu 35,2 % (+9,3 [+7,8, +10,9]).
+Dãy ký hiệu của câu khác: 4,829 / 6,385 / 27,5 %. Đối chứng `plain` trên PHOENIX: xem mục "Đối chứng PHOENIX" ở dưới.
+
+**Đối chứng không neo, CSL** (`plain`): 5,247 / 6,901 / 24,6 %. So với nó, neo cho Body −0,015 [−0,049, +0,018], Hand −0,086 [−0,133, −0,036],
+ký hiệu **+10,9 [+9,9, +11,9]**: đạt quy tắc trên CSL. `plain` không thua `b1hot` (5,232 / 6,880, loss đầy đủ của V23), nên **bỏ được** loss đẩy xa,
+bộ đọc tương phản và pha từ vựng trên CSL.
+
+**Trần của phần sinh** (`audit/ceiling.py`, 300 câu **train**). Đưa cho mạng đúng dãy ký hiệu của chính clip đó:
+
+| Ký hiệu % (judge) | CSL | PHOENIX |
+|---|---:|---:|
+| Chuyển động thật | 90,1 | 84,4 |
+| V23 | 31,6 | 24,9 |
+| Đúng dãy, đúng khung giờ | 47,2 | 31,8 |
+| Đúng dãy, khung giờ do mạng đoán | 48,5 | 31,9 |
+| Dãy do bộ lập dãy chưa thấy câu này đoán | 39,7 | (không cần đoán) |
+
+**Phát hiện.** Ngay trên câu đã học, với dãy ký hiệu và giờ giấc đúng, mạng chỉ thể hiện được một nửa (CSL) hoặc một phần ba (PHOENIX).
+Phần sinh chuyển động là chỗ nghẽn lớn hơn phần lập dãy. Đoán giờ không làm mất gì.
+
+## Vòng 3. Người ký là yếu tố câu văn không cho biết
+
+**Quan sát.** Nền tư thế quyết định Body (nền đúng: 5,22 → 4,58 trên CSL, 6,41 → 4,49 trên How2Sign). Câu văn không cho biết ai ký.
+**Giả thuyết.** Nói cho mạng biết người ký lúc train thì phần còn lại dễ học hơn. Lúc sinh không ai được chỉ định: dùng nhãn "không ai", hoặc
+trung bình ước lượng của 8 người ký ở mỗi bước.
+**Quy tắc quyết định, viết trước khi chạy (25/12, 03:51).** So với bản có neo, trên cả PHOENIX và CSL: Body giảm ≥ 0,08, ký hiệu không giảm quá
+1 điểm, biên độ tay phải không giảm quá 0,03. Biên độ giảm nhiều hơn nghĩa là điểm đến từ hồi quy về trung bình, và bị loại.
+
+**Kết quả PHOENIX** (so với bản có neo).
+
+| Lúc sinh | Body | Hand | Ký hiệu % | Biên độ tay phải |
+|---|---:|---:|---:|---:|
+| Có neo, không biết người ký | 4,723 | 6,241 | 35,2 | 0,828 |
+| Nhãn "không ai" | 4,675 (−0,048) | 6,191 (−0,051) | 36,9 (+1,7) | 0,847 |
+| Trung bình 8 người ký, cả 6 bước | 4,597 (−0,125) | 6,156 (−0,085) | 36,6 (+1,4) | 0,785 (−0,043) |
+
+Theo quy tắc, **cả hai cách đều chưa đạt**: cách đầu thiếu Body, cách sau vượt mức giảm biên độ cho phép. Không nới ngưỡng.
+**Biến thể 3b, viết trước khi có số (25/12, 07:43).** Tư thế được định ở các bước thô, nên chỉ lấy trung bình người ký ở 3 bước đầu, 3 bước sau theo
+nhãn "không ai". Chỉ thử một giá trị này. Quy tắc giữ nguyên như trên, và phải đạt trên cả hai bộ.
+
+**Kết quả CSL và biến thể 3b** (so với bản có neo).
+
+| Lúc sinh | CSL Body / Hand / ký hiệu | CSL biên độ phải | PHOENIX Body / Hand / ký hiệu | PHOENIX biên độ phải |
+|---|---|---:|---|---:|
+| Có neo | 5,231 / 6,815 / 35,5 | 0,786 | 4,723 / 6,241 / 35,2 | 0,828 |
+| Nhãn "không ai" | 5,245 / 6,794 / 36,0 | 0,786 | 4,675 / 6,191 / 36,9 | 0,847 |
+| Trung bình 8 người, cả 6 bước | 5,223 / 6,792 / 36,2 | 0,736 | 4,597 / 6,156 / 36,6 | 0,785 |
+| Trung bình 8 người, 3 bước đầu (3b) | 5,243 / 6,791 / 36,2 | 0,786 | 4,675 / 6,187 / 36,8 | 0,844 |
+
+**Quyết định: loại người ký.** Không cách nào giảm Body ≥ 0,08 trên cả hai bộ; cách duy nhất đạt trên PHOENIX làm co biên độ ở cả hai bộ.
+**Phát hiện.** 3b cho số gần như trùng với "không ai". Tư thế đặt ở 3 bước đầu bị 3 bước sau ghi đè: mạng quyết định lại tư thế từ điều kiện ở mỗi bước,
+không giữ từ trạng thái của flow. Giả định "bước thô định tư thế" của tôi là sai. Đây cũng là rủi ro cho vòng 8.
+
+## Vòng 4. Hỏi từng khung hình thay vì hỏi theo đường DTW
+
+**Quan sát.** Trần ở vòng 2 thấp ngay trên câu train. Loss của V23 so theo đường DTW và chỉ so tốc độ trung bình, nên một động tác ngắn bị bỏ qua
+hoặc làm nhòe gần như không bị phạt.
+**Giả thuyết.** Nhờ neo, clip và tham chiếu đứng trên cùng trục thời gian, nên có thể so tư thế **và vận tốc** từng khung (`sign_anchor/losses.py`).
+**Thay đổi duy nhất.** Ở phần rollout, các clip đứng trên khung giờ của chính nó dùng loss này thay cho DTW. Cùng khởi tạo `anchor_aligned`, cùng 1.200 bước.
+**Quy tắc quyết định, viết trước khi chạy (25/12, 05:01).** Giữ nếu trên cả hai bộ ký hiệu tăng ≥ 2 điểm so với bản có neo, và Body, Hand không
+xấu hơn quá 0,05 / 0,10.
+
+**Kết quả PHOENIX: loại.** Body 4,682 (−0,041), Hand 6,333 (+0,092 [+0,046, +0,141]), ký hiệu 36,5 % (+1,3 [+0,1, +2,6], dưới ngưỡng 2 điểm).
+Biên độ tay phải 0,83 → 0,74, tốc độ 0,74 → 0,44: đây là hồi quy về trung bình. Đã dừng nhánh CSL vì quy tắc đòi cả hai bộ.
+Diễn giải: khi một tên ứng với nhiều động tác, so từng khung đẩy mạng về trung bình của chúng. DTW ít bị hơn.
+
+## Vòng 5. Một tên có phải một động tác? (không train mạng nào)
+
+`audit/forms.py`: thay từng ký hiệu của 300 clip train để riêng bằng trung bình các lần dùng khác, giải mã, rồi cho bộ đọc xem.
+
+| Mô tả một ký hiệu bằng | CSL ký hiệu % | PHOENIX ký hiệu % |
+|---|---:|---:|
+| Chính nó, rút còn 6 pha | 87,4 | 80,6 |
+| Trung bình của tên | 60,1 | 28,9 |
+| Tên + dạng rời rạc (oracle, 256 dạng) | 66,2 | 39,0 |
+| Lần dùng giống nhất của cùng tên (oracle) | 73,7 | 38,9 |
+| Phần phương sai nằm bên trong một tên | 66 % | **90 %** |
+
+**Phát hiện.** Trên CSL, tên mô tả khá tốt và mạng (48 %) còn dưới mức trung bình của tên (60 %), nên phần sinh còn chỗ học. Trên PHOENIX, từ nội dung của câu
+là tên rất kém cho ký hiệu. Mạng (32 %) đã vượt mức đó nhờ đọc cả câu.
+**Quyết định.** Không thêm mã dạng rời rạc: lợi tối đa 6 điểm (CSL) khi chọn đúng tuyệt đối, và trên PHOENIX tên chỉ đoán đúng dạng 13 %.
+Còn hai cách giải thích phần phương sai: người ký (vòng 3) và học lâu hơn.
+
+## Vòng 6. Học lâu hơn
+
+**Quan sát.** Mạng dưới mức trung bình của tên trên CSL. PRR dùng đúng dãy ký hiệu này đạt 45 % trên PHOENIX, và học 256 nghìn lượt clip so với 96 nghìn ở đây.
+**Thử.** Bản có người ký, phần căn giờ 9.000 bước thay vì 3.000, PHOENIX trước.
+**Quy tắc (25/12, 07:43).** Giữ nếu ký hiệu tăng ≥ 3 điểm so với `signer` mà Body, Hand không xấu hơn quá 0,05 / 0,10.
+
+## Vòng 7. Phần giữa ký hiệu chốt trước
+
+**Quan sát.** Lịch từ thô tới mịn có ích (vòng 1), nhưng nó chốt trước mỗi token thứ tư, bất kể ở đó đang ký gì. V23 từng thử đoán chỗ cần chốt từ câu và
+thất bại vì không biết ký hiệu nằm đâu (tương quan 0,04–0,18). Giờ đã có khung giờ của từng ký hiệu.
+**Thay đổi duy nhất.** Mức 0 là token giữa ký hiệu, mức 1 là bên trong, mức 2 là hai đầu, nơi ký hiệu này chuyển sang ký hiệu kia (`sign_levels`).
+**Đối chứng.** `long`: cùng checkpoint `long_aligned`, cùng 1.200 bước rollout.
+**Hạn chế biết trước.** Một ký hiệu PHOENIX dài khoảng 3 token, nên mật độ điểm chốt gần bằng lịch cũ. Tác dụng có thể nhỏ.
+**Quy tắc (25/12, 08:17).** Giữ nếu ký hiệu tăng ≥ 2 điểm mà Body, Hand không xấu hơn quá 0,05 / 0,10, rồi phải lặp lại được trên CSL.
+
+## Hướng kiến trúc kế tiếp: flow trên trục thời gian của ký hiệu (đề xuất 25/12, 08:37, CHƯA chạy)
+
+**Vấn đề.** Token hiện là 4 khung hình liên tiếp. Cùng một ký hiệu, ký nhanh hay chậm, rơi vào các token khác nhau, nên mạng phải học lại nó ở mọi tốc độ và mọi pha lệch.
+**Ý tưởng.** Đơn vị sinh là *pha của ký hiệu*: mỗi ký hiệu có K pha × 4 bộ phận, đứng trên trục thời gian riêng. Ba phần tách nhau:
+1. *Ký gì*: dãy ký hiệu. 2. *Khi nào*: thời lượng, trải các pha ra khung hình. 3. *Ký ra sao*: flow trên lưới [ký hiệu × pha × bộ phận].
+Flow xuất phát từ **mẫu của tên ký hiệu** (học được), không từ nhiễu chung.
+
+**Căn cứ nội bộ** (`forms.py`, 300 câu train). Trung bình của tên theo 6 pha cho CSL 60,1 % ký hiệu, mạng hiện tại 47,2 % ở cùng khung giờ.
+PHOENIX ngược lại: 28,9 % so với 31,8 %, nên ở đó mẫu của tên chỉ là điểm xuất phát, phải sửa theo cả câu.
+Lưu ý: phép đo còn giữ chuyển động thật ở khoảng 9 % clip không thuộc ký hiệu nào, có lợi cho trung bình của tên. Đa số ký hiệu ngắn hơn 6 token,
+nên "6 pha giữ được 87 / 81 %" chỉ nói biểu diễn không làm mất nội dung, không nói nó nén tốt.
+
+**Công trình gần nhất.** KATok (2612.01596): tách đường đi và nhịp, theo độ dài cung, không theo ký hiệu. DC-Motion (2606.14721): kế hoạch rời rạc rồi phần dư liên tục.
+CSFM (2602.05951): điểm xuất phát học theo điều kiện, cho ảnh. Khác biệt dự kiến: đơn vị là ký hiệu tự tìm, không gloss, và điểm xuất phát là mẫu của ký hiệu đó.
+Phải tìm tài liệu kỹ hơn trước khi viết thành đóng góp.
+
+**Thử nhỏ trước, CSL.** (a) chỉ đổi trục thời gian; (b) thêm điểm xuất phát theo tên; đối chứng: `signer` cùng số bước.
+**Quy tắc.** Đi tiếp nếu (a) hoặc (b) tăng ≥ 5 điểm ký hiệu so với đối chứng, Body, Hand không xấu hơn quá 0,05 / 0,10, biên độ tay phải không giảm quá 0,03.
+Nếu CSL đạt mà PHOENIX không đạt thì không nhận làm phương pháp chính.
+
+## Vòng 8. Flow xuất phát từ mẫu của ký hiệu (viết 25/12, 08:45, trước khi train)
+
+**Đổi so với đề xuất ở trên, và lý do.** Làm (b) trước (a): mẫu sống trên trục thời gian riêng của ký hiệu (6 pha), rồi được trải lên lưới token cũ theo thời lượng.
+Như vậy đã thử được phần chính của ý tưởng mà giữ nguyên mạng, codec và mọi loss của V23. (a), đổi hẳn lưới sinh, chỉ làm nếu (b) có dấu hiệu tốt.
+**Cách làm** (`sign_anchor/prototypes.py`). Mẫu = trung bình các lần dùng trong tập train sau khi đưa về 6 pha; khi train, clip không bao giờ thấy phần đóng góp của
+chính nó. Điểm xuất phát = mẫu + 0,3 × nhiễu. Tên hiếm thì mẫu bị kéo về trung bình chung.
+**Đối chứng.** `signer`: cùng số bước, cùng plan, chỉ khác điểm xuất phát. Thêm `bare`: chỉ trải mẫu ra, không có flow, để biết flow đóng góp gì.
+**Quy tắc.** Như đã ghi ở đề xuất: ký hiệu ≥ +5 điểm so với `signer`, Body / Hand không xấu hơn quá 0,05 / 0,10, biên độ tay phải không giảm quá 0,03, trên cả hai bộ.
+**Điều có thể bác bỏ.** V23 bỏ qua nhiễu ở bước đầu (nhiễu 0 cho kết quả y hệt), nên mạng cũng có thể bỏ qua mẫu. Khi đó số sẽ bằng `signer`.
+
+**Sửa trước khi có số (25/12, 08:51).** Người ký đã bị loại ở vòng 3, nên vòng 6, 7, 8 chạy không có người ký và đối chứng là `anchor` (cùng số bước). Các ngưỡng giữ nguyên.
+Lượt `proto` có người ký vừa khởi động đã được dừng, chưa có số nào.
+
+## Chẩn đoán mới: sáu bước của flow chuyển cho nhau cái gì? (`audit/memory.py`)
+
+Mỗi bước nhận hai thứ từ bước trước: trạng thái y của flow, và tư thế 3D đọc từ ước lượng gần nhất. Cắt từng thứ lúc sinh, 150 câu validation CSL, bản `anchor`:
+
+| Giữ lại | Body | Hand | Ký hiệu % (hai bộ đọc) |
+|---|---:|---:|---|
+| Cả hai | 4,974 | 6,561 | 37,2 / 37,1 |
+| Chỉ tư thế 3D (y là nhiễu mới ở mỗi bước) | 5,010 | 6,623 | 35,7 / 34,4 |
+| Chỉ trạng thái flow | 5,365 | 7,177 | 26,0 / 26,2 |
+| Không gì cả | 6,989 | 9,265 | 0 / 0 |
+
+**Phát hiện.** Trạng thái của flow gần như thừa. Thông tin đi qua đường phản hồi 3D. Vậy V23 thực chất là một **bộ hồi quy lặp, tự sửa qua tư thế 3D**, hơn là một flow.
+PHOENIX lặp lại đúng như vậy: cả hai 36,4 %; chỉ tư thế 3D 34,8 % (Body 4,607 so với 4,639); chỉ trạng thái flow 23,0 %; không gì cả 0,8 %.
+Hạn chế: cắt lúc sinh, mạng chưa được train cho trường hợp đó.
+**Hệ quả cho vòng 8.** Bước đầu tiên của V23 không có tư thế 3D nào để đọc. Nếu mạng ít dùng mẫu đặt ở trạng thái flow, bước kế tiếp là đưa mẫu qua đúng kênh mà mạng dùng:
+tư thế 3D của mẫu ở bước đầu.
+
+**Vòng 8b (`feel`, viết 25/12, 09:45, chưa có số của cả `proto`).** Như `proto`, thêm một thay đổi: bước đầu được xem tư thế 3D của mẫu. Đối chứng: `proto` và `anchor`.
+Quy tắc nhận so với `anchor` như vòng 8; nhận thay cho `proto` nếu ký hiệu hơn `proto` ≥ 2 điểm mà Body, Hand không xấu hơn quá 0,05 / 0,10.
+
+**Kết quả CSL của `proto`: loại.**
+
+| Bản | Body | Hand | Ký hiệu % | Biên độ tay phải |
+|---|---:|---:|---:|---:|
+| `anchor` | 5,231 | 6,815 | 35,5 | 0,786 |
+| `proto`: flow xuất phát từ mẫu | 5,258 | 6,822 | 35,4 (−0,0 [−0,8, +0,8]) | 0,789 |
+| **Chỉ trải mẫu ra, không có flow** | 5,491 | 7,298 | **42,5 (+7,0 [+6,1, +8,0])** | 0,662 |
+
+Mạng vẽ lại từ đầu và **xóa mất nội dung mà mẫu đang có**. Trộn hai bản (`audit/mix.py`, 300 câu): đi nửa đường tới mẫu cho 42,2 % (mạng 36,7 %), Body +0,04, Hand +0,09.
+Mất ở cả thân lẫn bàn tay: thay riêng thân +3,7 điểm, thay riêng bàn tay +3,3 điểm. Mẫu có biên độ nhỏ, nên tự nó không phải lời giải.
+
+## Vòng 9. Mạng chỉ sửa mẫu, không vẽ lại (viết 25/12, 09:56, trước khi train)
+
+**Giả thuyết.** V23 học theo khoảng cách tư thế, không có gì bảo nó giữ danh tính ký hiệu. Nếu đầu ra = mẫu + phần sửa, và phần sửa khởi đầu bằng 0, thì nội dung có sẵn;
+mạng chỉ phải học phần câu này khác mẫu: biên độ, chuyển tiếp, vị trí.
+**Thay đổi duy nhất so với `proto`.** Đầu ra cộng thêm mẫu (`--residual`), lớp cuối khởi tạo bằng 0.
+**Quy tắc.** Nhận nếu ký hiệu ≥ +5 điểm so với `anchor`, Body, Hand không xấu hơn quá 0,05 / 0,10, biên độ tay phải không giảm quá 0,03. Đạt trên CSL thì mới chạy PHOENIX.
+**Ghi chú.** Vòng 8b (`feel`) bị dừng ở bước 400, trước khi có điểm, và chuyển xuống cuối hàng đợi, vì phát hiện trên cho thấy chỗ mất nằm ở đầu ra. `proto` trên PHOENIX bỏ.
+
+## Chẩn đoán mới: tên ký hiệu là giới hạn lớn, nhất là trên PHOENIX
+
+Lặp lại `forms.py` (300 câu train để riêng, trung bình của tên) nhưng thay tên không gloss bằng **gloss thật và khung giờ thật**. Đây là oracle, chỉ để chẩn đoán, không bao giờ dùng trong phương pháp.
+
+| Trung bình theo | PHOENIX ký hiệu % | CSL ký hiệu % |
+|---|---:|---:|
+| Tên không gloss đang dùng | 28,9 | 60,1 |
+| Gloss thật (oracle) | **62,6** | **82,0** |
+| Chuyển động thật, 6 pha | 80,8 | 88,6 |
+
+Trên PHOENIX validation, trải mẫu (tên không gloss) cho 30,4 %, mạng có neo 33,2 %, cùng 300 câu (`audit/bare.py`).
+**Lưu ý.** Bộ đọc được train bằng chính các gloss này nên phép đo ưu ái tên trùng gloss. Khung giờ cũng khác nhau giữa hai hàng. Hiệu số là khoảng trống tối đa, không phải mức lợi dự kiến.
+**Hệ quả.** Muốn PHOENIX tiến xa phải có tên tốt hơn mà không dùng gloss. Đây là vòng kế tiếp sau `residual`. PRR từng thử tự tìm tên trên PHOENIX và không thành công;
+phải đọc lại danh sách đã bác bỏ trước khi thiết kế.
+
+**Kết quả CSL của `residual`: đạt quy tắc.**
+
+| Bản | Body | Hand | Ký hiệu % | Biên độ tay phải |
+|---|---:|---:|---:|---:|
+| V23 | 5,274 | 6,976 | 22,2 | 0,789 |
+| `anchor` | 5,231 | 6,815 | 35,5 | 0,786 |
+| `proto` | 5,258 | 6,822 | 35,4 | 0,789 |
+| Chỉ mẫu | 5,491 | 7,298 | 42,5 | 0,662 |
+| **`residual`** | 5,265 (+0,034 [+0,010, +0,058]) | **6,774** (−0,041 [−0,075, −0,008]) | **45,2** (+9,8 [+8,8, +10,7]) | **0,801** |
+
+So với `anchor`. Mạng giữ được nội dung của mẫu, còn thêm 2,8 điểm, và trả lại biên độ. Body xấu đi rất nhẹ, trong ngưỡng.
+Cùng loss, cùng dữ liệu, cùng số bước với `proto`: khác biệt 9,8 điểm chỉ đến từ việc đầu ra được cộng mẫu.
+**Tiếp (25/12, 10:54).** Chạy PHOENIX với đúng cấu hình này. Các lượt `long`, `levels`, `feel` trên `anchor` cũ bị bỏ khỏi hàng đợi, chưa có số: cấu hình nền đã đổi.
+
+## Kiểm chứng `residual` bằng thước đo khác loại (25/12, 11:05): bộ đọc nói quá mức tăng
+
+Lo ngại: mẫu là trung bình của một ký hiệu, tức là dáng "điển hình", đúng thứ bộ đọc dễ nhận nhất. Ba phép đo không dùng bộ đọc để chấm:
+
+| CSL validation | V23 | `anchor` | `residual` | Chỉ mẫu | Plan của câu khác | Người thật |
+|---|---:|---:|---:|---:|---:|---:|
+| Bộ đọc, ký hiệu % | 22,2 | 35,5 | **45,2** | 42,5 | 17,1 | – |
+| **Hình học thuần, ký hiệu %** (`by_shape.py`, đoán bừa 4,8) | 36,9 | 43,1 | **45,4** | 42,6 | 28,7 | 57,9 |
+| SiCLIP R@1, mã gốc / đã sửa | 48,8 / 30,3 | 48,8 / 31,2 | 48,3 / 30,9 | – | – | – |
+| Hình tay phải đúng %, 560 clip | 19,0 | 22,4 | 22,3 | – | – | 33,4 (người ký khác) |
+| Lòng bàn tay phải lệch, độ | 53,6 | 51,3 | 50,9 | – | – | 45,2 (người ký khác) |
+
+- So với `anchor`, `residual` chỉ hơn **2,3 điểm** theo hình học, không phải 9,8. Hình tay và lòng bàn tay không đổi. SiCLIP không phân biệt được ba bản.
+- So với V23, tổng mức tăng theo hình học là 8,5 điểm; phần lớn đến từ neo.
+- Khoảng tin cậy 95 % theo hình học, so với `anchor`: `residual` **+2,3 [+1,4, +3,2]**; đối chứng `plain` −4,7 [−5,8, −3,7]; V23 −6,2 [−7,2, −5,1].
+  Vậy riêng neo đóng góp 4,7 điểm theo hình học (10,9 theo bộ đọc), riêng mẫu + phần sửa thêm 2,3.
+- Xem hình (`look/residual`): câu 124, bản mới ký 累 rõ hơn nhưng bộ đọc mất 喝 và 咖啡; câu 527, bộ đọc chấm đúng 死 dù hình bàn tay khác người thật.
+
+**Quyết định.** `residual` vẫn đạt quy tắc đã viết và tốt hơn theo cả hai phép đo ký hiệu, nên giữ, nhưng mức lợi thật là nhỏ. Không trích con số 9,8 điểm một mình.
+**Từ vòng sau**, mức tăng ký hiệu phải thấy ở cả bộ đọc lẫn hình học: hình học tăng ≥ 2 điểm và khoảng tin cậy không chứa 0.
+**Hệ quả ngược lại.** Các trần đo bằng "trung bình của tên" (vòng 5, tên không gloss so với gloss thật) dùng cùng bộ đọc nên cũng bị nói quá. Phải đo lại bằng hình học trước khi dựa vào.
+
+## Đo lại trần của tên bằng hình học (`forms.py`, 300 câu train, khung giờ thật)
+
+| Trung bình theo | PHOENIX bộ đọc / hình học / Hand | CSL bộ đọc / hình học / Hand |
+|---|---|---|
+| Tên không gloss đang dùng | 28,9 / 22,1 / 6,50 | 60,1 / 55,4 / 5,06 |
+| Gloss thật (oracle) | 62,6 / 47,5 / 6,18 | 82,0 / 72,3 / 5,07 |
+| Chuyển động thật, 6 pha | 80,8 / **32,5** / 1,47 | 88,6 / **60,0** / 1,05 |
+
+- **Hình học cũng thiên vị dáng trung bình:** trung bình theo gloss được điểm *cao hơn chuyển động thật* (47,5 so với 32,5; 72,3 so với 60,0). Vậy không thước đo ký hiệu nào
+  ở đây so công bằng được một bản trung bình với một bản không trung bình. Mức +2,3 điểm của `residual` so với `anchor` cũng có thể một phần là do dáng điển hình hơn.
+- **So hai hàng đầu thì công bằng hơn**, vì cả hai đều là trung bình. Kết luận về tên đứng vững: PHOENIX hơn gấp đôi ở cả hai thước đo, và Hand giảm 0,32.
+  Trên CSL tên tốt hơn không làm Hand tốt hơn.
+- **Cách đọc từ nay.** Hai bản cùng kiểu (cùng có mẫu hoặc cùng không) thì so bằng bộ đọc và hình học. Khác kiểu thì phải kèm hình tay, lòng bàn tay, DTW, biên độ so với chính clip tham chiếu.
+
+**Kết quả PHOENIX của `residual`: không đạt quy tắc vòng 9.**
+
+| Bản | Body | Hand | Ký hiệu %, bộ đọc | Hình học % | Biên độ tay phải |
+|---|---:|---:|---:|---:|---:|
+| V23 | 4,696 | 6,184 | 25,9 | 28,4 | 0,76 |
+| `anchor` | 4,723 | 6,241 | 35,2 | 33,7 | **0,828** |
+| `residual` | **4,680** (−0,043 [−0,086, −0,002]) | **6,134** (−0,107 [−0,155, −0,057]) | **39,4** (+4,2 [+2,9, +5,6]) | 34,0 (+0,3 [−1,2, +1,8]) | 0,764 |
+
+Trượt hai điều kiện: ký hiệu +4,2 (cần 5) và biên độ −0,064 (cho phép −0,03). Hình học không tăng. DTW tốt lên đi cùng biên độ giảm, nên một phần có thể là co về trung bình.
+So thẳng với V23 thì nó không thua ở số nào, và biên độ ngang V23, trên cả hai bộ. Nhưng so với `anchor` là một sự đánh đổi, không phải thắng rõ.
+**Tráo dãy ký hiệu trên CSL:** 1,9 % ký hiệu (bản `anchor`: 17,1 %). Bản `residual` ký gần như hoàn toàn theo dãy ký hiệu và gần như không còn đọc nội dung từ câu; dãy sai thì hỏng hẳn.
+
+## Vòng 10. How2Sign (viết 25/12, 12:06, trước khi train)
+
+**Vì sao làm bây giờ.** So với SEEL (test): V23 đã ngang hoặc hơn trên PHOENIX (4,436 / 5,821 so với 4,45 / 6,19) và gần ngang trên CSL (5,492 / 7,307 so với 5,48 / 7,36).
+Chỗ thua xa là How2Sign: 6,468 / 9,019 so với 5,62 / 8,88. Chẩn đoán trước: tư thế nền V23 đoán cho từng clip How2Sign còn tệ hơn tư thế trung bình của tập train (3,26 so với 2,92 cm).
+**Giả thuyết.** Mẫu mang tư thế nền trung bình của tập train, nên `residual` sẽ chữa được lỗi nền; `anchor` thì không.
+**Quy tắc.** `residual` được nhận cho How2Sign nếu so với `anchor`: Body −≥0,20, Hand không xấu hơn quá 0,10, biên độ tay phải không giảm quá 0,03.
+Nếu Body giảm mà biên độ giảm quá mức cho phép thì ghi là đánh đổi, không ghi là thắng. V23 validation, độ dài của nó: 6,449 / 9,121, biên độ 0,808.
+
+## Đối chứng PHOENIX (`plain`: cùng mã, cùng lịch, không có dãy ký hiệu) và quyết định vòng 2
+
+| PHOENIX, so với `plain` (4,734 / 6,248 / 27,2 %, biên độ phải 0,809) | Body | Hand | Bộ đọc | Hình học |
+|---|---:|---:|---:|---:|
+| `anchor` | −0,011 [−0,050, +0,027] | −0,007 [−0,054, +0,038] | +8,0 [+6,5, +9,4] | +5,3 [+3,9, +6,7] |
+| `residual` | −0,054 [−0,092, −0,015] | −0,114 [−0,159, −0,068] | +12,2 [+10,6, +13,8] | +5,6 [+4,0, +7,1] |
+| V23 | −0,038 [−0,078, +0,002] | −0,064 [−0,112, −0,017] | −1,4 | – |
+
+- **Neo trượt ngưỡng 10 điểm trên PHOENIX** (được 8,0; CSL được 10,9). Tôi vẫn giữ neo, và ghi rõ đây là **lệch khỏi quy tắc đã viết**. Căn cứ: khoảng tin cậy cách xa 0 trên cả hai
+  bộ, hình học (thước đo thêm vào sau) xác nhận +5,3 và +4,7, và DTW không xấu đi. Ngưỡng 10 được đặt khi chỉ có bộ đọc.
+- **Bỏ các loss phụ của V23 không miễn phí trên PHOENIX:** `plain` kém `b1hot` 0,056 Body và 0,085 Hand, hơi quá ngưỡng 0,05. Trên CSL thì không thua. Phải thử thêm lại loss đẩy xa trước khi chốt.
+- **`residual` so với `plain`** tốt hơn ở cả bốn cột; cái giá là biên độ tay phải 0,809 → 0,764. Trên CSL biên độ lại tăng (0,762 → 0,801).
+
+## Tên hay khung giờ? (PHOENIX, `forms.py truename | truewindow`, oracle, trung bình của tên)
+
+| Tên | Khung giờ | Hình học % | Bộ đọc % | Hand |
+|---|---|---:|---:|---:|
+| không gloss | không gloss | 22,1 | 28,9 | 6,50 |
+| không gloss | thật | 22,7 | 25,8 | 6,51 |
+| **thật** | không gloss | **32,6** | 41,5 | 6,19 |
+| thật | thật | 47,5 | 62,6 | 6,18 |
+
+**Phát hiện.** Lỗi chính là *tên*, không phải khung giờ: chỉ sửa khung giờ không được gì, chỉ sửa tên được 10 điểm hình học và 0,31 Hand. Sửa cả hai mới được hết.
+Trần của cách chia dạng rời rạc trong một tên vẫn thấp (25,6 % dù chọn đúng tuyệt đối), nên hướng đó vẫn bị loại.
+PRR đã thử bốn biến thể tự viết gloss trên PHOENIX và không hơn từ của câu, vì mỗi câu chỉ có một clip. Chỉ làm lại nếu có nguồn bằng chứng mới, và làm sau How2Sign.
+
+# Phần 2. Xây kiến trúc (người dùng định hướng lại, 25/12)
+
+Người dùng yêu cầu dừng việc sửa nhỏ (từ điển, tên ký hiệu) và xây một phương pháp đủ lớn cho một paper. Phần mẫu và tên để lại cho giai đoạn tinh chỉnh. Nền từ đây là `anchor`.
+
+## Vòng 11. Flow theo chuỗi động học (`cascade`, viết 25/12, 13:46, trước khi train)
+
+**Ba vấn đề đã đo được mà kiến trúc này nhắm tới**
+1. Flow của V23 không làm việc của một flow: bỏ nhiễu hay thay trạng thái đều gần như không đổi kết quả. Mạng ngôn ngữ 600 triệu tham số phải chạy lại sáu lần để tự sửa.
+2. Cả người nằm trong một token cho mỗi thời điểm, nên bàn tay phải cạnh tranh với thân. Hình tay phải đúng 22 %, một người ký thật khác đạt 33 %.
+3. Thứ làm nên chất lượng là phản hồi tư thế 3D (cắt đi thì 37 → 26 %).
+
+**Thiết kế** (`sign_anchor/cascade.py`)
+- *Phác:* Qwen chạy **một lần**, đọc câu và dãy ký hiệu, cho trạng thái từng token và một bản phác.
+- *Flow bốn luồng:* thân + mặt, cổ tay, tay trái, tay phải. Mỗi khối gồm attention theo thời gian trong từng luồng, rồi attention giữa các luồng cùng thời điểm. 23 triệu tham số.
+  Flow đi từ bản phác của chính mạng (+0,3 nhiễu) tới chuyển động thật.
+- *Đồng hồ riêng cho từng luồng, theo chuỗi cánh tay:* thân chốt trước, rồi cổ tay, rồi bàn tay. Bàn tay được tạo hình khi đã biết nó đặt ở đâu.
+- *Phản hồi 3D* sau mỗi bước cho cả bốn luồng, kể cả ở bước đầu (đọc từ bản phác).
+
+**Công trình gần nhất.** Semantic-First Diffusion (2512.04926): hai loại latent, loại ngữ nghĩa đi trước, cho ảnh. LIGHT (2603.25734): mức nhiễu riêng cho thân, tay, vật; mới đọc tóm tắt,
+phải đọc cả bài. GestureLSM, TalkFlow: luồng theo bộ phận có trao đổi. SignFML (2612.11238): flow nhiều tầng thời gian, không tách tay.
+Khác biệt dự kiến: thứ tự theo chuỗi động học của ký hiệu, khép vòng bằng tư thế 3D, xuất phát từ bản phác khớp thời gian với dãy ký hiệu tự tìm. Mới tìm nhanh, chưa đủ để khẳng định.
+
+**Đối chứng.** `anchor`: cùng dữ liệu, plan, loss, số bước, cỡ lô. `together`: cùng mạng, bốn luồng chung một đồng hồ, để biết riêng thứ tự có ích không.
+**Quy tắc.** So với `anchor`, trên cả CSL và PHOENIX: Body, Hand không xấu hơn quá 0,05 / 0,10; biên độ tay phải không giảm quá 0,03; **và** ít nhất một trong hai:
+(i) hình tay phải so với clip thật tăng ≥ 1,5 điểm; (ii) ký hiệu ≥ +3 điểm (bộ đọc) và ≥ +2 điểm (hình học). Thứ tự theo chuỗi chỉ được coi là đóng góp nếu `cascade` hơn `together`
+ở ít nhất một số với khoảng tin cậy không chứa 0, và không thua ở số nào khác.
+
+## Nhìn hình: co về trung bình trông ra sao (`audit/traces.py`, `look/phoenix`, `figures/co_ve_trung_binh_*.png`)
+
+| Cử động cổ tay phải so với người thật, trung vị | V23 | `anchor` | `residual` |
+|---|---:|---:|---:|
+| PHOENIX, clip ít cử động / nhiều cử động | 0,85 / 0,68 | **0,94 / 0,76** | 0,86 / 0,68 |
+| CSL, clip ít cử động / nhiều cử động | 0,87 / 0,70 | 0,89 / 0,70 | 0,90 / 0,71 |
+
+- **Clip càng nhiều cử động thì càng bị co.** Trung vị chung (0,76–0,83) che mất điều này.
+- **Bàn tay lỡ cỡ.** Ở các ký hiệu trượt trong ba câu PHOENIX, cả ba bản hay đưa ra cùng một dáng tay nửa nắm nửa mở, không phải hình tay rõ ràng nào (câu 23, câu 10). Đây là
+  hồi quy về trung bình của *hình tay*, thứ mà biên độ cổ tay không đo được.
+- Câu 23 (SCHOEN WO MEER REGION): không bản nào ký đúng ký hiệu nào. Câu 10: `residual` ký được STARK nhưng NORD sai chỗ, dù bộ đọc chấm đúng.
+- Chỉ là vài câu chọn theo phân vị, không phải thống kê.
+
+**Bước cố định từ vòng 11** (`audit/review.sh <bộ> <bản>`). Sau mỗi lượt train: điểm ghép cặp, từng bộ phận, ký hiệu theo hình học, đường cổ tay, ảnh render ba câu chọn theo phân vị.
+Kết quả ở `outputs/caf_improve/review/`. Phải xem ảnh trước khi ghi quyết định. Nếu một bản trượt thì ghi rõ: trượt ở bộ phận nào, thấy gì trên hình, giả thuyết sửa là gì.
+
+## Chẩn đoán: loss nào làm chuyển động co lại? (25/12, 14:18, `audit/reward.py`, 200 câu CSL)
+
+**Trước và sau pha chấm bằng soft-DTW** (bản `anchor`, validation, biên độ tay phải, người thật = 1):
+
+| | Trước (chỉ flow matching) | Sau |
+|---|---:|---:|
+| CSL: biên độ / Body / Hand | **0,982** / 5,843 / 7,274 | **0,786** / 5,231 / 6,815 |
+| PHOENIX: biên độ / Body / Hand | **0,942** / 5,408 / 6,708 | **0,828** / 4,723 / 6,241 |
+
+Loss so từng khung còn co hơn soft-DTW (PHOENIX 0,738), nên lỗi không riêng của soft-DTW.
+
+**Loss chấm từng ứng viên ra sao**
+
+| Ứng viên | Loss soft-DTW | Loss biên độ (đã nhân trọng số) | Body | Hand |
+|---|---:|---:|---:|---:|
+| **Người thật khác ký cùng câu** | **1,330** | 0,009 | 5,837 | 6,633 |
+| Mô hình | **1,329** | 0,013 | 5,334 | 6,997 |
+| Mô hình, cử động × 0,8 | 1,346 | 0,027 | 5,289 | 7,014 |
+| Mô hình, cử động × 0,6 | 1,462 | 0,060 | 5,432 | 7,353 |
+| Mô hình, cử động × 1,27 (bằng người thật) | 1,463 | 0,009 | 5,729 | 7,662 |
+
+- Soft-DTW **không thưởng cho đứng yên**: co mạnh thì bị phạt. Nhưng nó không phân biệt được người thật ký đúng với bản trung bình của mô hình (1,330 so với 1,329).
+- Đưa biên độ về mức người thật bị soft-DTW phạt thêm 0,134, trong khi loss biên độ chỉ thưởng 0,004. Hai lực chênh nhau hơn 30 lần, nên mạng dừng ở khoảng 0,8.
+- Hạn chế: phép nhân biên độ phóng to cả phần sai; một mạng ký đúng hơn sẽ không bị phạt nhiều như vậy.
+**Kết luận.** Gốc là chấm theo khoảng cách tới *một* clip khi câu cho phép nhiều cách ký. Tăng trọng số loss biên độ chỉ kéo tay rộng ra, không làm ký đúng hơn.
+
+**Hướng xử lý cho vòng 12: chia việc cho hai phần của `cascade`.**
+(a) *Tách loss:* soft-DTW chỉ chấm **bản phác**. Mạng flow chỉ học vận chuyển bản phác tới chuyển động thật, không nhận gradient của soft-DTW. Cơ sở: PMRF; thử nội bộ của PRR (3.10, 3.15).
+(b) *Bộ phân biệt theo bộ phận* trên đoạn ngắn của bàn tay và cổ tay 3D: dáng nửa nắm nửa mở hiếm gặp ở người thật nên bị phạt trực tiếp. Chỉ thử nếu (a) chưa đủ, vì khó train ổn định.
+Cái giá biết trước: DTW sẽ xấu đi một phần. Quy tắc cụ thể viết sau khi có điểm `cascade`, trước khi chạy.
+
+## Vòng 10, kết quả How2Sign cho `residual` (validation, 1 seed; chưa kết luận)
+
+| | Body | Hand | Biên độ tay phải |
+|---|---:|---:|---:|
+| V23 | 6,449 | 9,121 | 0,808 |
+| `residual` | 6,333 | 8,926 | 0,889 |
+
+Tốt hơn V23 ở cả ba số, nhưng quy tắc vòng 10 so với `anchor`, bản này chưa train. Khoảng cách Body tới SEEL (test 5,62) vẫn lớn.
+
+## Vòng 12. Chia việc giữa bản phác và flow (`split`, viết 25/12, 14:25, trước khi có điểm `cascade` và trước khi train)
+
+**Giả thuyết.** Pha soft-DTW làm biên độ co (CSL 0,98 → 0,79). Nếu soft-DTW chỉ dạy bản phác, còn flow chỉ học vận chuyển bản phác tới chuyển động thật, thì biên độ và hình tay
+hồi phục mà vẫn giữ được phần lớn DTW và ký hiệu.
+**Thay đổi** (`--cascade chain --split`), so với `cascade`: (1) soft-DTW và loss biên độ tính trên bản phác, flow không nhận gradient của chúng; (2) flow không thấy trạng thái của Qwen,
+chỉ thấy bản phác và tư thế 3D, để nó không tự chọn một cách ký khác; (3) flow học ở mọi mức thời gian thay vì 40 % ở mức 0; (4) một nửa số lần, tư thế 3D lấy từ ước lượng của flow.
+Bốn thay đổi đi cùng nhau, nên lượt này chỉ trả lời được cả gói. Nếu gói đạt thì mới tách từng phần.
+**Đối chứng trong cùng checkpoint:** `bare` = chỉ bản phác, không qua flow. Flow chỉ được coi là có ích nếu hơn chính bản phác của nó.
+**Quy tắc (CSL trước, đạt mới chạy PHOENIX).** So với `anchor` (5,231 / 6,815 / biên độ 0,786 / hình học 43,1 % / hình tay phải 22,4 %):
+Body và Hand không xấu hơn quá 0,15; ký hiệu theo hình học không giảm quá 1 điểm; **và** biên độ tay phải ≥ 0,88 **hoặc** hình tay phải ≥ +1,5 điểm.
+So với `bare` của chính nó: biên độ hoặc hình tay phải tăng, Hand không xấu hơn quá 0,10. Xem ảnh render trước khi quyết định.
+**Đoán trước.** Rủi ro lớn nhất là (2): flow không có thông tin ngôn ngữ nên có thể chỉ thêm rung chứ không thêm hình tay đúng.
+
+**Sự cố, 25/12 14:53.** Lượt `cascade` CSL đầu tiên dừng ở bước 3000: pha 2 vượt trần bộ nhớ 20 GB do tôi tự đặt. Không có checkpoint, không có điểm. Sửa: tính lại từng bước flow ở
+lượt lan truyền ngược (chỉ đổi bộ nhớ, không đổi phép tính), trần 28 GB, lưu checkpoint cuối pha 1. Chạy lại từ đầu, cấu hình và quy tắc giữ nguyên. Lượt `split` vừa bắt đầu cũng chạy lại.
+
+**So với hai công trình gần nhất (đọc phần phương pháp và ablation, 25/12).** Đọc qua tác tử con; phụ lục D của LIGHT chỉ đọc qua tóm tắt.
+
+| | LIGHT (2603.25734) | Semantic-First (2512.04926) | `cascade` |
+|---|---|---|---|
+| Phần có đồng hồ riêng | thân + tay chung một nhóm, vật đi sau | latent ngữ nghĩa trước, latent chi tiết sau | thân → cổ tay → bàn tay |
+| Dùng để | tạo hướng dẫn (guidance), chạy thêm một nhánh | thứ tự sinh | thứ tự sinh |
+| Theo chuỗi động học | không nêu | không | có |
+| Phản hồi tư thế 3D giữa các bước | không nêu | không | có |
+| Bắt đầu từ | nhiễu | nhiễu | bản phác của chính mạng |
+| Có ablation cùng nhịp / lệch nhịp | không thấy | FID 5,24 → 3,03 | `together` |
+
+- Khác biệt dự kiến vẫn đứng được trước hai bài này. "Mỗi phần một đồng hồ" thì **không** mới, không được nhận.
+- Semantic-First: độ lệch 0,3 tốt nhất, lệch nhiều hơn thì xấu dần. Độ lệch của `cascade` lấy từ lịch V23, chưa dò; nếu thứ tự có ích thì đây là số cần dò.
+
+## Ý tưởng chờ: thứ tự hai chiều (viết 25/12, 15:15, CHƯA viết mã, CHƯA chạy)
+
+`cascade` bỏ lịch so le theo thời gian của V23 và thay bằng thứ tự theo bộ phận. Nhưng ở V23 lịch so le có ích (đổi sang đều: PHOENIX Body +0,14, Hand +0,15; CSL +0,17 / +0,20), nên bỏ hẳn có thể mất phần đó.
+**Ý tưởng.** Mỗi token của mỗi luồng có đồng hồ = mức của vị trí trong ký hiệu (`sign_levels`: giữa ký hiệu trước, chuyển tiếp sau) + mức của bộ phận (thân, cổ tay, bàn tay).
+**Điều kiện thử:** `cascade` đạt vòng 11. **Đối chứng:** `cascade` (chỉ theo bộ phận). `sign_levels` trên bản `anchor` chưa từng có số.
+
+## Vòng 11, kết quả trên CSL (25/12, 16:17; validation, 1 seed) → **chưa đạt quy tắc**
+
+| | V23 | `anchor` | `cascade`, chỉ bản phác | `cascade` | `cascade` − `anchor` [95 % theo clip] |
+|---|---:|---:|---:|---:|---:|
+| Body | 5,274 | 5,231 | 5,221 | 5,233 | +0,002 [−0,020; +0,023] |
+| Hand | 6,976 | 6,815 | 6,917 | **6,772** | −0,043 [−0,073; −0,012] |
+| Ký hiệu, `judge` % | 22,2 | 35,5 | 36,5 | **38,2** | +2,7 [2,0; 3,6] (cần +3) |
+| Ký hiệu, hình học % | 36,9 | 43,1 | – | **44,8** | +1,7 [0,8; 2,5] (cần +2) |
+| Hình tay phải đúng % | 19,1 | 22,4 | – | 22,9 | +0,5 (cần +1,5) |
+| Biên độ tay phải | 0,789 | 0,786 | 0,787 | **0,813** | +0,027 |
+| Tốc độ tay phải | – | 0,646 | 0,559 | **0,677** | +0,031 |
+
+- Cả hai nhánh của điều kiện đều hụt, nhánh ký hiệu hụt ít. Không nới quy tắc: `cascade` **không** được nhận như một cải tiến đã chứng minh. Không số tổng nào xấu đi rõ rệt.
+- **Flow có làm việc.** So với bản phác của chính nó: Hand −0,145, ký hiệu +1,7, tốc độ 0,56 → 0,68. Đây là điều V23 không có. Chưa tính khoảng tin cậy cho cặp này.
+- Hai tay gặp nhau đúng lúc: 53,6 % so với 50,2 % (`anchor`) và 44,5 % (V23). Hình tay phải vẫn xa người ký thật khác (33,4 %).
+- **Trên hình** (ba câu): hai tay rõ hơn ở 赚, 发展. Câu 677: ba bản đều giữ một dáng tay suốt ba ký hiệu cuối, dù dãy ký hiệu có ba tên khác nhau. Câu 698: hỏng gần hết.
+
+**Đọc kết quả.** Vòng 2 đã thấy: ngay trên câu train, với dãy đúng, mạng chỉ ra được 47 % ký hiệu trong khi chuyển động thật đạt 90 %. Tức là **học chưa tới** trên chính dữ liệu train.
+Mạng flow 23 triệu tham số train từ đầu chỉ có 3.000 bước (khoảng 5 vòng dữ liệu), loss vẫn đang giảm lúc dừng. PRR học 256 nghìn lượt clip, ở đây 96 nghìn.
+
+## Vòng 13. Kiến trúc này học đủ lâu thì tới đâu? (`cascade_long`, viết trước khi train và trước khi có điểm `split`)
+
+**Thay đổi duy nhất** so với `cascade`: pha 1 dài 9.000 bước thay vì 3.000.
+**Quy tắc.** Giữ nếu so với `cascade`: ký hiệu ≥ +3 (bộ đọc) và ≥ +2 (hình học), hoặc hình tay phải ≥ +1,5; Body, Hand không xấu hơn quá 0,05 / 0,10.
+Nếu đạt, phải train `anchor` cùng độ dài trước khi nói phần tăng là nhờ kiến trúc.
+**Chẩn đoán kèm:** `ceiling` cho `cascade` (câu train, dãy đúng) và điểm của `cascade` trước pha soft-DTW.
+**Hàng đợi.** Bỏ lượt `cascade` PHOENIX (đã trượt trên CSL thì PHOENIX không cứu được quy tắc) và hoãn `together` (chỉ có nghĩa khi đã chốt bản nền).
+
+## Vòng 14. Dạy cả bản phác lẫn kết quả bằng soft-DTW (`both`, viết 25/12, 17:00, trước khi train)
+
+**Quan sát** (vòng 12, vừa có điểm). Bản phác của `split`, tức Qwen chạy một lần và được soft-DTW dạy trực tiếp, đạt 5,275 / 6,844, ký hiệu 40,0 %, biên độ 0,831, tốc độ 0,756.
+Bản phác của `cascade`, chỉ được dạy gián tiếp qua sáu bước, đạt 36,5 % và tốc độ 0,559; flow của nó thêm 1,7 điểm và giảm Hand 0,145.
+**Giả thuyết.** Dạy trực tiếp cả hai chỗ thì flow xuất phát từ bản phác tốt hơn và giữ được phần nó đang thêm.
+**Thay đổi duy nhất** so với `cascade`: thêm soft-DTW và loss biên độ trên bản phác, trọng số 1. Đi tiếp từ `cascade_aligned`, nên bộ tối ưu bắt đầu lại ở pha 2: khác nhỏ so với `cascade`.
+**Quy tắc.** So với `cascade`: bộ đọc ≥ +3 và hình học ≥ +2, hoặc hình tay phải ≥ +1,5; Body, Hand không xấu hơn quá 0,05 / 0,10; biên độ tay phải không giảm quá 0,03.
+**Điều kiện riêng cho flow.** So với bản phác của `split` (hồi quy một bước): Hand phải tốt hơn với khoảng tin cậy không chứa 0, và hình học không kém quá 1 điểm. Không đạt thì flow bốn luồng
+**không phải đóng góp**, và phải nói thẳng là hồi quy một bước đủ tốt.
+
+## Vòng 12, kết quả trên CSL (25/12, 17:03) → **loại `split`; phát hiện: hồi quy một bước ngang `cascade`**
+
+| CSL | Body | Hand | Bộ đọc % | Hình học % | Hình tay phải % | Biên độ tay phải | Tốc độ cổ tay / ngón tay phải |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `anchor`: Qwen 6 lần | 5,231 | 6,815 | 35,5 | 43,1 | 22,4 | 0,786 | 0,65 / 0,67 |
+| `cascade`: Qwen phác 1 lần + flow bốn luồng 6 bước | **5,233** | **6,772** | 38,2 | 44,8 | 22,9 | 0,813 | 0,68 / **0,68** |
+| `split`: flow chỉ học flow matching | 5,719 | 7,441 | 30,6 | 39,0 | 20,6 | 0,841 | 0,66 / 0,59 |
+| **Bản phác của `split`: hồi quy, Qwen 1 lần, không flow** | 5,275 | 6,844 | **40,0** | **45,0** | 22,6 | 0,831 | **0,76** / 0,58 |
+| `cascade` trước pha 2 | 5,557 | 7,300 | 34,6 | – | – | 0,827 | 0,63 / – |
+
+**1. `split` bị loại.** So với `anchor`: Body +0,488 [0,453; 0,524], Hand +0,626 [0,581; 0,670], hình học −4,1 [−5,1; −3,0], biên độ 0,841 (cần 0,88), hình tay phải giảm. Trượt mọi điều kiện.
+Flow còn làm hỏng bản phác của chính nó: Hand 6,844 → 7,441, bộ đọc 40,0 → 30,6 %.
+
+**2. Hồi quy một bước ngang kiến trúc đầy đủ.** Bản phác của `split` so với `cascade`: Body +0,042 [0,019; 0,066], Hand +0,072 [0,041; 0,103] (kém hơn một ít);
+bộ đọc +1,8 [1,1; 2,6], hình học +0,2 [−0,6; 1,1] (ngang nhau); biên độ và tốc độ cổ tay cao hơn, tốc độ ngón tay thấp hơn (0,58 so với 0,68).
+Vậy **phần đóng góp đo được của flow bốn luồng hiện chỉ là khoảng 0,04–0,07 DTW và ngón tay nhanh hơn**, với giá là 6 bước chạy thêm.
+Đây là phép so giữa hai lượt train khác nhau, một seed; chưa phải ablation sạch.
+
+**3. Đính chính chẩn đoán về co biên độ.** Tôi từng kết luận pha soft-DTW là lúc cử động bị co. Với `anchor` thì đúng (0,982 → 0,786). Với kiến trúc này thì **không**: trước pha 2 biên độ đã là 0,827,
+sau pha 2 là 0,813. Bỏ soft-DTW khỏi flow cũng không trả lại biên độ. Ở đây chỗ co là chính phần khớp MSE tới latent thật ở pha 1.
+Giải thích có thể, chưa kiểm: đích của flow matching căn theo từng khung hình, trong khi bản phác lệch nhịp với clip thật; mạng đoán thẳng `x₁` nên học trung bình của các nhịp.
+
+**4. Kiến trúc mới học tới hơn trên câu train, nhưng vẫn xa trần.** 300 câu train, đúng dãy và khung giờ: 53,9 % (`anchor` 47,2; thật 90,1). Dãy của bộ lập dãy chưa thấy câu: 42,9 % (`anchor` 39,7).
+
+**Trên hình** (sáu câu): câu 135, `cascade` và bản một bước gần như giống nhau, đúng 4/5 ký hiệu, V23 đúng 3/5. Câu 998: `split` không ký được 看, 这, 鸟, 惊吓.
+
+**Độ dài.** `cascade` qua `scripts/run.py`, độ dài tự đoán: 5,122 / 6,633, nhưng tổng độ dài chỉ 0,920 so với thật (`audit/lengths.py`; V23: 0,969). Không trích như cải thiện. Phải sửa bộ đoán độ dài trước khi chốt.
+
+## Vòng 14, kết quả trên CSL (25/12, 17:53) → **không giữ `both`**
+
+| CSL, validation, 1 seed | Body | Hand | Bộ đọc % | Hình học % | Hình tay phải % | Biên độ tay phải |
+|---|---:|---:|---:|---:|---:|---:|
+| `cascade` | 5,233 | 6,772 | 38,2 | 44,8 | 22,9 | 0,813 |
+| Hồi quy một bước (bản phác của `split`) | 5,275 | 6,844 | **40,0** | 45,0 | 22,6 | 0,831 |
+| `both` | 5,256 | 6,785 | 38,6 | 44,8 | 22,4 | 0,823 |
+| `both`, chỉ bản phác | 5,273 | 6,825 | 38,5 | – | – | 0,837 |
+
+- **Quy tắc chính: trượt.** So với `cascade`: bộ đọc +0,7 [−0,0; 1,5] (cần 3), hình học +0,1 [−0,7; 0,9] (cần 2), hình tay phải −0,6 (cần +1,5). Không giữ `both`.
+- **Điều kiện riêng cho flow: đạt theo đúng chữ đã viết**, nhưng mức rất nhỏ. So với hồi quy một bước: Hand −0,059 [−0,090; −0,027], hình học −0,1 [−1,0; 0,7]. Cùng lúc bộ đọc **giảm** 1,4 [0,7; 2,2].
+- **Đọc chung hai vòng 12 và 14:** flow bốn luồng có tác dụng thật nhưng chỉ cỡ 0,04–0,07 cm, và không thêm ký hiệu đúng. Điều kiện tôi viết quá dễ để biện minh cho một đóng góp chính. Flow có thể ở lại như một bước tinh chỉnh, **không phải ý chính của paper**.
+
+**Lỗi nằm ở đâu?** Ba phép đo mới, CPU, chỉ để chẩn đoán (dùng clip thật và gloss):
+
+*a) Thay từng bộ phận bằng bộ phận thật* (`audit/swap.py`, bản hồi quy một bước, 300 câu CSL, đã căn nhịp; bộ đọc %):
+
+| | Ký hiệu % | | Ký hiệu % |
+|---|---:|---|---:|
+| Bản sinh | 41,6 | Clip thật | 63,7 |
+| + ngón tay thật | 39,3 | thay ngón bằng bản sinh | 42,5 |
+| + cổ tay thật | 39,3 | thay cổ tay bằng bản sinh | 52,3 |
+| + vai, khuỷu thật | 39,9 | thay vai, khuỷu bằng bản sinh | 46,9 |
+| + cổ tay và ngón thật | 46,2 | | |
+| + cả tay phải thật | **52,9** | thay cả tay phải bằng bản sinh | 39,5 |
+
+Sửa riêng một bộ phận **không giúp gì**; chỉ khi cả tay phải cùng đúng mới tăng (+11). Vậy lỗi không phải là "ngón tay hơi sai" mà là **ký nhầm cả động tác**. Một kỹ thuật chỉ làm nét ngón tay sẽ không đủ.
+Lưu ý: ghép hai nguồn tạo ra tư thế lạ với bộ đọc, nên một phần mức giảm có thể do ghép.
+
+*b) Ký hiệu nào bị mất* (`audit/lost.py`, CSL, 8.173 ký hiệu): dãy có đúng tên → đọc được 61 % (người thật 79 %). Dãy không có tên đó → 19 % (người thật 64 %); nhóm này chiếm 50 %.
+Ký hiệu hiếm (10–50 clip train) chỉ 39 %, loại hay gặp 70 %. So khớp theo đúng chữ nên 漂亮 và 美丽 tính là khác nhau: 50 % là mức trên của phần thiếu.
+
+*c) Dãy ký hiệu* (`audit/plan_check.py`), khớp đúng chữ: CSL tìm được 47 % ký hiệu, PHOENIX chỉ **28 %**, vì tên trên PHOENIX là từ của câu văn, không phải động tác.
+
+## Vòng 15a. Mã động tác học được thay cho tên bằng từ? (đề xuất, viết trước khi có số; phép thử trần, CPU)
+
+**Quan sát.** Ký nhầm cả động tác, không phải nhầm một bộ phận. Một từ có thể được ký nhiều cách; học theo khoảng cách thì ra trung bình các cách. Trên PHOENIX từ của câu là tên kém.
+**Ý tưởng kiến trúc.** Bỏ tên bằng từ. Một bộ mã rời học từ chuyển động, mỗi mã là *một cách làm một ký hiệu*, cả cánh tay lẫn bàn tay. Một mạng duy nhất đọc câu, **viết dãy mã**, rồi vẽ. Chọn mã là chọn dứt khoát, không trung bình.
+Không cần gloss, từ điển hay năm bộ lập dãy ngoài. Rủi ro đã biết: mã dễ vẽ thì khó đoán từ câu, và token cho bàn tay từng làm mất hình tay (PRR).
+**Phép thử trần, trước khi train gì.** Chia clip train làm hai nửa theo câu. Gom các đoạn ký hiệu của nửa đầu thành K mã; đo trên nửa sau:
+(1) *vẽ được không*: khoảng cách từ đoạn thật tới trung bình của mã, so với trung bình của tên;
+(2) *đoán được không*: từ câu, đoán mã bằng bảng từ → mã, rồi đo khoảng cách từ đoạn thật tới mã đoán ra. Đây là số quyết định, vì nó tính cả hai chiều.
+**Quy tắc.** Đi tiếp nếu tồn tại K mà khoảng cách ở (2) thấp hơn cách dùng tên ít nhất 3 %, trên cả PHOENIX và CSL. Nếu chỉ (1) tốt mà (2) không, thì câu văn không cho biết cách ký, và hướng này bị bác ở dạng này.
+**Sửa quy tắc trước khi chạy (chưa có số nào).** Khoảng cách tự thưởng cho dáng trung bình: K càng nhỏ, mã càng gần trung bình. Thêm thước đo không thưởng trung bình, và nó là số quyết định:
+*nhận ra* = tỉ lệ đoạn mà dáng đoán được gần đoạn thật của nó hơn 19 đoạn thật bốc ngẫu nhiên từ các câu khác (đoán bừa 5 %). **Đi tiếp nếu có K hơn cách dùng tên ≥ 2 điểm ở "nhận ra" trên cả hai bộ, và khoảng cách không xấu hơn.**
+Tên và mã dùng cùng một mạng đoán, cùng câu, cùng khung giờ thật. Vòng 5 là bằng chứng ngược một phần: thêm dạng vào tên lợi tối đa 6 điểm, và trên PHOENIX tên chỉ đoán đúng dạng 13 %.
+
+**Vòng 15a, số đầu tiên (K = 256; K = 1024 còn chạy, CHƯA kết luận).** `audit/codes.py`, câu train để riêng, khung giờ thật; "nhận ra", đoán bừa 5 %.
+
+| | PHOENIX tên | PHOENIX mã 256 | CSL tên | CSL mã 256 |
+|---|---:|---:|---:|---:|
+| Biết đúng nhãn | 21,9 | **75,2** | 63,7 | **83,3** |
+| Đoán nhãn từ câu | 16,6 | 18,2 (+1,6 [0,7; 2,4]) | 27,1 | chưa có |
+| Khoảng cách khi đoán, chọn mã khả năng cao nhất | 0,957 | 1,206 | 1,040 | chưa có |
+
+Mã mô tả động tác tốt hơn hẳn tên, nhưng mạng đoán chỉ trúng mã 6,5 % trên PHOENIX. K = 256 trên PHOENIX **trượt** cả hai điều kiện (+1,6 dưới 2; khoảng cách xấu hơn).
+Giới hạn: mạng đoán nhỏ, học từ đầu, đoán từng ký hiệu riêng, không thấy mã đứng trước. Một mạng viết cả dãy có thể đoán tốt hơn.
+
+**Vòng 15a, đủ số (25/12, 18:26) → bác bỏ mã động tác thay cho tên.** K = 1.024, đoán nhãn từ câu:
+
+| | Biết đúng nhãn, nhận ra % | Mã đoán trúng % | Đoán từ câu, nhận ra % | So với tên | Khoảng cách (tên) |
+|---|---:|---:|---:|---:|---:|
+| PHOENIX | 86,2 (tên 21,9) | 3,7 | 18,8 (tên 16,5) | +2,3 [1,5; 3,1] | 1,277 (0,957) |
+| CSL | 92,9 (tên 63,7) | 8,9 | 27,6 (tên 27,5) | +0,1 [−0,7; 0,8] | 1,218 (1,041) |
+
+Trượt: CSL không hơn, và khoảng cách xấu hơn ở cả hai bộ. Mã chứa nhiều thứ câu văn không nói (người ký, cách ký), nên đoán không được. Không train mạng viết mã ở dạng này.
+Giới hạn của phép bác bỏ: mạng đoán nhỏ, từng ký hiệu một. Nó không loại trừ một mạng lớn viết cả dãy, nhưng không có số nào ủng hộ việc đó.
+
+## Chẩn đoán How2Sign: Body sai vì tư thế nền hay vì cử động? (`audit/posture.py`, viết trước khi có số)
+
+Thay trung bình theo thời gian của từng khớp trong bản sinh bằng (a) trung bình tập train, (b) trung bình của chính clip thật (oracle), giữ nguyên cử động quanh đó. Đo Body, Hand trên 300 câu validation.
+**Cách dùng.** Nếu (a) giảm Body ≥ 0,2 mà Hand không xấu đi quá 0,05, kiến trúc kế tiếp phải tách tư thế nền khỏi cử động. Nếu chỉ (b) giảm, nền không đoán được từ câu và phải nói rõ là giới hạn của bài toán.
+
+**Kết quả (25/12).**
+
+| How2Sign, 300 câu validation | V23: Body | V23: Hand | `residual`: Body | `residual`: Hand |
+|---|---:|---:|---:|---:|
+| Nguyên bản | 6,640 | 9,169 | 6,485 | 9,016 |
+| Nền của thân trên = trung bình tập train | 6,416 (−0,225 ± 0,064) | −0,030 | 6,365 (−0,120 ± 0,052) | −0,026 |
+| Nền của thân trên, vai, khuỷu = trung bình tập train | 6,372 (−0,268 ± 0,103) | +0,070 | 6,376 (−0,109 ± 0,084) | +0,092 |
+| **Nền của thân trên, vai, khuỷu = clip thật (oracle)** | **4,594 (−2,046 ± 0,175)** | −0,358 | **4,628 (−1,857 ± 0,165)** | −0,335 |
+| Dáng trung bình đứng yên | 6,251 | 10,388 | | |
+
+- **Khoảng 1,9–2,0 trong 6,5 Body là tư thế nền sai**: người trong clip đứng và ngồi thế nào, camera đặt ra sao.
+- Trung bình tập train chỉ lấy lại 0,12 với `residual`, dưới ngưỡng 0,2; với V23 là 0,225 (đạt). Nền gần như không đoán được từ câu bằng các mạng hiện có. Chưa đo riêng xem câu văn chứa bao nhiêu thông tin về nền.
+- **Quyết định.** Không dựng kiến trúc tách nền cho bản có neo. Đưa nền về trung bình là một phép chỉnh nhỏ, giữ nguyên cử động; nếu dùng phải nói rõ và áp dụng cho cả ba bộ.
+- **Hệ quả cho mục tiêu.** SEEL báo 5,62 Body trên How2Sign (test), thấp hơn cả dáng đứng yên ở đây (validation, nên không so thẳng được). Chưa có đường nào của ta tới mức đó. Hand thì sát: SEEL 8,88 (test), `residual` 8,926 trên toàn validation.
+
+## Vòng 13, kết quả trên CSL (25/12, 20:45) → **không đạt quy tắc**
+
+| CSL, validation, 1 seed | Body | Hand | Bộ đọc % | Hình học % | Hình tay phải % | Biên độ tay phải |
+|---|---:|---:|---:|---:|---:|---:|
+| `cascade` | 5,233 | 6,772 | 38,2 | 44,8 | 22,9 | 0,813 |
+| `cascade_long`, pha 1 dài gấp 3 | 5,245 | 6,778 | **43,0** (+4,8 [4,0; 5,6]) | 45,6 (+0,8 [0,1; 1,7]) | **23,9** (+0,9) | **0,837** |
+| `residual` (V23 cải tiến) | 5,265 | 6,774 | 45,2 | 45,4 | 22,3* | 0,801 |
+
+\* đo trên 560 clip, hai hàng trên đo trên toàn validation.
+
+- **Trượt quy tắc:** hình học +0,8 (cần 2), hình tay +0,9 (cần 1,5). Body, Hand không đổi. Không coi train lâu là một cải tiến đã chứng minh, và không train `anchor` dài tương đương lúc này.
+- Vẫn đáng ghi: mọi phép đo nội dung và biên độ đều nhích lên cùng chiều, không mất gì ở DTW. Dùng lại ở giai đoạn tinh chỉnh cuối.
+- **Phần tăng nằm ở đâu** (`audit/lost.py`, bộ đọc): ký hiệu có trong dãy 58,2 → 64,9 %, riêng ký hiệu hiếm (10–50 clip) 34,7 → 48,4 %; ký hiệu không có trong dãy 18,4 → 21,3 %. Người thật: 78,9 và 64,2 %.
+- Trên hình: câu 828, cả ba bản đều ký sai ba ký hiệu đầu; câu 755, `cascade_long` không hơn `cascade`.
+
+## Vòng 15b. Nếu dãy ký hiệu đúng hoàn toàn thì được bao nhiêu? (oracle, viết trước khi có số)
+
+**Vì sao.** Phần vẽ đang tốt dần, còn ký hiệu thiếu trong dãy đứng yên. Trước khi thiết kế tiếp phải biết giới hạn nào lớn hơn trong **kiến trúc này** (PRR từng đo cho kiến trúc của nó).
+**Cách làm.** `audit/oracle_plan.py`: lấy gloss thật, đổi sang tên không gloss mà mạng đã học, đưa vào mạng đã train, không train lại. Độ dài clip giữ của V23. Chỉ để chẩn đoán, không bao giờ báo cáo.
+**Đọc kết quả.** So với dãy đang dùng, cùng mạng, trên CSL:
+- hình học ≥ +5 **và** Hand ≤ −0,20: phần đoán dãy là chỗ nghẽn; vòng sau dạy câu → dãy → chuyển động chung trong một mạng, thay cho bộ lập dãy ngoài;
+- ngược lại: dãy đúng cũng không cứu được, phải đổi phần vẽ.
+Lưu ý: đưa gloss thật vào còn cho mạng số ký hiệu và thứ tự đúng, nên đây là mức trên.
+**Giới hạn của dãy oracle, ghi trước khi có số.** Tên hay gặp nhất chỉ phủ 65 % lần dùng của một gloss trên CSL và **40 %** trên PHOENIX (ví dụ 星期 多少 thành 周六 钱; KOMMEN thành "west"). Vậy đây là mức tốt nhất *với bộ tên hiện tại*,
+không phải mức tốt nhất của một dãy ký hiệu hoàn hảo. Nếu không đạt ngưỡng thì có thể do tên, chưa chắc do phần vẽ. Kết luận "phải đổi phần vẽ" chỉ được rút ra trên CSL, và phải kèm lưu ý này.
+
+**Đối chứng còn thiếu cho báo cáo (25/12, 22:25).** Thêm `plain` How2Sign vào cuối hàng đợi: V23 rút gọn, không neo, không mẫu, cùng lịch train. Nó hoàn tất bảng `plain` → `anchor` → `residual` trên cả ba bộ. Chỉ validation.
+
+## Gói báo cáo, 1 seed (người dùng yêu cầu 25/12, 22:26; ưu tiên trước mọi việc nghiên cứu khác)
+
+Người dùng cho phép chạy **test** trên cả ba bộ cho gói này. Chốt **trước** khi có số test:
+- **Bản báo cáo:** `residual` ở cả ba bộ, checkpoint `outputs/caf_improve/ckpt/{phoenix,csl,how2sign}/residual.pt`. Không đổi bản theo kết quả test, kể cả khi thua SEEL hay V23.
+- **Độ dài:** mạng tự đoán, nhân một hệ số cho mỗi bộ, đặt trên validation để tổng độ dài bằng clip thật: PHOENIX 1,0 (tỉ lệ gốc 1,006), CSL 1,092 (0,916), How2Sign 1,058 (0,945). Không dùng độ dài clip test.
+- **Dãy ký hiệu cho câu test:** `audit/new_plans.py`, chỉ đọc tên và câu văn, cùng quy tắc với validation (PHOENIX và How2Sign trùng 100 % dãy validation đã lưu; CSL sẽ kiểm trên GPU).
+- **Một lần test cho mỗi bộ**, từ mã đã commit, qua `scripts/run.py --split test`; giữ `predictions.npz` để dựng hình và đo thêm mà không chạy lại.
+- **Lý do chọn thành phần** chỉ lấy từ validation: V23 → `plain` → `anchor` → `residual`, cộng phép tráo dãy ký hiệu.
+- Các phép đo trần (vòng 15b) lùi xuống cuối hàng đợi.
+
+**Đóng băng cho test (25/12, 23:05; người dùng cho phép commit và test).** Commit `9d82ca6` (cha `ae9e083`) trên HEAD rời trong worktree `outputs/caf_improve/frozen_report_20261225`; `main` không đổi, không push. Kiểm thử toàn repo trước khi commit: 1.001 đạt, 5 bỏ qua.
+Bản đóng băng cho kết quả giống hệt cây chính (3 câu validation mỗi bộ, CPU, chênh 0,0). Mã băm checkpoint: `outputs/caf_improve/report_checkpoints.sha256`.
+`results/test_access_log.jsonl` trong worktree là liên kết tới bản chính và được đánh dấu bỏ qua khi xét cây sạch, vì chính nhật ký này đổi sau mỗi lượt test. Mọi file khác vẫn bị kiểm.
+Lập dãy cho câu test CSL chỉ chạy nếu năm bộ lập dãy cho lại ít nhất 98 % dãy validation đã lưu.
+Thứ tự chạy đổi lúc 23:30, trước khi có số test nào: test chạy trước hai lượt validation CSL và How2Sign, vì GPU dùng chung làm mỗi lượt chậm 5–7 lần. Bản báo cáo, hệ số độ dài và mã giữ nguyên.
+
+**Kiểm rò rỉ (26/12, `audit/leak_check.py`).** Cả ba bộ: 0 clip val/test trùng train theo tên hoặc chuyển động, 0 clip val/test trong latent, mẫu ký hiệu và phần đặt tên; bộ lập dãy CSL: 0 câu ngoài train. Câu test trùng lời với câu train: PHOENIX 5,0 %, CSL 0,2 %, How2Sign 3,0 % (có sẵn trong cách chia).
+
+**Chốt an toàn CSL đã chặn đúng (26/12, 00:47).** Dãy validation CSL chỉ trùng 78,8 % vì `new_plans.py` thiếu bước cuối của lượt cũ: ký hiệu không có tên được trả lại từ tương ứng trong câu (`Method._resolved`). Lượt test CSL dừng khi nạp dãy, trước khi dự đoán; không có số nào sinh ra, không ghi vào nhật ký test. Đã thêm bước đó. Chỉ script lập dãy đổi; mã method không đổi so với hai lượt test trước.
+
+## Kết quả test của gói báo cáo (26/12, 01:11; `residual`, 1 seed, mỗi bộ một lần, mã đóng băng; mã method giống nhau ở ba lượt)
+
+| Test | Body | Hand | Commit |
+|---|---:|---:|---|
+| PHOENIX | 4,450 | 5,785 | `9d82ca6` |
+| How2Sign | 6,457 | 8,930 | `9d82ca6` |
+| CSL | 5,519 | 7,130 | `c275d04` (chỉ khác script lập dãy) |
+
+Lượt CSL chạy ở lần thử thứ ba: hai lần trước bị chốt an toàn chặn khi dãy validation chỉ trùng 78,8 % và 97,2 %; lần này 100 %. Hai lần bị chặn không sinh dự đoán.
+
+**Test ghép cặp với V23 (khoảng tin cậy 95 % theo cụm; `methods/sign_residual_flow/bao_cao/test_table.py`, từ chuyển động đã lưu).**
+PHOENIX: Body +0,013 [−0,026; 0,051], Hand −0,037 [−0,080; 0,006], bộ đọc 26,1 → 38,0 (+11,8 [10,4; 13,3]; người thật 69,5).
+CSL: Body +0,027 [−0,026; 0,078], Hand −0,177 [−0,247; −0,106], bộ đọc 22,5 → 44,9 (+22,4 [21,0; 23,8]; người thật 71,5).
+
+**Tráo dãy ký hiệu, validation, `residual`.** PHOENIX 5,237 / 7,088 / 5,0 % (đúng dãy: 4,680 / 6,134 / 39,4). How2Sign 6,448 / 9,266 (đúng dãy: 6,333 / 8,926).
+**`anchor` How2Sign, validation:** 6,373 / 8,952, biên độ 0,874. So với nó `residual` chỉ giảm Body 0,040, cần 0,20: **quy tắc vòng 10 trượt**; giả thuyết "mẫu chữa được tư thế nền" bị bác bỏ. `residual` vẫn là bản báo cáo vì đã chốt trước khi có số này, và không thua `anchor`.
+**Lượt chính thức qua `run.py`, validation, độ dài tự đoán:** PHOENIX 4,660 / 6,108; CSL 5,354 / 6,879; How2Sign 6,379 / 8,969.
+
+**How2Sign theo bộ phận (600 clip validation; V23 / `anchor` / `residual` / người thật).** Hình tay phải đúng 8,2 / 8,4 / 8,9 %; độ đa dạng hình tay phải 7,1 / 5,4 / 8,7 / 17,2; hai tay gặp nhau 0 / 0 / 6,4 %; cổ tay phải ở câu nhiều cử động 0,62 / 0,65 / 0,68.
+Neo một mình làm bàn tay đơn điệu hơn V23, mẫu ký hiệu bù lại. Hình tay ở mức 9 % là chỗ hỏng lớn nhất trên bộ này: kế hoạch bằng từ tiếng Anh không cho biết hình tay.
+
+How2Sign test, ghép cặp với V23 (cụm = video, 2316 cụm): Body −0,012 [−0,048; +0,024], Hand −0,090 [−0,122; −0,058]. Độ dài 0.984 (V23 0.985).
+
+**Sửa dòng trên:** cách gộp cụm sai (mỗi clip thành một cụm). Gộp đúng theo 149 video: Body −0,012 [−0,068; +0,045], Hand −0,090 [−0,139; −0,044].
+
+**`plain` How2Sign (validation, 1 seed): 6,356 / 9,058, biên độ tay phải 0,862.** Khoảng tin cậy theo 115 video:
+
+| | Body | Hand |
+|---|---:|---:|
+| `plain` − V23 | −0,092 [−0,147; −0,041] | −0,063 [−0,098; −0,027] |
+| `anchor` − `plain` | +0,016 [−0,022; +0,055] | −0,107 [−0,130; −0,083] |
+| `residual` − `anchor` | −0,039 [−0,080; −0,003] | −0,026 [−0,075; +0,022] |
+| `residual` − V23 | −0,116 [−0,171; −0,062] | −0,196 [−0,238; −0,157] |
+
+Đính chính: Body trên How2Sign tốt lên nhờ rút gọn và train tiếp, không nhờ neo. Neo chỉ giảm Hand. Bảng `plain` → `anchor` → `residual` đã đủ ba bộ.
+
+**Kết quả vòng 15b (26/12, 03:02; validation, 1 seed, oracle, chỉ để chẩn đoán).**
+
+| Cùng mạng, dãy đang dùng → dãy đúng | Body | Hand | Bộ đọc % | Hình học % |
+|---|---:|---:|---:|---:|
+| CSL, `residual` | 5,265 → 4,693 (−0,572 [−0,615; −0,529]) | 6,774 → 5,721 (−1,053 [−1,122; −0,984]) | 45,2 → 74,2 | 45,4 → 68,6 (+23,2 [22,0; 24,3]) |
+| CSL, `cascade_long` | 5,245 → 4,745 | 6,778 → 5,874 | 43,0 → 61,1 | đang tính |
+| PHOENIX, `residual` | 4,680 → 4,622 (−0,059 [−0,086; −0,033]) | 6,134 → 6,017 (−0,117 [−0,157; −0,078]) | 39,4 → 45,2 | 34,0 → 39,6 (+5,7 [4,1; 7,2]) |
+| PHOENIX, `anchor` | 4,723 → 4,715 | 6,241 → 6,208 | 35,2 → 34,3 | – |
+
+- **CSL: đạt cả hai điều kiện, với khoảng cách lớn** (cần hình học +5 và Hand −0,20). Phần đoán dãy là chỗ nghẽn. Theo quy tắc: vòng sau dạy câu → dãy → chuyển động chung.
+- PHOENIX: tăng ít, khớp với giới hạn đã ghi trước (tên từ của câu chỉ phủ 40 % lần dùng của một gloss). Ở đây nghẽn trước hết là *bộ tên*, chưa kết luận được gì về phần vẽ.
+- Bộ đọc 74,2 và hình học 68,6 cao hơn cả người thật (71,5 và 57,9): mẫu trung bình là dáng điển hình. Không đọc là "hơn người thật".
+- **Không phải mức có thể đạt được:** dãy đúng chứa cả số ký hiệu, thứ tự và cách chọn từ của người ký. Dấu tìm được trên CSL theo phép đo cũ của PRR: học từ gloss tự viết 60 %, học từ gloss thật 73 %.
+
+## Vòng 16. Mức trần thực tế của việc đoán dãy (viết 26/12, khoảng 03:03, trước khi có số)
+
+**Câu hỏi.** Dãy đúng cho Hand −1,05, nhưng nó biết trước cả cách chọn từ của người ký. Một bộ lập dãy *chỉ đọc câu văn*, học từ **gloss thật**, được bao nhiêu phần của khoảng đó?
+**Cách làm.** Lấy dãy validation CSL của mBART học từ gloss (`outputs/slp_redesign/plan/csl_plan.json`, một mô hình), đổi gloss sang tên của mạng như ở vòng 15b, đưa vào `residual` đã train. Chỉ chẩn đoán, có dùng gloss, không báo cáo.
+**Đọc kết quả**, so với dãy không gloss đang dùng (5,265 / 6,774 / 45,2):
+- Hand giảm ≥ 0,35 (một phần ba khoảng trần): nhãn dạy bộ lập dãy là chỗ nghẽn; dạy lại bằng chuyển động cuối đáng làm.
+- Hand giảm < 0,15: nghẽn ở việc suy từ câu văn với 6.600 câu train; dạy chung một mạng cũng sẽ không giúp nhiều, phải tìm nguồn thông tin khác hoặc đổi phần vẽ.
+- Ở giữa: có lợi nhưng nhỏ; phải có thêm phép thử trước khi dựng kiến trúc lớn.
+Lưu ý: mạng vẽ được train với dãy của bộ lập dãy không gloss, nên dãy lạ có thể bị thiệt một chút.
+
+**Kết quả vòng 16 (26/12, 03:05).** Bộ lập dãy học từ gloss thật tìm được 70,5 % ký hiệu. Đưa vào `residual`: Body 5,225 (−0,041 [−0,072; −0,010]), Hand 6,705 (**−0,069** [−0,117; −0,023]), bộ đọc 48,7 % (+3,5 [2,5; 4,5]).
+- Rơi vào nhánh **Hand < 0,15**: phần lớn khoảng trần −1,05 không lấy được bằng cách dạy bộ lập dãy tốt hơn. Nghẽn là suy ra ký hiệu từ câu văn khi chỉ có khoảng 6.600 câu train.
+- **Hệ quả:** hướng A ở dạng "dạy chung một mạng bằng chuyển động cuối" khó cho lợi lớn. Không dựng kiến trúc lớn quanh nó. Bộ lập dãy không gloss đang dùng đã gần mức của bộ có gloss.
+- Hạn chế: bộ có gloss là một mô hình, bộ đang dùng là năm mô hình bỏ phiếu; đổi tên chỉ phủ 65 % lần dùng; mạng vẽ được train với dãy của bộ không gloss. Các điểm này đều làm giảm lợi ích đo được, nên −0,069 là mức thấp, không phải mức chính xác.
+- **Đính chính vòng 15b:** trên CSL, gloss gắn với *câu*, không gắn với người ký (6.517 trong 6.533 câu có nhiều clip có gloss giống hệt nhau). Vậy phần thiếu không phải do người ký chọn từ khác nhau, mà do quy ước câu → ký hiệu chưa học đủ từ 6.578 câu.
+  Hệ quả: khoảng trần về nguyên tắc học được nếu có thêm dữ liệu hoặc tri thức về quy ước này; dạy lại bằng chuyển động của chính 6.578 câu đó thì không thêm thông tin về câu mới.
+- `cascade_long` với dãy đúng: hình học 45,6 → 62,7 (+17,1 [16,0; 18,1]).
+
+## Vòng 17. Tư thế nền có phải lỗi chung của cả ba bộ? (viết 26/12, khoảng 03:07, trước khi có số)
+
+**Quan sát.** How2Sign: 1,9 trong 6,5 Body là nền sai; trung bình tập train lấy lại 0,12 với `residual`. CSL và PHOENIX chưa đo. Để hơn SEEL ở Body trên CSL chỉ cần khoảng 0,05–0,1.
+**Giả thuyết.** Mạng đang đoán nền theo câu văn, mà câu văn không chứa thông tin đó, nên phần đoán là nhiễu. Nếu đúng, bỏ nó đi sẽ lợi trên cả ba bộ.
+**Phép thử.** `audit/posture.py` cho CSL và PHOENIX, 300 câu validation, V23 và `residual`.
+**Quy tắc.** Nền trung bình của thân trên và vai giảm Body ≥ 0,05 trên cả CSL và PHOENIX mà Hand không xấu quá 0,03: đáng thiết kế *không gian chuẩn hoá theo người ký* (học và sinh phần cử động, nền tách riêng). Ngược lại: chỉ là chuyện của How2Sign.
+
+## Vòng 18. Thêm câu train thì bộ lập dãy tốt lên bao nhiêu? (viết 26/12, khoảng 03:07, trước khi có số)
+
+**Quan sát.** Dãy đúng cho Hand −1,05; bộ lập dãy học từ gloss chỉ −0,07. Nghi ngờ: thiếu câu train.
+**Phép thử.** `docs/slp_redesign/audit/plan_pilot.py`, CSL, 25 / 50 / 100 % số câu, cùng số bước, một seed.
+**Quy tắc.** Giữ đúng quy tắc đã viết từ vòng 2 của PRR (`docs/slp_redesign/07_vong_nghien_cuu.md`), không đặt ngưỡng mới: F1 từ 50 % lên 100 % tăng ≥ 3 điểm là thiếu dữ liệu; < 1,5 điểm là câu văn không đủ để quyết định; ở giữa thì thêm seed. Hai seed ở 50 % và 100 %.
+
+**Kết quả vòng 17 (26/12, 03:08; 300 câu validation): bác bỏ.** Nền trung bình của thân trên làm Body *xấu đi* với `residual`: CSL +0,106 ± 0,033, PHOENIX +0,024 ± 0,026; thêm vai và khuỷu: +0,475 và +0,113. (Không tách được hàng "thân trên + vai" của quy tắc, nhưng cả hai hàng bao quanh đều xấu đi.)
+Trên hai bộ này mạng đoán nền tốt hơn hằng số. Không gian chuẩn hoá theo người ký chỉ còn đáng xét cho How2Sign.
+
+**Kết quả vòng 18 (26/12, 03:39).** F1 trên câu train để riêng: 25 % số câu 62,9; 50 % 65,0 và 65,3; 100 % 67,3 và 66,9 (hai seed). Mỗi lần gấp đôi số câu được khoảng **+2 điểm** (+1,9 từ 50 lên 100 %), chưa bão hoà.
+Nằm giữa hai ngưỡng (1,5 và 3), đã đủ hai seed: **không kết luận "thiếu dữ liệu" cũng không kết luận "câu văn không đủ"**. Ý nghĩa thực tế: muốn thêm 10 điểm F1 cần khoảng 30 lần dữ liệu, nên không phải đường khả thi.
+
+## Vòng 19. Cửa sổ từ trên How2Sign có mang nội dung thật không? (viết 26/12, 03:11, trước khi có số)
+
+**Quan sát.** Hình tay phải trên How2Sign chỉ đúng 8,9 %. Neo và mẫu ở bộ này đều dựa vào cửa sổ (từ → đoạn thời gian) do bộ đọc từ tự tìm, mà bộ đọc đó rất yếu.
+**Giả thuyết.** Cửa sổ sai nhiều tới mức hai đoạn của cùng một từ không giống nhau hơn hai đoạn của hai từ khác nhau.
+**Phép thử** (`audit/word_windows.py`, CPU, chỉ dùng chuyển động thật của train, không mạng nào chấm). Lấy một đoạn, so với 8 đoạn thật khác của cùng từ và 8 đoạn của mỗi từ trong 20 từ có tần suất gần bằng; các đoạn đến từ câu khác nhau. Ngẫu nhiên: 4,8 %. Đối chứng: cùng clip, cùng độ dài, nhưng đặt ở chỗ ngẫu nhiên. Làm trên cả ba bộ, cùng cách.
+**Quy tắc**, xét phần hơn đối chứng của How2Sign (cả tay và bàn tay):
+- dưới 3 điểm: cửa sổ gần như không có nội dung. Phải tìm cách gióng từ với chuyển động tốt hơn trước; mọi kiến trúc có neo ở bộ này đều học trên nhiễu.
+- từ một nửa phần hơn của PHOENIX trở lên: cửa sổ dùng được, lỗi nằm ở mạng vẽ.
+- ở giữa: nhãn yếu, lợi ích của neo bị giới hạn; ghi lại và xét theo tần suất từ.
+
+**Kết quả vòng 19 (26/12, 03:12): theo quy tắc là "cửa sổ dùng được", nhưng phép đo có thể tự khẳng định.** Nhận đúng / đối chứng chỗ ngẫu nhiên: PHOENIX 24,9 / 8,3; CSL 68,5 / 10,6; How2Sign 23,5 / 7,2. Phần hơn của How2Sign (16,3) ngang PHOENIX (16,6).
+Lỗ hổng: bộ gióng tự chọn chỗ, nên có thể gom các đoạn trông giống nhau dù từ không được ký.
+
+**Vòng 19b, đối chứng cho lỗ hổng đó (viết khoảng 03:14, trước khi có số).** Dùng clip *validation*, bộ đọc chưa từng thấy. Gióng câu của chính clip và gióng câu của một clip khác có độ dài gần bằng, rồi so mỗi đoạn với ví dụ thật ở train như trên. Mốc dương: PHOENIX và CSL với gloss.
+**Quy tắc.** How2Sign, câu đúng hơn câu sai ≥ 3 điểm và khoảng tin cậy 95 % không chứa 0: cửa sổ có nội dung thật. Dưới 3 điểm: phần hơn ở vòng 19 chủ yếu do bộ gióng tự chọn, tên từ ở How2Sign không gắn được với động tác.
+
+**Kết quả vòng 19b (26/12, 03:16–03:23): cửa sổ từ trên How2Sign có nội dung thật, nhưng yếu.** Câu đúng − câu sai trên clip lạ: How2Sign (từ) **+7,6 [6,5; 8,8]**; mốc dương với gloss: PHOENIX +29,9, CSL +49,5. Vượt ngưỡng 3 điểm.
+Đây là thước đo nội dung đầu tiên trên How2Sign phân biệt được người thật với ngẫu nhiên (hai bộ đọc từ cũ thì không).
+
+**Chấm các hệ bằng thước này** (`audit/unseen_windows.py how2sign …`, 700 từ, khoảng 7.000 đoạn, 1.447 clip validation):
+
+| Hệ | Câu đúng % | Câu sai % | Chênh lệch |
+|---|---:|---:|---:|
+| Người thật | 13,9 | 6,2 | +7,6 [6,5; 8,8] |
+| V23 | 7,5 | 5,1 | +2,4 [1,5; 3,3] |
+| `plain` | 7,2 | 5,2 | +2,0 [1,1; 2,8] |
+| `anchor` | 5,4 | 4,4 | +1,1 [0,3; 1,8] |
+| `residual` | 16,2 | 5,6 | **+10,7 [9,6; 11,7]** |
+| `residual`, dãy từ tráo | 5,7 | 5,3 | +0,4 [−0,4; 1,2] |
+
+- Trên How2Sign nội dung đến từ **mẫu ký hiệu**, không phải từ neo.
+- **Không được đọc là "hơn người thật".** Mẫu là trung bình của chính các đoạn dùng làm ví dụ, và thước hình học vốn thiên vị dáng trung bình (đo ở mục "Đo lại trần của tên bằng hình học"). Chỉ các hàng cùng kiểu mới so thẳng được với nhau.
+
+**Vòng 19c, thước độc lập (viết 03:23, trước khi có số).** Dịch ngược bằng Uni-Sign đã phát hành (không train ở đây, không biết mẫu của ta), 1.722 clip validation. Có sẵn: người thật 24,2 / 6,4; V23 9,4 / 0,5; chép câu train gần nhất 12,5 / 1,9 (BLEU-1 / BLEU-4).
+**Quy tắc.** `residual` có BLEU-1 cao hơn V23 ≥ 1,5 và cao hơn bản tráo dãy ≥ 1,0: xác nhận mẫu mang nội dung người khác đọc được. Không đạt: phần hơn ở vòng 19b phải coi là do thiên vị của thước.
+
+**Giá của từng loại lỗi trong dãy (CSL, `residual`, `audit/plan_cost.py`, oracle, chỉ chẩn đoán).** Mỗi 10 % số ký hiệu bị lỗi làm Hand tăng: thay sai 0,216 [0,188; 0,244], thiếu 0,271 [0,221; 0,320], thừa 0,160 [0,111; 0,207]. Dãy đang dùng: sai 36,8 %, thiếu 17,1 %, thừa 6,9 % so với dãy đúng (một phần "sai" là hai tên của cùng một động tác); học từ gloss: 26,7 / 12,1 / 9,0 %.
+Clip có dãy đúng hẳn: Hand 2,9–4,0; clip sai trên 75 %: 7,8. Muốn Hand giảm 0,3 phải bớt khoảng 15 điểm lỗi, nên không trông vào việc chỉnh bộ lập dãy.
+
+**Nhìn hình khi dãy đúng** (`review/csl_cascade_long_oracle_vs_cascade_long`, 3 clip lệch nhiều nhất theo quy tắc chọn sẵn; 560 clip cho số). Hình tay phải đúng 30,5 % (hai người ký khác nhau: 33,4 %), lệch đầu ngón 2,2 cm (2,2), lòng bàn tay 43,5° (45,2°). Phần vẽ trên CSL đã ngang độ khác nhau giữa hai người; còn thiếu là tốc độ cổ tay phải 0,72 so với người thật.
+
+**Kết quả vòng 19c (26/12, 03:52): KHÔNG xác nhận.** Dịch ngược Uni-Sign, 1.722 clip validation, BLEU-1 / BLEU-4:
+
+| Người thật | Câu train gần nhất | V23 | `plain` | `anchor` | `residual` | `residual`, tráo dãy |
+|---:|---:|---:|---:|---:|---:|---:|
+| 24,2 / 6,4 | 12,5 / 1,9 | 9,4 / 0,5 | 7,6 / 0,2 | 7,5 / 0,4 | 10,4 / 0,6 | 9,7 / 0,4 |
+
+`residual` hơn V23 1,0 (cần 1,5) và hơn bản tráo 0,7 (cần 1,0): trượt cả hai điều kiện. Khoảng tin cậy BLEU-4 so với V23 chứa 0 [−0,12; +0,28].
+**Vậy phần "+10,7" ở vòng 19b phải coi là do thiên vị của thước đo.** Trên How2Sign chưa hệ nào của ta ký ra nội dung mà một bộ dịch độc lập đọc được. Không đưa con số +10,7 vào báo cáo.
+
+## Vòng 20. Trả lại nhịp thật cho cử động thì DTW mất bao nhiêu? (viết 26/12, 03:25, trước khi có số; CPU, không train)
+
+**Quan sát.** `residual` co: tốc độ cổ tay và ngón chỉ khoảng 0,7 so với người thật; người xem thấy ký "uể oải". `cascade`, `split`, `both` chưa chữa được.
+**Câu hỏi.** Nếu có một kỹ thuật trả lại đủ nhịp (ví dụ huấn luyện đối kháng theo từng ký hiệu) thì DTW có chịu được không?
+**Phép thử** (`audit/pace_cost.py`). Tách chuyển động đã sinh thành phần chậm (dưới 1 Hz) và phần nhanh; nhân phần nhanh với g = 1 / 1,25 / 1,5 / 1,75. Đo DTW, tốc độ cổ tay, ngón và biên độ so với clip thật. 300 câu, CSL và PHOENIX. Đối chứng xấu: nhân cả phần chậm (phóng to tư thế).
+**Quy tắc.** Ở mức g cho tốc độ cổ tay phải ≥ 0,9, nếu Body và Hand đều tăng ≤ 0,05 trên cả hai bộ: có chỗ cho một kỹ thuật làm sắc cử động, đi tiếp. Tăng > 0,15: DTW và độ sắc loại trừ nhau, không làm. Ở giữa: chỉ làm nếu kỹ thuật cải thiện cả nội dung.
+
+**Kết quả vòng 20 (26/12, 03:28): DTW và nhịp thật loại trừ nhau.** 300 câu, `residual`; nhân phần nhanh:
+
+| | Nhịp cổ tay | Body | Hand |
+|---|---:|---:|---:|
+| CSL, × 1 → × 1,75 | 0,62 → 0,90 | +0,298 ± 0,022 | +0,423 ± 0,037 |
+| CSL, **dãy đúng**, × 1 → × 1,75 | 0,65 → 0,95 | +0,306 ± 0,021 | +0,498 ± 0,036 |
+| PHOENIX, × 1 → × 1,25 | 0,78 → 0,92 | +0,066 ± 0,005 | +0,074 ± 0,011 |
+
+- CSL tăng trên 0,15: theo quy tắc, **không làm kỹ thuật làm sắc cử động để lấy DTW**. PHOENIX ở khoảng giữa.
+- Dãy đúng cũng không làm giá rẻ đi. Vậy co không phải do phân vân giữa nhiều ký hiệu, mà do khác biệt giữa các lần ký cùng một ký hiệu.
+- Giới hạn: phép nhân là cách thô; một mạng học được có thể trả ít hơn. Nếu cần video đẹp hơn thì dùng × 1,25 như một nút chỉnh, và báo cả hai dòng số.
+
+## Vòng 21. Gióng từ với động tác không cần thứ tự (viết 26/12, 03:30, trước khi có số)
+
+**Quan sát.** Trên How2Sign, nội dung của `residual` đến từ mẫu ký hiệu, mà mẫu lấy từ cửa sổ từ do CTC gióng. Cửa sổ có nội dung thật nhưng yếu (+7,6 so với +30…+50 khi có gloss).
+**Giả thuyết.** CTC bắt ký hiệu đi đúng thứ tự từ tiếng Anh. ASL không theo thứ tự đó, nên nhiều cửa sổ bị ép sai chỗ. Gióng bằng học tương phản, không ràng buộc thứ tự, sẽ cho cửa sổ tốt hơn.
+**Bài gần nhất.** CiCo (arXiv 2303.12793): tương phản từ–ký hiệu để tìm kiếm video, có nói rõ thứ tự không được giữ. Khác: ở đây chỉ dùng chuyển động, và dùng để dựng mẫu ký hiệu cho *sinh*. Chưa phải tuyên bố về tính mới.
+**Phép thử** (`audit/ground.py`). Mã hoá chuyển động bằng TCN tầm nhìn 1,3 giây như bộ đọc cũ; từ = vector mBART của từ + mã riêng của từ; điểm (từ, clip) = lấy tổng có trọng số chú ý theo thời gian; loss tương phản ở mức câu và mức từ. Chỉ train trên tập train.
+**Thước**, đều trên clip validation chưa thấy, chuyển động thật: (1) tìm đúng câu trong 256 câu, hạng nghịch đảo trung bình (bộ đọc CTC: 0,044; đoán bừa 0,024); (2) phần hơn "câu đúng − câu sai" của vòng 19b, với cửa sổ và ví dụ của chính cách gióng này (CTC: +7,6).
+**Quy tắc.** (1) ≥ 0,10 **và** (2) ≥ +11: thay cửa sổ, dựng lại mẫu, train lại `residual` How2Sign. Chỉ một điều kiện: xem chi tiết, chưa train. Không điều kiện nào: giới hạn nằm ở dữ liệu, dừng hướng này.
+
+*Ghi chú 26/12, 03:49: giờ ở vòng 16–21 lúc đầu ghi theo ước lượng và bị lệch; đã sửa theo giờ của tệp log. Thứ tự "viết quy tắc trước, có số sau" không đổi.*
+
+**Vòng 21, đối chứng thêm (viết khi mới có số giữa chừng: hạng nghịch đảo 0,31 ở epoch 16, trước khi có số của đối chứng).** Hạng cao có thể đến từ nhận ra người ký hoặc chủ đề của video. Đối chứng: chọn đúng câu **trong cùng một video** (cùng người ký, cùng chủ đề), so với đoán bừa trong chính nhóm đó; và cho mạng xem clip bị tráo khung hình trong các đoạn dài (chỉ còn thống kê tư thế).
+**Điều kiện thêm vào quy tắc:** trong cùng video, hạng nghịch đảo phải hơn đoán bừa ≥ 0,10. Không đạt thì con số 0,31 không được coi là bằng chứng về ký hiệu.
+
+**Kết quả vòng 21 trên How2Sign (26/12, 04:14; clip thật chưa thấy).** Hạng nghịch đảo trung bình khi tìm đúng câu:
+
+| | Trong 256 câu (đoán bừa 0,024) | Trong cùng video (đoán bừa 0,210) |
+|---|---:|---:|
+| Gióng không thứ tự | **0,325** | 0,533 (+0,323 [0,305; 0,342]) |
+| Bộ đọc CTC cũ, **chấm cùng cách** | 0,274 | 0,529 (+0,318 [0,300; 0,337]) |
+| Gióng không thứ tự, clip chỉ còn tư thế trung bình | 0,059 | 0,300 |
+| Gióng không thứ tự, khung hình xáo ngẫu nhiên | 0,113 | 0,388 |
+
+- Cả ba điều kiện đạt về mặt con số (0,325 ≥ 0,10; cửa sổ +12,3 [10,8; 13,8] ≥ +11; cùng video +0,323 ≥ 0,10). **Nhưng mốc 0,044 trong quy tắc là sai để so:** nó đến từ một cách chấm khác. Chấm cùng cách, CTC gần bằng, và trong cùng video thì ngang nhau. Giả thuyết "ép thứ tự làm hỏng cửa sổ" vì thế **chưa được chứng minh**.
+- Điều đứng vững: chuyển động thật của How2Sign mang nội dung đọc được, không chỉ người ký hay chủ đề. Câu "nội dung gần như không đo được" trong ghi chép cũ của PRR (mục 7) là do thước đo yếu.
+- Trước khi quyết định: so cửa sổ với cùng 16 khung và cùng bộ từ (`ctc_peaks.py`): CTC ép thứ tự, CTC không ép thứ tự, gióng mới. **Quy tắc:** gióng mới phải hơn CTC ép thứ tự ≥ 3 điểm thì mới thay cửa sổ.
+
+**Chấm các hệ sinh bằng hai mạng đọc này (How2Sign, 1.684 clip validation, tìm đúng câu trong cùng video, đoán bừa 0,210; `ground_check.py free …`).** Mạng gióng mới / bộ đọc CTC: người thật 0,533 / 0,529; V23 0,420 / 0,402; `plain` 0,370 / 0,337; `anchor` 0,368 / 0,352; **`residual` 0,785 / 0,831**; `residual` tráo dãy 0,271 / 0,273.
+`residual` hơn V23 rất xa và mất hẳn khi tráo dãy. Nhưng nó cũng hơn người thật, dấu hiệu của dáng điển hình; hai mạng này lại học từ cùng tập train với mẫu ký hiệu. Cần một mạng hoàn toàn bên ngoài.
+
+**Vòng 19d, trắc nghiệm bằng bộ dịch bên ngoài (viết 26/12, 04:18, trước khi có số).** Uni-Sign cho xác suất của câu đúng và tối đa 7 câu khác **trong cùng video** (CSL: 7 câu ngẫu nhiên). Nhạy hơn BLEU của câu dịch tự do, thước đã cho kết quả không phân biệt được ở vòng 19c.
+**Quy tắc.** `residual` hơn V23 ≥ 0,03 với khoảng tin cậy không chứa 0, **và** hơn bản tráo dãy ≥ 0,05: nội dung được một mạng bên ngoài xác nhận. Không đạt: giữ kết luận "chưa xác nhận" của vòng 19c, và không dùng hai mạng đọc của ta làm bằng chứng chính.
+
+**Kết quả vòng 19d (26/12, 04:40; How2Sign): ĐẠT cả hai điều kiện.** Uni-Sign chọn câu đúng trong cùng video, 1.634 clip, 223 nhóm, đoán bừa 0,358; hạng nghịch đảo trung bình:
+
+| | Hạng nghịch đảo | Đúng ngay lần đầu | So với V23 |
+|---|---:|---:|---:|
+| Người thật | 0,757 | 63,5 % | |
+| V23 | 0,573 | 35,9 % | |
+| `plain` | 0,563 | 33,5 % | −0,011 [−0,031; +0,010] |
+| `anchor` | 0,546 | 31,2 % | −0,027 [−0,049; −0,005] |
+| **`residual`** | **0,684** | **49,8 %** | **+0,111 [+0,092; +0,131]** |
+| `residual`, tráo dãy | 0,509 | 28,2 % | −0,065 [−0,086; −0,044] |
+
+- Bản tráo dãy vẫn trên mức đoán bừa vì clip sinh có độ dài của clip thật, mà độ dài gợi ý câu dài hay ngắn. Lấy nó làm mức "không có nội dung": `residual` được 0,175 trên 0,248 của người thật, V23 được 0,064.
+- Kết luận của vòng 19c được sửa: BLEU không phân biệt được, trắc nghiệm thì có. `residual` mang nội dung mà một mạng bên ngoài đọc được; phần này đến từ mẫu ký hiệu (so `anchor`).
+
+**So cửa sổ cùng cỡ, cùng bộ từ (How2Sign, phần hơn câu đúng − câu sai trên clip lạ):** CTC ép thứ tự +6,5 [5,4; 7,6]; **CTC bỏ ép thứ tự +12,3 [10,9; 13,7]**; gióng tương phản +12,3 [10,8; 13,8]. Đạt ngưỡng ≥ 3 điểm so với CTC ép thứ tự.
+→ Giả thuyết vòng 21 đứng vững, nhưng phần lợi đến từ *bỏ ép thứ tự*, không phải từ mạng mới. Thứ tự các cặp từ theo đỉnh tìm được khớp câu tiếng Anh 62–65 % (câu sai: 51–55 %).
+
+## Vòng 22. Thứ tự là ưu tiên mềm, ghép hai mạng (viết 26/12, 04:44, trước khi có số)
+
+**Phép thử** (`curves.py`, `link.py`). Đường đi tốt nhất qua các từ: tổng bằng chứng của hai mạng, trừ `back` khi một từ đứng trước từ liền trước nó trong câu, trừ `clash` khi hai từ giành cùng một chỗ. Quét back 0 / 0,5 / 1 / 2 / 99, clash 0 / 2, cửa sổ ±6 / ±8 / ±12 khung.
+**Quy tắc.** Chọn cấu hình có phần hơn cao nhất trên clip validation; chỉ dùng thay cho bản không thứ tự nếu hơn ≥ 1,5 điểm, nếu không thì lấy bản đơn giản nhất.
+
+**CSL, vòng 19d (26/12, 04:46):** 1.077 clip, 7 câu nhiễu ngẫu nhiên, đoán bừa 0,340. Người thật 0,995; V23 0,965; `anchor` 0,988; **`residual` 0,996** (+0,031 [0,023; 0,039] so với V23); tráo dãy 0,396. Thước gần chạm trần ở bộ này, cần câu nhiễu khó hơn.
+
+**Kết quả vòng 22 (26/12, 04:50; How2Sign, phần hơn câu đúng − câu sai trên clip lạ, cùng 5.418 cửa sổ).**
+
+| Cách đặt cửa sổ | Phần hơn |
+|---|---:|
+| CTC chia ô, tâm ô ±8 khung (cách cũ) | +6,5 |
+| Đỉnh bằng chứng ±8, không thứ tự | +12,3 |
+| Đỉnh ±8, thứ tự mềm (back 0,5 / 1 / 2) | +11,4 / +11,2 / +12,2 |
+| Đỉnh ±8, **ép đúng thứ tự câu** | +11,8 |
+| Đỉnh **±6**, ép thứ tự | **+13,1** |
+| Đỉnh ±12 / ±16, ép thứ tự | +8,1 / +5,7 |
+| Chia ô ở điểm giữa hai đỉnh, không giới hạn | +7,7 |
+
+- Thứ tự không phải thủ phạm: ép hoàn toàn cũng được như bỏ hẳn. **Giả thuyết của vòng 21 bị bác bỏ ở dạng ban đầu.** Thủ phạm là *cách chia ô nối tiếp*: tâm ô lệch khỏi chỗ ký hiệu xảy ra, và ô chứa cả đoạn nối.
+- Cửa sổ càng hẹp quanh đỉnh càng nhiều nội dung. Một ký hiệu có phần **lõi** khoảng nửa giây; ngoài lõi là đoạn nối. Mẫu hiện tại trộn cả hai.
+- Giữ thứ tự câu, nên lúc sinh không phải đoán thứ tự.
+
+## Vòng 23. Lõi ký hiệu và đoạn nối (viết 26/12, 05:00, trước khi viết mã và có số)
+
+**Giả thuyết.** Mẫu lấy từ lõi (±6 khung quanh đỉnh) rõ hơn mẫu lấy từ cả ô; đoạn nối nên là một mục riêng, xuất phát từ nội suy giữa hai lõi.
+**Phép thử rẻ trước** (`core_plans.py`, `proto_bare.py`; không train). Giải mã riêng các mẫu trải theo dãy từ của câu validation, độ dài từng mục lấy trung bình trên train, độ dài clip thật. So mẫu theo ô (như `residual`) với mẫu lõi + nối. Uni-Sign chấm như vòng 19d.
+**Quy tắc.** Lõi + nối hơn mẫu theo ô ≥ 0,03 hạng nghịch đảo, khoảng tin cậy không chứa 0: train `residual` bản lõi trên How2Sign. Không đạt: không train.
+**Nếu train, nhận khi:** hạng nghịch đảo (Uni-Sign) hơn `residual` ≥ 0,03, và Body, Hand không xấu hơn quá 0,05 / 0,05.
+
+**Vòng 23, phép thử rẻ (26/12, 05:12): đạt, sát ngưỡng.** Chỉ mẫu, không mạng, Uni-Sign, 1.634 clip:
+
+| | Hạng nghịch đảo | So với mẫu theo ô |
+|---|---:|---:|
+| Mẫu theo ô (như `residual`) | 0,481 | |
+| Mẫu theo ô, chia ở giữa hai đỉnh | 0,479 | −0,002 [−0,015; +0,009] |
+| **Mẫu lõi + nối** | **0,513** | **+0,032 [0,018; 0,046]** |
+
+Lợi đến từ việc tách lõi khỏi đoạn nối, không phải từ việc đặt lại ô đúng đỉnh. Mẫu trần đều thấp xa `residual` (0,684): mạng làm phần lớn việc.
+Số liệu cửa sổ train: lõi trung vị 12 khung; 67 % đoạn nối dài bằng 0 vì hai đỉnh gần nhau quá 12 khung. → Train `core` trên How2Sign (cùng lịch với `residual`, 1 seed), bắt đầu ngay sau dòng này.
+
+**CSL và PHOENIX, thu hẹp cửa sổ quanh tâm ô (`word_windows.py half=`, 26/12, 05:14):** CSL 68,5 (cả ô) → 70,1 / 68,8 / 67,2 / 60,1 với ±4 / ±6 / ±8 / ±12 khung; PHOENIX 24,9 → 24,5 / 25,3 / 25,1 / 24,6. Gần như không đổi: ô ở hai bộ này vốn đã khít ký hiệu.
+
+## Vòng 24. Cân mẫu theo bằng chứng (viết 26/12, trong lúc train `core`, trước khi có số)
+
+**Quan sát.** Trên clip lạ, điểm "từ này có trong clip" chênh nhau rất xa giữa các từ: table, technique, tent, horse, muscle +0,3; over, around, guy, go, pretty, quit, kinda khoảng 0 (346 từ có đủ số lần). Nhiều từ của câu tiếng Anh không được ký. Mẫu hiện tính mọi lần dùng như nhau, và dãy từ vẫn giữ các từ đó.
+**Giả thuyết.** (a) Trung bình có trọng số theo bằng chứng cho mẫu rõ hơn. (b) Bỏ khỏi dãy các từ hiếm khi được ký thì phần còn lại có đủ thời gian và đúng nhịp hơn.
+**Phép thử rẻ** (`evidence.py`, `proto_bare.py`; không train). Bằng chứng z của một lần dùng = (đỉnh của từ trong clip − trung bình đỉnh của từ đó ở các clip không có nó) / độ lệch chuẩn. (a) trọng số = max(z, 0)²; (b) bỏ từ có z trung bình trên train thuộc 20 % và 40 % thấp nhất (tính theo số lần dùng).
+**Quy tắc.** Uni-Sign, chỉ mẫu, so với mẫu lõi + nối (0,513): giữ biến thể nào hơn ≥ 0,02 với khoảng tin cậy không chứa 0. Lưu ý trước: z trên train bị thổi lên vì mạng gióng đã học chính các clip đó; nếu có lợi thì phải làm lại bằng cách chia phần (cross-fitting).
+
+**Kết quả vòng 23 (26/12, 06:32–06:42; How2Sign validation, 1 seed): `core` ĐẠT.** Uni-Sign 0,715 so với `residual` 0,684 (+0,031 [0,014; 0,047], cần 0,03); Body 6,365 (+0,032 [0,007; 0,056]), Hand 8,895 (−0,031 [−0,049; −0,014]), biên độ tay phải 0,860 (0,889). Sát ngưỡng, 1 seed; Body kém đi một chút là thật.
+
+**Vòng 24, số đầu tiên (06:42): chưa được dùng.** Chỉ mẫu, so với lõi + nối 0,513: bỏ 20 % / 40 % từ kém chắc 0,510 / 0,510 (không lợi, **loại**); cân theo bằng chứng **0,869**, cao hơn người thật (0,757).
+Một mẫu trần hơn người thật là bất thường. Nghi ngờ: Uni-Sign đã học tập train How2Sign; trọng số dồn vào vài clip thì mẫu gần như chép clip đó, và Uni-Sign có thể nhớ câu của nó, câu ấy chứa đúng từ này. Khi đó thước đo thưởng việc *chép train*, không phải ký đúng.
+
+**Đối chứng (viết trước khi có số).**
+1. Số lần dùng hiệu dụng của mỗi từ, (Σw)²/Σw².
+2. `mixed`: giữ nguyên bộ trọng số của từng từ nhưng tráo giữa các lần dùng của từ đó (cùng độ dồn, mất bằng chứng).
+3. `single`: mỗi từ lấy đúng một lần dùng ngẫu nhiên ở train (chép thẳng).
+**Cách đọc.** Nếu `mixed` hoặc `single` cũng hơn 0,513 từ 0,10 trở lên thì độ dồn/chép giải thích một phần lớn, và Uni-Sign không còn là thước độc lập cho các bản dùng mẫu; khi đó phải xét lại cả kết quả 0,684 và 0,715, kể cả đoạn đã thêm vào báo cáo. Nếu cả hai ở gần 0,513 thì phần tăng đến từ bằng chứng.
+
+**Kết quả đối chứng vòng 24 (26/12, 07:06).** Uni-Sign, chỉ mẫu: lõi + nối 0,513; `mixed` 0,528 (+0,014 [0,002; 0,026]); **`single` 0,712 (+0,198 [0,174; 0,223])**; `sure` 0,869. Số lần dùng hiệu dụng của `sure`: trung vị 7,5 trên 17.
+DTW trên 400 clip (Body/Hand): lõi 5,944/9,600; `sure` 6,182/9,467; `mixed` 5,968/9,621; `single` 7,724/10,819.
+**Đọc theo quy tắc:** `single` vượt 0,10, nên Uni-Sign không còn là thước độc lập cho các bản dùng mẫu. Hệ quả: rút lại câu "mạng bên ngoài xác nhận nội dung" (0,684) trong báo cáo, và kết luận `core` ĐẠT (0,715) **treo lại**, chưa dùng.
+**Điều chưa giải thích được bằng chép:** `mixed` dồn trọng số y như `sure` mà chỉ được 0,528. Vậy độ dồn không tạo ra điểm; hoặc `sure` chọn đúng lần ký rõ, hoặc nó chọn đúng clip Uni-Sign nhớ kỹ.
+
+**CSL, câu nhiễu khó (7 câu giống nhất theo ký tự; đoán bừa 0,340):** người thật 0,960; `residual` 0,954; SignNMFlow (bản chạy lại) 0,937; `anchor` 0,929; V23 0,860; MoRAE-v2 0,851; MaDiS 0,687; tráo dãy 0,367. Cùng nghi vấn: Uni-Sign bản CSL cũng học train CSL. `anchor` không dùng mẫu mà vẫn hơn V23 0,068 [0,053; 0,083].
+
+## Vòng 25. Uni-Sign nhớ clip hay hiểu ký hiệu? (viết trước khi có số)
+
+**Thiết kế.** Ghép câu validation bằng *một lần ký thật* cho mỗi từ, lấy từ hai nguồn: (A) clip train, Uni-Sign đã học; (B) clip validation của **video khác**, Uni-Sign chưa học. Cùng một mạng gióng chưa thấy cả hai nguồn (bỏ ra 1/4 số video train). Chỉ dùng các từ có ở cả hai nguồn; từ khác thay bằng đoạn nối, giống nhau ở A và B. Đây chỉ là phép thử thước đo, không phải phương pháp.
+**Quy tắc.** Gọi N = điểm khi tráo từ của B (không có nội dung). Phần nhớ = (A − B)/(A − N).
+- Dưới 25 %: thước dùng được, khôi phục kết luận, kèm con số này.
+- Trên 50 %: bỏ thước này cho mọi bản dùng mẫu.
+- Ở giữa: chỉ báo cáo kèm giới hạn, không dùng để quyết định.
+
+**`core` nhìn bằng mắt và theo bộ phận (26/12, 07:11; `review/how2sign_core_core_vs_residual/`, 3 câu chọn theo phân vị, 600 clip).** Ảnh render gần như giống `residual`: tay phải vẫn hay nửa nắm, hình tay không khớp người thật ở hai câu đã xem (214, 949). Đúng hình tay phải 8,91 % (8,92). Số hình tay dùng 9,21 (8,72; thật 17,2). Hai tay chạm nhau đúng lúc 12,7 % (6,4; V23 0). Tốc độ cổ tay 1,05 (0,99).
+Kết luận tạm: lợi ích nhìn thấy được của `core` rất nhỏ, dù thước Uni-Sign có được khôi phục hay không.
+
+**Uni-Sign trên các hệ khác, How2Sign (07:11):** V23 0,573; MaDiS 0,481 (thiếu 5 clip, thay bằng clip ngẫu nhiên; clip chỉ dài 0,64 lần thật); SignNMFlow (bản chạy lại) 0,476; `residual` 0,684; bản tráo dãy 0,509. Ba hệ đầu không dùng mẫu. Chưa đưa vào báo cáo cho tới khi xong vòng 25.
+
+**Kết quả vòng 25 (26/12, 07:41): phần nhớ 14 % [7; 21], dưới 25 % → thước dùng được.** 1.358 clip có từ 3 từ trở lên: A (clip đã học) 0,681; B (clip chưa học, video khác) 0,645; không nội dung 0,434. A − B +0,036 [0,017; 0,053]; B − không nội dung +0,211 [0,191; 0,232]. Với ngưỡng 1 từ và 5 từ: 15 % và 16 %.
+- Uni-Sign đọc được ký hiệu thật nó chưa từng thấy, ghép từ người khác, video khác. Khôi phục kết luận cho `residual`: phần hơn V23 (+0,111) không thể chỉ do nhớ, vì trừ hẳn 21 % của khoảng cách tới bản tráo dãy (0,175) vẫn còn +0,074.
+- **`core` thì không chắc:** +0,031 nhân (1 − 0,14) còn 0,027, dưới ngưỡng 0,03; ảnh render cũng không khác. Quyết định: **không thay `residual` bằng `core`**; chỉ giữ cách tách lõi làm nền cho vòng 26.
+- Giới hạn: phép thử dùng một lần ký cho mỗi từ; người ký ở train và validation của How2Sign có thể trùng nhau.
+- Một phát hiện phụ: *một lần ký thật bất kỳ* (0,645, chưa học) rõ hơn hẳn *trung bình mọi lần ký* (0,513). Lấy trung bình làm mờ ký hiệu.
+
+## Vòng 26. Mẫu cân theo bằng chứng, gióng chéo (viết trước khi có số)
+
+**Giả thuyết.** Trên How2Sign, mẫu mờ vì phần lớn lần dùng không phải ký hiệu đó. Cân theo bằng chứng từ mạng *chưa thấy clip* vẫn cho mẫu rõ.
+**Cách làm.** Chia video train làm 4 phần; mạng gióng thứ k học 3 phần, gióng phần còn lại; bỏ bộ đọc CTC (đã thấy train). Trọng số max(z, 0)². Đối chứng `mixed`: tráo trọng số giữa các lần dùng của cùng từ.
+**Quy tắc, phép thử rẻ (chỉ mẫu):** hơn `mixed` ≥ 0,05, khoảng tin cậy không chứa 0 → train. Nếu không: `sure` 0,869 là do mạng gióng nhớ clip, loại.
+**Quy tắc, bản train đủ:** Uni-Sign hơn `residual` ≥ 0,05; Body và Hand không kém quá 0,05; và ảnh render phải khá hơn thấy được (đúng hình tay phải ≥ 8,92 % + 1).
+
+**Vòng 26, phép thử rẻ (26/12, 09:01): ĐẠT.** Gióng chéo 4 phần, bỏ CTC. Uni-Sign, chỉ mẫu: `surex` 0,893; `mixedx` 0,505 (+0,388 [0,371; 0,405]). Số lần dùng hiệu dụng trung vị 4,5 trên 17. Vậy điểm cao không do mạng gióng nhớ clip.
+**Vẫn cao hơn người thật (0,757).** Hai cách giải thích:
+1. Mẫu ký rõ từng từ nội dung theo thứ tự câu tiếng Anh, còn người thật dịch thoát, nên dễ chọn câu hơn. Không có gì sai, nhưng nghĩa là thước này *không* đo độ giống người thật.
+2. Ở How2Sign, từ hiếm gắn với một video và một người ký. Uni-Sign có thể nhận ra người ký hay tư thế nền của video đó rồi suy ra từ.
+**Đối chứng cho (2), viết trước khi có số: `elsewhere`.** Cùng clip, cùng trọng số, nhưng mỗi từ lấy cửa sổ của một từ *khác* trong clip (dịch vòng nửa số từ; chỉ clip ≥ 2 từ). Người ký, video, tư thế giữ nguyên; chỉ sai ký hiệu.
+Phần do danh tính = (`elsewhere` − `mixedx`)/(`surex` − `mixedx`). Dưới 25 %: thước dùng được. Trên 50 %: điểm này không nói về ký hiệu, phải bỏ. Ở giữa: trừ phần đó khi so với ngưỡng.
+Bản train đủ (`sure`) vẫn chạy ngay sau đối chứng vì quy tắc đã đạt; cách đọc điểm Uni-Sign của nó tuỳ kết quả đối chứng.
+
+**Tra cứu tính mới (26/12, 2 lượt tìm, chỉ đọc tóm tắt):** chưa thấy bài sinh ngôn ngữ ký hiệu nào dùng mẫu ký hiệu cân theo bằng chứng gióng. Gần nhất: SignFML (2612.11238), A2V-SLP (2602.11861), SignSparK (2603.10446); về gióng: SEA và Selective Contrastive Learning (ACL 2026), phục vụ dịch, không sinh. Hai lượt tìm chưa đủ để khẳng định mới.
+
+**Đối chứng `elsewhere` (26/12, 09:07): danh tính không giải thích được gì.** Uni-Sign 0,403, thấp hơn cả `mixedx` (0,505; −0,101 [−0,119; −0,083]); `surex` 0,893. Phần do danh tính ≤ 0 %. Thước dùng được cho vòng này.
+**Ảnh (`look/sure_bare/`, 3 câu theo phân vị; đã xem 845 và 738):** câu 738 "This is important because…": hai tay hình chữ F của người thật ở cột 3 có trong mẫu cân theo bằng chứng, `residual` để tay xòe; tay úp ở cột 7 cũng gần hơn. Câu 845 không khác rõ (người thật đánh vần ngón tay tên riêng, mẫu không có tên này).
+Bản đầy đủ `sure` bắt đầu train 09:07: cùng lịch với `residual` và `core`, dãy `how2sign_corex.json`, trọng số `how2sign_corex_evidence.json`.
+
+## Vòng 27. Cùng kỹ thuật cho CSL và PHOENIX (viết trước khi có số)
+
+Một phương pháp phải dùng được cho cả ba bộ. Trên CSL, ô ký hiệu đã khít và các lần ký giống nhau (68 % so với 25 % ở PHOENIX), nên **tôi đoán lợi ít trên CSL, nhiều hơn trên PHOENIX**.
+**Phép thử rẻ, CSL:** chỉ mẫu, Uni-Sign với câu nhiễu khó: `tile` (hiện tại), lõi, lõi + bằng chứng, đối chứng tráo. Giữ nếu hơn `tile` ≥ 0,02 với khoảng tin cậy không chứa 0. Mạng gióng dùng tên ký hiệu của chính phương pháp; lượt đầu chưa gióng chéo, nếu đạt mới gióng chéo.
+**PHOENIX:** không có Uni-Sign, dùng bộ đọc và hình học (gloss chỉ để chấm) cho cùng các bản.
+Nếu không lợi ở một bộ, bộ đó giữ ô cũ và trọng số đều; phải nói rõ trong bài.
+
+**Vòng 27, số đầu (26/12, 09:20; chỉ mẫu; bằng chứng CSL/PHOENIX *chưa* gióng chéo).** Hình học / bộ đọc %:
+
+| Bản | CSL | PHOENIX |
+|---|---:|---:|
+| Ô cũ, trọng số đều (`tile`) | 42,6 / 43,3 | 30,3 / 32,1 |
+| Lõi + nối | 42,6 / 43,0 | 27,6 / 22,8 |
+| Lõi + nối, bằng chứng | 43,4 / 45,8 | 32,2 / 35,7 |
+| **Ô cũ, bằng chứng (`tilesure`)** | 43,1 / 45,3 | **33,1 / 38,5** |
+| Lõi + nối, tráo trọng số | 42,6 / 43,3 | 27,5 / 23,0 |
+| Người thật | 57,9 / 72,9 | 37,9 / 72,3 |
+
+- Bằng chứng có lợi ở cả ba bộ: CSL +0,5 [0,0; 0,9], How2Sign rất nhiều, PHOENIX +2,8 / +6,4 so với `tile`.
+- **Lõi + nối làm xấu PHOENIX** (−2,7 / −9,3): vị trí đỉnh kém tin hơn ô đã gióng. Phần dùng chung cho ba bộ là *cân theo bằng chứng*, không phải *lõi*.
+- Cần gióng chéo cho CSL và PHOENIX trước khi train (đã xếp hàng, sau `sure`).
+
+## Vòng 28. PHOENIX: ô cũ + bằng chứng gióng chéo (viết trước khi có số)
+
+**Quy tắc rẻ:** `tilesurex` hơn `tilemixedx` ≥ 1,5 hình học và ≥ 3 bộ đọc → train. **Quy tắc bản đủ:** so với `residual` (4,680/6,134): Hand không kém quá 0,02, Body không kém quá 0,03, hình học và bộ đọc đều hơn ≥ 1,5.
+
+**How2Sign, có cần lõi không? (quy tắc viết trước khi có số).** So `tilesurex` (ô cũ + bằng chứng gióng chéo) với `surex` (lõi + bằng chứng, 0,893) bằng Uni-Sign. Nếu kém không quá 0,03 thì bỏ lõi và `<gap>`, vì phương pháp gọn hơn và giống nhau ở ba bộ.
+
+**Kết quả vòng 26, bản đủ `sure` (How2Sign validation, 1 seed; 26/12, 10:21–10:35): đạt 2 trên 3 điều kiện, KHÔNG đạt trọn.**
+
+| | `residual` | `core` | `sure` | Mẫu trần `surex` |
+|---|---:|---:|---:|---:|
+| Body / Hand | 6,333 / 8,926 | 6,365 / 8,895 | 6,372 / 8,899 | – |
+| Uni-Sign | 0,684 | 0,715 | **0,813** (+0,128 [0,109; 0,146]) | 0,893 |
+| Biên độ tay phải | 0,889 | 0,860 | 0,929 | – |
+| Đúng hình tay phải % (sàn, bản tráo: 8,10) | 8,92 | 8,91 | 8,92 | 9,15 |
+| Hai tay chạm đúng lúc % (sàn, bản tráo: 3,8) | 6,4 | 12,7 | 13,7 | **36,3** |
+| Số hình tay dùng (thật 17,2) | 8,7 | 9,2 | 11,1 | 9,0 |
+
+- Uni-Sign: đạt (cần +0,05). Body +0,039 [0,010; 0,068], Hand −0,027 [−0,047; −0,006]: đạt (không quá +0,05).
+- **Đúng hình tay phải: không đạt** (cần 9,92). Thước này gần sàn ở mọi bản (7,6–9,2), nên khó dùng để chọn; dù vậy quy tắc đã viết trước và nó trượt.
+- Ảnh (`review/how2sign_sure_core_vs_residual/`, xem 927 và 110): tay vẫn nửa nắm, chưa khớp người thật. Không được viết là "đẹp hơn".
+- Bỏ lõi được không: `tilesurex` 0,854, kém `surex` 0,039 > 0,03 → giữ lõi trên How2Sign.
+
+**Chẩn đoán: mạng làm mờ mẫu.** Chạm tay 36,3 → 13,7 %, Uni-Sign 0,893 → 0,813 khi đi qua mạng. DTW trên 400 clip: mẫu trần 6,254/9,454, `sure` 6,537/9,007, tức mạng đổi nội dung lấy Hand.
+**Vì sao:** tỉ lệ từ có z < 1 (gần như không thấy ký) ở train: How2Sign **69 %**, PHOENIX 38 %, CSL 8 %. Mạng thường xuyên thấy mẫu nói một đằng, clip ký một nẻo, nên học cách ít tin mẫu.
+
+## Vòng 29. Nói cho mạng biết từ nào thật sự được ký (`told`; viết trước khi có số)
+
+**Kỹ thuật.** Mỗi ký hiệu trong dãy kèm z gióng chéo của nó lúc train (giấu ở 10 % clip). Lúc sinh không có clip nên ta *yêu cầu* một mức: z = 3 ("ký rõ mọi từ"), mức thường gặp của từ đó ở train (`usual`, chỉ cần câu văn), hoặc không nói gì (`none`). Không thêm hàm mất mát.
+**Giả thuyết.** Mạng học tin mẫu khi z cao và bỏ qua khi z thấp; hỏi z = 3 thì giữ được nội dung của mẫu.
+**Quy tắc (How2Sign, z = 3 là số chính):** Uni-Sign ≥ 0,843 (`sure` + 0,03) VÀ chạm tay đúng lúc ≥ 20 % VÀ Body/Hand không vượt 6,383/8,976 (`residual` + 0,05). Đối chứng: `none` của cùng mạng phải thấp hơn z = 3; nếu bằng nhau thì z không có tác dụng.
+**Dự đoán phụ:** `usual` cho DTW tốt nhất, z = 3 cho nội dung rõ nhất.
+
+**Kết quả vòng 29, `told` (How2Sign validation, 1 seed; 26/12, 12:11): TRƯỢT quy tắc vì DTW, nhưng z điều khiển nội dung rất mạnh.**
+
+| | `residual` | `sure` | `told`, z = 3 | `told`, `usual` | `told`, `none` |
+|---|---:|---:|---:|---:|---:|
+| Body / Hand | 6,333 / 8,926 | 6,372 / 8,899 | **6,780 / 9,192** | 6,422 / 8,958 | 6,426 / 8,986 |
+| Uni-Sign (người thật 0,757) | 0,684 | 0,813 | **0,937** | 0,754 | (đang chấm) |
+| Hai tay chạm đúng lúc % | 6,4 | 13,7 | **44,0** | 15,9 | 12,4 |
+| Số lần chạm (thật 314) | 25 | 58 | 198 | 64 | 52 |
+| Đúng hình tay phải % (sàn 8,1) | 8,92 | 8,92 | 9,84 | 8,80 | 8,66 |
+| Số hình tay dùng (thật 17,2) | 8,7 | 11,1 | 13,3 | 10,4 | 10,6 |
+| Biên độ cổ tay phải (thật 1) | 0,63 | 0,59 | 0,78 | 0,59 | 0,61 |
+
+- Uni-Sign và chạm tay đạt; Body vượt ngưỡng 0,40, Hand vượt 0,22 → trượt. Dự đoán phụ đúng: `usual` cho DTW tốt nhất, z = 3 cho nội dung rõ nhất.
+- **Mất DTW ở đâu** (`posture_swap.py`, 600 clip): thay *tư thế trung bình của thân, cổ, vai đòn* bằng của bản `usual`: Body 6,912 → 6,631 (`usual` 6,578), tức 84 % phần Body bị mất là dáng người, không phải ký hiệu. Hand không đổi (9,340), nên phần Hand mất là do tay cử động rõ hơn.
+- **Ảnh** (`look/told/`): câu 738 khớp người thật rõ rệt ở cột 3, 5, 7 (hai tay chữ F, hai ngón duỗi, hai bàn tay úp); câu 949 rõ hơn nhưng khác cách diễn đạt; câu 927 **không** khá hơn. 738, 927, 949 là các câu đã xem ở vòng trước, không chọn lại theo kết quả này.
+- Điểm Uni-Sign cao hơn người thật nghĩa là ký rõ từng từ theo thứ tự tiếng Anh, không có nghĩa là hay hơn người thật.
+
+## Vòng 30. Tay ký rõ, thân như thường (viết trước khi có số)
+
+**Kỹ thuật.** Ở mỗi bước flow, mạng tính hai ước lượng từ cùng trạng thái: một hỏi z cao, một hỏi `usual`. Luồng thân (32 chiều đầu của codec) lấy từ bản `usual`, ba luồng tay lấy từ bản z cao; phản hồi 3D dùng bản đã ghép. Không train lại.
+**Đây là câu hỏi mới với ngưỡng mới, nới hơn vòng 29**: có một cấu hình *rõ nội dung* mà DTW vẫn không thua V23 không?
+**Quy tắc.** Quét z ∈ {1, 2, 3}. Chọn z lớn nhất có Body ≤ 6,449 và Hand ≤ 9,121 (V23). Cấu hình đó phải có Uni-Sign ≥ 0,85 và chạm tay ≥ 25 %. Ba mức z được chọn trên validation, phải công bố.
+
+`told`, `none` ở vòng 29: Uni-Sign 0,761 (z = 3: 0,937), nên z có tác dụng thật, đối chứng đạt.
+
+**Kết quả vòng 30 (26/12, 12:36): ĐẠT, cấu hình z = 2, thân như thường (`told_2calm`).**
+
+| How2Sign validation, 1 seed | V23 | `sure` | z = 1 | **z = 2** | z = 3 |
+|---|---:|---:|---:|---:|---:|
+| Body | 6,449 | 6,372 | 6,429 | **6,445** | 6,498 |
+| Hand | 9,121 | 8,899 | 8,989 | **9,114** | 9,233 |
+| Uni-Sign | 0,573 | 0,813 | 0,811 | **0,921** | 0,941 |
+| Hai tay chạm đúng lúc % | 0,0 | 13,7 | (chưa đo) | **39,5** | 44,9 |
+| Đúng hình tay phải % (sàn 8,1) | 8,15 | 8,92 | (chưa đo) | 9,58 | 10,01 |
+
+- So với V23: Body −0,004 [−0,048; 0,039], Hand −0,008 [−0,052; 0,038], tức **ngang, không hơn**. z = 3 vượt ngưỡng DTW nên không chọn.
+- Cách tách thân có tác dụng: ở z = 3 Body từ 6,780 còn 6,498, nội dung không mất (0,937 → 0,941).
+- **Đánh đổi vẫn còn:** `sure` tốt hơn 0,215 Hand nhưng kém 0,108 Uni-Sign. Không có một cấu hình thắng cả hai.
+- Sát ngưỡng Body 0,004 và Hand 0,007, một seed, mức z chọn trên validation: phải lặp lại với seed khác trước khi nhận.
+- **Ảnh theo phân vị** (`look/calm/`, câu 1436, 560, 183): z = 2 có dáng tay đa dạng, dứt khoát hơn V23 và `residual` (câu 1436: hai tay hình chữ L; câu 183: hai tay xòe), nhưng **không câu nào khớp người thật rõ rệt**, vì người thật diễn đạt khác. Câu 738 khớp rõ là trường hợp tốt, không đại diện.
+
+**Lặp lại vòng 30 với seed 1 (quy tắc viết trước khi có số).** Giữ nguyên z = 2, thân như thường; không chọn lại gì. Coi là lặp lại được nếu Uni-Sign ≥ 0,88 và Body/Hand không quá 6,50/9,17.
+
+**Kết quả vòng 28, phép thử rẻ (PHOENIX, gióng chéo; 26/12, 13:04): ĐẠT.** Hình học / bộ đọc %: `tilesurex` **34,3 / 41,7**; `tilemixedx` 29,8 / 32,0 (+4,4 [3,3; 5,6] và +9,7); `tile` 30,3 / 32,1; `residual` (qua mạng) 34,0 / 41,0. Gióng chéo còn tốt hơn không gióng chéo (33,1 / 38,5). Riêng mẫu trần đã ngang `residual`.
+
+## Vòng 31. `told` trên PHOENIX (viết trước khi có số)
+
+Ô cũ, trọng số và z gióng chéo, cùng lịch với `residual`. **Đọc ở đúng cấu hình đã chọn trên How2Sign: z = 2, thân như thường**, không quét lại để chọn. Các mức khác chỉ để vẽ đường đánh đổi.
+**Quy tắc**, so với `residual` (4,680/6,134; hình học 34,0; bộ đọc 41,0): Body ≤ 4,710, Hand ≤ 6,154, hình học và bộ đọc đều hơn ≥ 1,5.
+Nếu trượt DTW nhưng đạt nội dung: PHOENIX có cùng kiểu đánh đổi như How2Sign, báo cáo như vậy, không nhận là hơn `residual`.
+Sau đó CSL: gióng chéo rồi `told`, cùng cấu hình. CSL chỉ có 8 % từ không được ký nên tôi đoán gần như không đổi.
+
+**Vòng 30, seed 1 (26/12, 14:27): LẶP LẠI ĐƯỢC.** Cùng cấu hình, không chọn lại.
+
+| How2Sign validation | Body | Hand | Uni-Sign | Chạm tay đúng lúc % | Hình tay phải % |
+|---|---:|---:|---:|---:|---:|
+| Seed 0 | 6,445 | 9,114 | 0,921 | 39,5 | 9,58 |
+| Seed 1 | 6,328 | 9,095 | 0,909 | 39,2 | 9,71 |
+| Trung bình | 6,387 | 9,105 | 0,915 | 39,3 | 9,65 |
+
+- Nội dung rất ổn định giữa hai seed; Hand lệch 0,019.
+- **Body lệch 0,117 chỉ do seed**, trong khi khoảng tin cậy theo câu chỉ rộng ±0,045. Vậy mọi chênh lệch Body dưới khoảng 0,1 trên How2Sign đo bằng một seed (kể cả `residual` 6,333, `sure` 6,372, `plain` 6,356) **không đủ để kết luận**. Lần trước tôi nói Body How2Sign tốt lên nhờ rút gọn (−0,092): nay phải coi là chưa chắc.
+
+## Vòng 32. Ký rõ tới đâu, tuỳ từng từ (viết trước khi có số; không train)
+
+**Ý.** z = 2 cho mọi từ bắt mạng ký cả những từ người phiên dịch hầu như không ký (over, go, pretty). Hỏi z = mức thường gặp của từ + c: từ hay được ký thì rõ hẳn, từ hiếm được ký thì chỉ rõ thêm chút.
+**Phép thử.** c = 1,3 (trung bình gần z = 2 vì mức thường gặp trung bình khoảng 0,7), thân như thường, cả hai seed.
+**Quy tắc.** Giữ nếu ở *cả hai* seed Hand thấp hơn bản z = 2 ≥ 0,03 với khoảng tin cậy không chứa 0, và Uni-Sign ≥ 0,89. Không thì bỏ, giữ một mức chung cho gọn.
+
+**Kết quả vòng 31, PHOENIX (26/12, 15:40): KHÔNG ĐẠT, trượt một trong bốn điều kiện, hụt 0,004.** Cấu hình đã khoá: z = 2, thân như thường.
+
+| PHOENIX validation, 519 clip | Body | Hand | Hình học % | Bộ đọc % |
+|---|---:|---:|---:|---:|
+| `residual` | 4,680 | 6,134 | 34,0 | 41,0 |
+| **`told` z = 2, thân như thường** | 4,697 | **6,158** | 35,7 | 43,2 |
+| Ngưỡng | ≤ 4,710 ✓ | ≤ 6,154 ✗ | ≥ +1,5 ✓ | ≥ +1,5 ✓ |
+| Chênh lệch, 95 % theo clip | +0,017 [−0,009; 0,044] | +0,023 [−0,010; 0,058] | +1,8 [0,4; 3,1] | +2,2 |
+
+Các mức khác, chỉ để vẽ đường đánh đổi, không chọn lại: z = 1: 4,695/6,154, 33,9, 41,1; z = 3: 4,700/6,179, 36,7, 44,6; mức thường gặp: 4,698/6,141, 35,1, 42,7.
+Hình tay phải 15,7 % (15,8), hai tay chạm đúng lúc 3,1 % (3,1): không đổi. Khác How2Sign, nơi chạm tay từ 6 lên 40 %.
+
+- **Quyết định theo quy tắc:** không nhận là hơn `residual`. PHOENIX có cùng kiểu đánh đổi như How2Sign nhưng nhỏ hơn nhiều: thêm khoảng 2 điểm nội dung, DTW không đổi trong sai số.
+- Hiệu quả lớn hay nhỏ đi theo tỉ lệ từ không được ký: How2Sign 69 %, PHOENIX 38 %. CSL (8 %) là phép thử của cách hiểu này: phải gần như không đổi.
+  **Sửa (26/12, chiều):** 38 % và 8 % đo bằng mạng gióng *đã thấy* clip. Đo gióng chéo, PHOENIX là **54 %**; CSL sẽ có khi gióng chéo xong. Khoảng cách với How2Sign (69 %) nhỏ hơn đã viết, nên cách hiểu này yếu đi.
+- Mức hụt 0,004 nhỏ hơn hẳn nhiễu giữa các seed (Hand lệch 0,019 trên How2Sign). Một seed không trả lời được.
+
+**Vòng 33, hai seed trên PHOENIX (viết trước khi train).** Train thêm seed 1 cho cả `residual` và `told`. So trung bình hai seed, cùng cấu hình khoá. Nhận `told` cho PHOENIX nếu Hand ≤ `residual` + 0,02, Body ≤ + 0,03, hình học và bộ đọc đều hơn ≥ 1,5. Không đạt thì PHOENIX giữ `residual`, và kỹ thuật này chỉ được trình bày cho dữ liệu có nhiều từ không được ký.
+
+**Vòng 34, CSL (viết trước khi có số).** Cùng cấu hình khoá z = 2, thân như thường. So với `residual` (5,265/6,774; hình học 45,4; bộ đọc 45,2; Uni-Sign câu khó 0,954). Dự đoán của cách hiểu "hiệu quả theo tỉ lệ từ không được ký": |chênh lệch| nội dung < 1,5 điểm và Hand trong ±0,03.
+Nhận `told` cho CSL (để có một phương pháp chung) nếu Body ≤ 5,295, Hand ≤ 6,794, hình học ≥ 44,9 và bộ đọc ≥ 44,7, tức là **không kém**. Nếu nội dung tăng ≥ 1,5 thì cách hiểu trên sai và phải tìm lý do khác.
+
+**Kết quả vòng 32, mức hỏi theo từng từ (`usual+1.3`, thân như thường; 26/12, 15:51): KHÔNG ĐẠT.**
+
+| How2Sign validation | Body | Hand | Hand so với z = 2 | Uni-Sign | Chạm tay % |
+|---|---:|---:|---:|---:|---:|
+| Seed 0 | 6,414 | 9,021 | −0,093 [−0,108; −0,080] ✓ | 0,896 ✓ | 37,3 |
+| Seed 1 | 6,315 | 8,987 | −0,108 [−0,123; −0,092] ✓ | **0,877 ✗** (cần 0,89) | 36,9 |
+| Trung bình | 6,365 | 9,004 | | 0,887 | 37,1 |
+
+- Theo quy tắc: không thay cấu hình khoá z = 2.
+- So với V23 (6,449/9,121): Hand −0,101 và −0,134, chắc chắn ở cả hai seed; z = 2 thì chỉ ngang. Vẫn kém `residual` (8,926).
+- Nhận xét **sau khi thấy số**, chưa phải kết luận: ở seed 0, mức chung z = 1 cho 8,989 với Uni-Sign 0,811, còn mức theo từ cho 9,021 với 0,896. Có thể mức theo từ nằm trên một đường đánh đổi tốt hơn, chứ không chỉ là một điểm khác trên cùng đường. Phải kiểm bằng phép thử riêng.
+
+**Vòng 32b. Câu văn có cho biết từ nào sẽ thật sự được ký không? (CPU, `which_signed.py`; 26/12, 15:52.)** Nếu có thì đáng dựng một nhánh "chọn từ sẽ ký". z gióng chéo; giữ lại khoảng 20 % video train để chấm.
+
+| R² trên video giữ lại (AUC cho z > 2) | How2Sign | PHOENIX |
+|---|---:|---:|
+| Chỉ biết từ gì | 0,092 (0,729) | 0,378 (0,851) |
+| Từ + câu (vị trí, số từ, từ kề, đã xuất hiện chưa…) | 0,089 (0,724) | 0,399 (0,848) |
+| + mức z của các từ khác trong clip (cần clip, không dùng được lúc sinh) | 0,216 (0,799) | 0,411 (0,854) |
+
+- **Loại ý này.** Trên How2Sign, phần còn lại phụ thuộc người ký và clip, không đoán được từ câu. Giới hạn: đặc trưng thủ công, chưa thử mạng ngôn ngữ; nhưng câu không thêm được gì ngoài từ thì khó kỳ vọng nhiều.
+- Hệ quả: DTW với một clip người thật cụ thể có một phần sai số không thể giảm từ câu văn, vì không biết người đó ký từ nào.
+
+**Vòng 35. Mức theo từng từ có nằm trên đường đánh đổi tốt hơn không? (viết trước khi có số; không train)** Mức chung z ∈ {1; 1,5; 2}, thân như thường, hai seed. Nội suy tuyến tính Uni-Sign của mức chung tại đúng Hand của `usual+1.3` (seed 0: 9,021; seed 1: 8,987).
+**Quy tắc.** Mức theo từ hơn đường này ≥ 0,02 ở **cả hai** seed: dùng dạng theo từ (c = 1,3, không chọn lại) cho các seed sau. Không thì bỏ hẳn. Ở seed 0 tôi đã thấy trước hai đầu đường, nên seed 1 mới là phép thử thật.
+
+**Ảnh PHOENIX theo phân vị, vòng 31** (`look/told_phoenix/`: câu 10, 516, 487 ở phân vị 10, 50, 90 của mức tăng so với V23). `told` z = 2 khớp người thật hơn `residual` ở vài ký hiệu: BLEIBEN hai tay chạm nhau (516), MAERZ đúng dáng tay cụp ở cằm (487), NORD tay cao ngang tai (10). **Ngón tay vẫn nhoè ở mọi bản:** WETTER cần hai bàn tay xoè năm ngón, DREISSIG ba ngón, WIE-AUSSEHEN ngón trỏ; không bản nào làm được, dù bộ đọc vẫn cho ✓. Bộ đọc dễ dãi với ngón tay.
+
+## Vòng 36. Hình bàn tay: quyết định thay vì trung bình (viết trước khi có số; 26/12)
+
+**Quan sát.** Trên ảnh PHOENIX, ngón tay nhoè ở mọi bản: WETTER không xoè, DREISSIG không ra ba ngón. Mạng dự đoán `x₁` bằng loss bình phương và soft-DTW nên khi phân vân giữa hai hình tay thì ra hình nửa khép.
+**Đã biết.** Chia một ký hiệu thành nhiều dạng: đã loại (vòng 5). Ở PRR, một đầu phân loại 64 hình tay nâng ngón rõ 22 → 41 % và hình tay đúng 16 → 19 %, Hand +0,02. Hướng này chưa có.
+**Giả thuyết.** Trạng thái của mạng biết hình tay nào đúng nhiều hơn mức mà đầu hồi quy thể hiện ra.
+**Phép thử rẻ (PHOENIX, `residual`, mạng đóng băng; `hands.py`).** 64 tâm K-means cho mỗi tay trên latent 32 số của clip train. Đầu phân loại nhỏ đọc trạng thái transformer ở `t = 0` cùng `x₁`, học trên clip train bằng cross-entropy. Lúc sinh: `tay = 0,3 · tay của mạng + 0,7 · tâm được chọn`. Mức 0,7 lấy từ PRR, **không quét để chọn**; 0,5 và 1 chỉ để vẽ đường.
+**Đối chứng.** `nearest`: cũng kéo 0,7 nhưng về tâm *gần kết quả của mạng nhất*, tức là chỉ làm sắc, không quyết định lại.
+**Quy tắc.** Làm tiếp nếu đủ cả bốn: (1) hình tay đúng, trung bình hai tay, hơn bản gốc ≥ 1,5 điểm **và** hơn `nearest` ≥ 1,0; (2) Hand xấu đi ≤ 0,03; (3) bộ đọc không giảm quá 1 điểm; (4) ngón rõ ≥ 36 % (người thật 40). Đạt thì thử How2Sign và CSL, rồi mới dạy cùng mạng.
+**Rủi ro biết trước.** Đầu phân loại học trên clip mà mạng đã học, nên có thể tin quá mức; đo trên validation sẽ thấy.
+
+**Kết quả vòng 36, phép thử rẻ (PHOENIX, `residual`; 26/12, 16:03): KHÔNG ĐẠT, loại.**
+
+| | Body | Hand | Bộ đọc % | Hình tay đúng P / T % | Ngón rõ % | Nhịp ngón P |
+|---|---:|---:|---:|---:|---:|---:|
+| Bản gốc (kéo 0) | 4,680 | 6,134 | 39,2 | 15,8 / 15,2 | 30,1 | 0,65 |
+| Quyết định, kéo 0,5 | 4,681 | 6,170 | 38,7 | 17,2 / 16,3 | – | 0,46 |
+| **Quyết định, kéo 0,7** | 4,684 | **6,204** | 38,3 | 17,5 / 16,5 | 35,7 | 0,43 |
+| Quyết định, kéo 1 | 4,696 | 6,264 | 36,6 | 17,6 / 15,9 | 44,0 | 0,43 |
+| `nearest`, kéo 0,7 | 4,682 | 6,147 | 37,7 | 16,3 / 15,7 | 38,7 | 0,55 |
+
+- (1) Hình tay +1,4 (cần 1,5) và hơn `nearest` 0,95 (cần 1,0): trượt sát. (2) Hand +0,070 (cho phép 0,03): **trượt rõ**. (3) Bộ đọc −0,9: đạt sát. (4) Ngón rõ 35,7 % (cần 36): trượt sát.
+- **Vì sao.** Trên clip để riêng, đầu phân loại chọn đúng một trong 64 hình chỉ 13–17 %, và giảm dần khi học lâu hơn. Mạng không biết hình tay nào đúng, chứ không phải biết mà không vẽ ra. 64 tâm cũng chỉ giữ 54 % phương sai của ngón, nên ngón cứng lại theo thời gian (0,65 → 0,43).
+- Giả thuyết của vòng này bị bác bỏ ở PHOENIX. Muốn ngón đúng hơn phải có thông tin tốt hơn về ký hiệu, không phải đầu ra khác.
+- Khác PRR (đạt ở đó): PRR chọn theo từng khung trên tư thế thật, dạy cùng mạng, và xuất phát từ ngón mềm hơn nhiều (22 % so với 30 %).
+
+## Vòng 37. Trung bình trọng số của hai seed (viết trước khi có số; không train)
+
+**Quan sát.** Hai seed của `told` trên How2Sign lệch 0,117 Body. Cả hai cùng khởi tạo từ V23 và cùng lịch, nên có thể nằm trong cùng một vùng của hàm mất mát; khi đó trung bình trọng số cho **một** mạng, không tốn thêm khi sinh. Đây là kỹ thuật đã có ([Model Soups](https://arxiv.org/abs/2203.05482)), không nhận là mới.
+**Khác vòng cũ.** PRR chỉ lấy trung bình dọc *một* lượt train, và biên độ co lại. Ở đây hai lượt độc lập, nên phải canh biên độ.
+**Phép thử.** `soup.py`: trung bình `told` và `told_s1`, chấm ở cấu hình khoá (z = 2, thân như thường).
+**Quy tắc.** Dùng làm bước cuối chuẩn nếu so với *trung bình điểm của hai seed* (6,387/9,105; Uni-Sign 0,915; biên độ tay phải của `score.py` 0,90): Hand ≤ −0,03, Body ≤ +0,00, Uni-Sign ≥ 0,90, biên độ không giảm quá 0,03. Đạt thì lặp lại trên PHOENIX khi có đủ hai seed. So sánh trong paper phải ghi rõ là hai lượt train gộp lại.
+
+**Kết quả vòng 37 (26/12, 16:19): KHÔNG ĐẠT, loại.** Trung bình trọng số: 6,439/9,004, Uni-Sign **0,846**, biên độ tay phải 0,877. So với trung bình điểm của hai seed: Hand −0,101 (đạt), Body +0,052 (trượt), Uni-Sign −0,069 (trượt). Hai mạng cách nhau 6 % độ lớn trọng số. Gộp trọng số làm nội dung nhoè đi, như gộp đầu ra. Đã xoá checkpoint gộp.
+
+## Vòng 38. Tư thế nền: mạng đoán, trung bình tập train, hay một bộ đoán riêng? (viết trước khi có số; CPU)
+
+**Quan sát.** Hai seed trên How2Sign lệch 0,117 Body, phần lớn là nền. Vòng 17: thay hẳn nền bằng trung bình train lợi 0,12 trên How2Sign nhưng hại trên CSL, PHOENIX. Chưa thử *thu một phần*, cũng chưa thử một bộ đoán nền riêng.
+**Giả thuyết.** Mạng đoán nền từ câu quá tự tin (đã học 14 vòng trên cùng clip). Thu về trung bình theo hệ số vừa phải, hoặc trộn với bộ đoán hồi quy ridge từ chữ, sẽ gần người thật hơn trên cả ba bộ.
+**Phép thử** (`posture_shrink.py`, `residual`, 600 clip validation mỗi bộ, giữ nguyên cử động; chỉ thân trên, cổ, xương đòn). Hệ số thu λ ∈ {0; 0,25; 0,5; 0,75; 1} về (a) trung bình train, (b) ridge TF-IDF học trên train. Chọn (đích, λ) theo Body trên nửa A, chấm trên nửa B.
+**Quy tắc.** Nửa B giảm Body ≥ 0,05 trên ít nhất hai bộ, Hand không xấu quá 0,03: đáng đưa vào mạng thành điều kiện "tư thế nền được báo lúc train, hỏi mức thường gặp lúc sinh", cùng nguyên tắc với bằng chứng z. Chỉ How2Sign đạt: ghi nhận, không dựng thêm module.
+
+**Kết quả vòng 38 (26/12, 16:33; 600 clip validation mỗi bộ, `residual`): KHÔNG ĐẠT.**
+
+| | Khoảng cách tới nền của người thật: mạng / trung bình train / ridge từ chữ | Cách chọn trên nửa A | Nửa B, Body | Nửa B, Hand |
+|---|---|---|---:|---:|
+| PHOENIX | 2,163 / 2,217 / **2,110** | ridge, 0,75 | −0,022 ± 0,015 | −0,005 |
+| CSL | 1,816 / 1,985 / **1,782** | ridge, 0,5 | −0,009 ± 0,009 | −0,001 |
+| How2Sign | 2,493 / **2,333** / 2,364 | trung bình train, 1 | **−0,114 ± 0,051** | −0,014 |
+
+- Chỉ How2Sign đạt 0,05. Theo quy tắc: không dựng module tư thế nền.
+- **Một hồi quy tuyến tính trên chữ đoán nền gần người thật hơn cả mạng 0,6 tỉ tham số, trên cả ba bộ**, nhưng vẫn xa: câu văn gần như không chứa thông tin này. Đây là sàn của Body khi chỉ có câu văn.
+- Hệ quả: khoảng cách Body với SEEL trên How2Sign (6,457 so với 5,62) không thể lấp bằng cách đoán nền tốt hơn từ câu. Tôi không biết SEEL đạt số đó nhờ gì; bài không nêu độ dài clip.
+- Với How2Sign, đưa nền thân về trung bình train cho khoảng −0,11 Body mà không đụng tới tay. Chưa dùng: chỉ có ích ở một bộ, và phải áp dụng cùng cách cho cả ba nếu muốn báo cáo.
+
+**Tỷ lệ từ gần như không được ký, đo gióng chéo trên cả ba bộ (26/12, 17:05; `*_tilex_evidence.json`, train).** Phần z < 1: How2Sign **68,7 %**, PHOENIX **53,7 %**, CSL **13,7 %** (số 8,1 % trước đây đo bằng mạng đã thấy clip). Trung vị z: −0,12 / 0,80 / 3,68.
+Dự đoán của vòng 34 giữ nguyên, viết khi `told` CSL còn đang train: CSL gần như không đổi nội dung (< 1,5 điểm).
+
+**Kết quả vòng 34, CSL `told` z = 2, thân như thường (validation, 1 seed; 26/12, 17:48): ĐẠT quy tắc "không kém", nhưng không tốt hơn.**
+
+| | Body | Hand | Hình học % | Bộ đọc % | Uni-Sign câu khó | Hai tay chạm đúng chỗ % |
+|---|---:|---:|---:|---:|---:|---:|
+| `residual` | 5,265 | 6,774 | 45,35 | 45,15 | 0,954 | 55,3 |
+| `told` | 5,261 (−0,004 [−0,023; 0,015]) | 6,771 (−0,003 [−0,027; 0,023]) | 44,94 (−0,4 [−1,2; 0,4]) | 44,93 (−0,2 [−0,8; 0,4]) | 0,954 (0 [−0,007; 0,006]) | **49,5 (−5,7 [−8,9; −2,6])** |
+| Ngưỡng | ≤ 5,295 | ≤ 6,794 | ≥ 44,9 (qua sát, hơn 0,04) | ≥ 44,7 | – | không đặt trước |
+
+- Dự đoán đúng: nội dung đổi dưới 1,5 điểm, Hand trong ±0,03. Hiệu quả của `told` lớn ở bộ có nhiều từ không được ký (How2Sign) và bằng không ở bộ có ít (CSL).
+- **Điểm xấu, quy tắc không bắt được:** hai tay chạm đúng chỗ giảm 5,7 điểm, khoảng tin cậy không chứa 0. Biên độ tay phải 0,80 → 0,78. Phải nêu khi báo cáo, và kiểm ở seed khác.
+
+## Vòng 39. Hai tay không chạm nhau (chẩn đoán; `audit/meet.py`, CPU, validation)
+
+**Quan sát.** Clip có hai cổ tay gần dưới 15 cm trong 3 khung: người thật PHOENIX 25 %, CSL 39 %, How2Sign 52 %. Bản sinh chạm đúng ở những clip đó:
+
+| | PHOENIX | CSL | How2Sign |
+|---|---:|---:|---:|
+| `residual` (bản báo cáo) | **3,1 %** | 55,3 % | **6,4 %** |
+| `told` z = 2 | **3,1 %** | 49,5 % | 39,3 % |
+| `anchor` | 11,5 % | 50,2 % | 0 % |
+| V23 | 0 % | 44,5 % | 0 % |
+| MaDiS / SignNMFlow | 8,4 / 9,2 % | 38,0 / 51,2 % | 38,7 / 18,2 % |
+
+Trên PHOENIX bản sinh dừng ở 20–21 cm, người thật tới 13 cm. **Câu hỏi:** mất ở codec, ở mẫu ký hiệu, ở dãy ký hiệu hay ở mạng?
+
+**Kết quả vòng 39 (26/12, 17:57).** Mất ở phép lấy trung bình, không ở codec hay dãy ký hiệu (PHOENIX: qua codec 89,3 %; mẫu trần 0–3,1 %; dãy đúng 2,3 %).
+Tách "không biết" khỏi "không dám": AUC = khoảng cách gần nhất của bản sinh có xếp đúng clip nào chạm không; cột cuối = tìm đúng bao nhiêu nếu cho số clip chạm bằng người thật.
+
+| | AUC | Đang tìm đúng | Nếu đủ số lần chạm | Đoán bừa |
+|---|---:|---:|---:|---:|
+| PHOENIX `residual` / `told` | 0,60 / 0,62 | 3 / 3 % | 37 / 35 % | 25 % |
+| CSL `residual` / `told` | 0,80 / 0,80 | 55 / 50 % | 66 / 65 % | 39 % |
+| How2Sign `residual` / `told` | 0,69 / 0,72 | 6 / 39 % | 66 / 68 % | 52 % |
+
+- **PHOENIX: không biết.** Chạm tay chỉ xảy ra ở 4 % số lần dùng ký hiệu, và cùng một ký hiệu chỉ lặp lại việc chạm 9 % (`meet_signs.py`). Ép hai tay chạm sẽ sai gần hai phần ba. Không làm.
+- **CSL, How2Sign: biết nhưng không đưa tay tới đủ gần.** Ở CSL chạm tay là thuộc tính của ký hiệu (AUC giữa các lần dùng 0,90), nhưng trung bình các lần dùng dừng ở 17–18 cm trong khi từng lần dùng tới 14–15 cm (ký hiệu chạm 30–70 % số lần).
+- Mức giảm chạm của `told` trên CSL là do tay cử động nhỏ hơn, không phải mất hiểu biết: AUC bằng nhau, 66 so với 65 % khi cho đủ số lần.
+- **Quyết định:** không dựng module chạm tay chung cho ba bộ. Nêu hạn chế này trong báo cáo cho PHOENIX.
+
+**Kết quả vòng 35, đường đánh đổi (How2Sign validation; 26/12, 18:04): KHÔNG ĐẠT, trượt sát; bỏ mức theo từng từ.**
+
+| Hand / Uni-Sign | z = 1 | z = 1,5 | z = 2 | Theo từ (`usual+1.3`) | Đường chung tại cùng Hand | Hơn |
+|---|---|---|---|---|---:|---:|
+| Seed 0 | 8,989 / 0,811 | 9,036 / 0,888 | 9,114 / 0,921 | 9,021 / 0,896 | 0,863 | +0,033 |
+| Seed 1 | 8,930 / 0,794 | 8,989 / 0,860 | 9,095 / 0,909 | 8,987 / 0,877 | 0,858 | **+0,0194** (cần 0,02) |
+
+- Không nới ngưỡng. Cả hai seed đều dương nên có thể có lợi thật, nhưng nhỏ và không đáng thêm một tham số.
+- Mức chung z là một núm vặn liên tục và lặp lại ở hai seed: hỏi rõ hơn thì nội dung tăng, Hand xấu đi. Cấu hình khoá vẫn là z = 2.
+
+---
+**Định hướng của người dùng (26/12, tối):** phát triển method cải tiến `residual` trước, tuning để sau; bỏ thành phần thừa để ablation không lộ phần vô dụng; mỗi thành phần phải có giá trị nghiên cứu; đẹp cả định lượng lẫn định tính.
+
+## Vòng 40. Thành phần nào của `residual` là thừa? (viết 26/12, 18:10, trước khi có số; tắt lúc sinh, không train)
+
+**Đã biết.** V23: nhiễu không có tác dụng, lịch so le và phản hồi 3D có. `anchor` (CSL, 150 câu): trạng thái flow gần như thừa. Trên `residual` chưa đo.
+**Phép thử** (`redundant.py`, PHOENIX và CSL toàn validation, How2Sign 600 clip): bản gốc; không trạng thái flow (mỗi bước đọc lại chính mẫu ký hiệu thay cho `y`); không phản hồi 3D; không nhiễu; 1, 2, 3 bước; mọi token cùng một đồng hồ.
+**Quy tắc.** Một thành phần bị coi là *ứng viên thừa* nếu tắt nó mà trên cả ba bộ Body và Hand xấu đi ≤ 0,02, và (PHOENIX, CSL) bộ đọc giảm ≤ 1 điểm. Ứng viên thừa phải được **train lại không có nó** rồi mới được bỏ, vì mạng đã học cùng nó.
+
+## Vòng 41. Phần câu văn không quyết định được lớn đến đâu? (chẩn đoán, CPU, train; viết trước khi có số)
+
+**Quan sát.** Một câu có nhiều cách ký đúng. Trên CSL, người thật khác ký cùng câu được 5,84/6,63, còn `residual` 5,27/6,77. Clip khác nhau ở dáng ngồi, chỗ đặt tay, biên độ, tốc độ. Mạng hồi quy phải đoán cả những thứ đó.
+**Giả thuyết.** Phần lớn sai lệch giữa clip thật và mẫu ký hiệu nằm ở vài con số *chung cho cả clip* (độ lệch nền, biên độ), không nằm ở từng ký hiệu. Nếu đúng, báo các con số đó cho mạng lúc train sẽ để nó học riêng phần động tác; lúc sinh thì đặt chúng ở mức thường gặp.
+**Phép đo** (`variance.py`). Trên latent thật của train: phần phương sai còn lại sau (a) trung bình chung, (b) mẫu ký hiệu bỏ-một, (c) mẫu + độ lệch nền của clip, (d) thêm biên độ của clip; đối chứng của (c): độ lệch nền lấy từ clip khác. Tính riêng bốn luồng.
+**Quy tắc.** Đi tiếp nếu (c) xoá thêm ≥ 15 % phần còn lại sau (b), tính trung bình bốn luồng, trên ít nhất hai bộ.
+
+**Kết quả vòng 41 (26/12, 18:12; 6.000 clip train mỗi bộ): KHÔNG ĐẠT, bỏ.** Phần phương sai latent còn lại (1 = chưa giải thích gì), trung bình bốn luồng:
+
+| | PHOENIX | CSL | How2Sign |
+|---|---:|---:|---:|
+| Sau mẫu ký hiệu (bỏ-một) | 0,93 | 0,75 | 0,97 |
+| + độ lệch nền của clip | 0,89 | 0,68 | 0,80 |
+| + biên độ của clip | 0,88 | 0,66 | 0,78 |
+| Đối chứng: độ lệch nền của clip khác | 1,12 | 0,92 | 1,29 |
+| Độ lệch nền xoá thêm | 4 % | 8 % | **17 %** |
+
+- Chỉ How2Sign vượt 15 %, chủ yếu ở thân (36 %). Không đủ hai bộ: không dựng module "báo dáng của clip cho mạng".
+- Số đáng chú ý hơn: **mẫu ký hiệu chỉ giải thích 3 % (How2Sign), 7 % (PHOENIX), 25 % (CSL) phương sai latent**. Phần còn lại nằm trong từng clip, không phải độ lệch chung và không phải biên độ.
+
+## Vòng 42. Căn nhịp các lần dùng trước khi lấy trung bình (viết 26/12, 18:13, trước khi có số; CPU, không train mạng nào)
+
+**Quan sát.** Mẫu ký hiệu chỉ giải thích 7 % (PHOENIX), 25 % (CSL) phương sai. Một ký hiệu dài khoảng 3 token, còn cửa sổ của nó lấy một lần từ mạng gióng và không bao giờ sửa lại. Lệch 1 token là lệch một phần ba ký hiệu, nên trung bình các lần dùng bị nhoè theo thời gian.
+**Giả thuyết.** Cửa sổ và mẫu nên được ước lượng cùng nhau: biết mẫu thì tìm lại được cửa sổ, biết cửa sổ thì mẫu rõ hơn. Đây là *segmental k-means* của nhận dạng tiếng nói, chưa từng thử trong dự án này.
+**Cách làm** (`align.py`). Lặp 6 lần: (E) với từng clip train, quy hoạch động tìm cách cắt clip thành đúng dãy ký hiệu của nó sao cho gần mẫu nhất, mẫu **không gồm chính clip đó**; (M) lấy lại trung bình 6 pha. Có hai lực giữ: độ dài thường gặp của ký hiệu (log, σ = 0,5) và ranh giới cũ (σ = 2 token). Hai bản: các lần dùng nặng như nhau (`em`), hoặc cân theo bằng chứng gióng chéo (`emsure`).
+**Đo.** Trải mẫu trần theo dãy validation, không mạng nào. So `em` với `tile`, `emsure` với `tilesurex` (đã có).
+**Quy tắc** (như vòng 28). Trên cả PHOENIX và CSL: hình học ≥ +1,5 và bộ đọc ≥ +3 so với bản cùng cách cân, và Hand của mẫu trần không xấu hơn quá 0,05. Đạt: train lại `residual` với cửa sổ mới, vì mốc thời gian của pha 1 cũng chính xác hơn. Không đạt: nhoè không do lệch nhịp, bỏ.
+**Rủi ro.** Tự khẳng định: mẫu nhiễu kéo cửa sổ theo nó. Mẫu bỏ-một và phép đo trên validation chặn được phần lợi giả.
+
+**Kết quả vòng 42, mẫu trần, không mạng (validation toàn bộ; 26/12, 18:25).** Ranh giới dịch trung bình 1,0 token (PHOENIX, CSL) rồi đứng yên sau 4–5 vòng.
+
+| Mẫu trần | PHOENIX Body / Hand | Hình học % | Bộ đọc % | CSL Body / Hand | Hình học % | Bộ đọc % |
+|---|---:|---:|---:|---:|---:|---:|
+| `tile` (cửa sổ cũ) | 4,487 / 6,607 | 30,3 | 32,1 | 5,458 / 7,314 | 42,6 | 43,3 |
+| `em` (căn nhịp) | 4,462 / **6,467** | 33,7 | 37,3 | 5,376 / **7,153** | 43,1 | 45,0 |
+| `tilesurex` (cân theo bằng chứng) | 4,554 / 6,525 | 34,3 | 41,7 | 5,479 / 7,291 | 43,7 | 45,7 |
+| **`emsure`** (cả hai) | 4,515 / **6,448** | **36,7** | **43,0** | 5,400 / **7,142** | **44,4** | **47,0** |
+
+- `em` so với `tile`: Hand −0,140 [−0,159; −0,123] và −0,161 [−0,177; −0,147]; Body −0,026 và −0,082; nội dung tăng ở mọi thước đo trừ hình học CSL (+0,5 [−0,1; 1,1]).
+- **Theo quy tắc: KHÔNG ĐẠT trọn.** PHOENIX đạt với `em` (+3,4 / +5,2), nhưng CSL chỉ +0,5 / +1,7 (cần 1,5 / 3), và `emsure` so với `tilesurex` cũng thiếu ở bộ đọc.
+- **Vì sao vẫn đi tiếp, nói rõ là lệch quy tắc:** quy tắc đặt cho nội dung, còn điều thấy được là Hand giảm 0,14–0,16 ở cả hai bộ, thứ tôi không dự đoán và lớn hơn mọi vòng trước. Đây là giả thuyết **mới**, nên phải qua phép thử mới với quy tắc viết trước, dưới đây.
+
+**Vòng 42b, giả thuyết mới: căn nhịp làm Hand giảm (viết trước khi có số).**
+1. *How2Sign, mẫu trần, chưa ai xem số.* `em` so với `tile`: Hand ≤ −0,05, và Uni-Sign không giảm quá 0,02. Trượt: chỉ xét cho hai bộ kia và phải nói rõ.
+2. *Bản đủ: train lại `residual`, chỉ thay cửa sổ (tên `em`), PHOENIX rồi CSL, seed 0.* Nhận nếu trên cả hai bộ Hand ≤ −0,04 so với `residual` với khoảng tin cậy không chứa 0, Body ≤ +0,02, hình học và bộ đọc không giảm quá 0,5, biên độ tay phải không giảm quá 0,03. PHOENIX đối chiếu thêm với `residual` seed 1.
+3. Đạt thì mới thêm cân theo bằng chứng (`emsure`) như một thành phần riêng, để ablation tách được từng phần.
+
+**Vòng 42b, điểm 1: How2Sign, mẫu trần (toàn validation, 1.722 clip; 26/12, 18:39): KHÔNG ĐẠT.** `em` so với `tile`: Hand 9,485 → 9,451, tức −0,034 [−0,043; −0,024] (cần −0,05); Body +0,044; biên độ tay phải 0,35 → 0,46. Có ích nhưng nhỏ, đúng với việc 69 % số từ ở bộ này không được ký: không có gì để căn nhịp. Uni-Sign chưa có.
+Theo quy tắc: kỹ thuật này chỉ còn được xét cho PHOENIX và CSL, và phải nói rõ như vậy, trừ khi bản có cân bằng chứng cho thấy điều khác.
+
+**Thấy thêm:** trên How2Sign mẫu trần có Body **5,81**, thấp hơn hẳn `residual` (6,33, độ dài gần như nhau). Biên độ của nó chỉ 0,35 nên một phần là co cử động. Nhưng đáng hỏi: mạng có đang làm *thân* xấu đi không? Thêm vào vòng 40 ba phép tắt: giữ thân, cánh tay hoặc bàn tay đúng như mẫu trải ra, phần còn lại lấy từ mạng.
+
+**Tài liệu (3 lượt tìm, 26/12).** Căn lại ranh giới và học mẫu luân phiên là kỹ thuật cũ trong *nhận dạng*: HMM kiểu EM của Koller và cs., [Iterative Alignment Network](https://openaccess.thecvf.com/content_CVPR_2019/papers/Pu_Iterative_Alignment_Network_for_Continuous_Sign_Language_Recognition_CVPR_2019_paper.pdf) (soft-DTW làm nhãn giả). Trong *sinh* không gloss, tìm nhanh chưa thấy bài nào dựng mẫu theo cách này: [A2V-SLP](https://arxiv.org/abs/2602.11861) dùng gloss attention, [SAGE](https://arxiv.org/abs/2507.09266) cắt đoạn cho dịch. Mới đọc tóm tắt; chưa được nói "đầu tiên".
+
+**Mạng có làm bộ phận nào xấu đi không?** (`part_swap.py`, 600 clip validation, CPU, 18:43; lấy một bộ phận của `residual` thay bằng bộ phận của mẫu trần, cùng số khung):
+
+| Thay bằng mẫu trần | PHOENIX Body / Hand | CSL Body / Hand | How2Sign Body / Hand |
+|---|---:|---:|---:|
+| Thân, cổ, xương đòn | −0,018 ± 0,020 / 0 | **+0,098** ± 0,019 / 0 | **−0,154** ± 0,040 / −0,015 |
+| Cánh tay | −0,112 / +0,435 | +0,176 / +0,548 | −0,290 / +0,527 |
+| Ngón tay | 0 / +0,108 | 0 / +0,140 | 0 / +0,164 |
+
+- Mạng sửa **cánh tay và ngón tay** có ích rõ ở Hand trên cả ba bộ: phần sửa không thừa.
+- **Thân:** mạng giúp ở CSL, không giúp ở PHOENIX, và làm xấu ở How2Sign. Khớp với vòng 38: thân phụ thuộc người ký hơn là câu văn. Chưa có một cách xử lý chung cho ba bộ, nên chưa đổi gì.
+
+**Ảnh mẫu trần, vòng 42** (`outputs/caf_improve/look/em/`; câu PHOENIX 173, 351, 471 ở phân vị 10, 50, 90 của thay đổi Hand; đã xem cả ba, 26/12, 18:44).
+- Rõ hơn: NORD/NORDOST tay lên ngang đầu như người thật khi có cân bằng chứng (bản cũ dừng ở cằm); WARNUNG ngón trỏ chỉ thẳng; KOMMEN, WOLKE hai tay cùng đưa lên (bản cũ một tay cao một tay thấp).
+- Chưa được: cử động vẫn nhỏ hơn người thật nhiều (TIEF, KOMMEN tay người thật cao quá đầu), bàn tay xoè năm ngón ở WOLKE, REGEN không ra, DEUTSCH, WETTER, DIENST gần như không đổi. Câu 471 (phân vị 90) không khá hơn đáng kể.
+- Đây là mẫu trần, chưa qua mạng.
+
+## Vòng 43. Hai seed của `residual` lệch nhau nhiều trên PHOENIX (26/12, 19:44)
+
+**Số đo** (`residual` seed 1, cùng lệnh, cùng số bước; validation 519 clip):
+
+| | Body | Hand | Bộ đọc (judge) % | Bộ đọc (reader) % |
+|---|---:|---:|---:|---:|
+| seed 0 (bản đã báo cáo) | 4,680 | 6,134 | 39,4 | 39,2 |
+| seed 1 | 4,747 | 6,250 | 38,2 | 37,5 |
+| seed 1 trừ seed 0 | +0,067 [0,030; 0,104] | **+0,116 [0,075; 0,158]** | −1,3 [−2,5; −0,1] | −1,8 [−3,0; −0,5] |
+
+**Hệ quả, bất lợi cho ta và phải nói rõ:**
+- Trên PHOENIX validation, V23 (Hand 6,184) **tốt hơn** `residual` seed 1 (−0,066 [−0,116; −0,017]) và kém seed 0 (+0,050). Câu "`residual` giảm Hand so với V23 trên PHOENIX" không đứng vững qua hai seed. Phần nội dung thì vững: +11,5 đến +13,5 điểm ở cả hai seed.
+- Ngưỡng Hand −0,04 của vòng 42b nhỏ hơn nhiễu seed trên PHOENIX.
+
+**Chẩn đoán.** Loss train (trung bình 100 bước) chia các lượt PHOENIX làm hai nhóm:
+
+| Bản | `units` ở bước 2000 / 3000 | Hand validation |
+|---|---:|---:|
+| `plain` | 0,100 / 0,047 | 6,248 |
+| `anchor` | 0,084 / 0,044 | 6,241 |
+| `residual` seed 1 | 0,089 / 0,045 | 6,250 |
+| `residual` seed 0 | 0,192 / 0,070 | 6,134 |
+| `told` (z = 2) | 0,189 / 0,092 | 6,157 |
+
+`units` là sai số đoán độ dài clip, thứ gần như chỉ hạ được bằng cách nhớ từng câu. Hạ sớm thì Hand validation kém. CSL và How2Sign không chia nhóm như vậy (0,14–0,15 và 0,16–0,19 ở bước 3000 ở hầu hết các bản). PHOENIX nhỏ nhất nên pha 1 lặp dữ liệu nhiều lần nhất. Đây mới là tương quan trên 5 lượt.
+**Lẫn lộn cần nhớ:** lợi thế Hand của `residual` seed 0 so với `anchor` có thể do học thuộc muộn, không phải do mẫu ký hiệu.
+
+**Giả thuyết.** Trên PHOENIX mạng học thuộc câu train; bớt số lượt lặp thì Hand tốt hơn và hai seed gần nhau hơn.
+**Phép thử.** `residual_short`: pha 1 còn 1.200 bước, để số lượt lặp dữ liệu ngang CSL; mọi thứ khác giữ nguyên; seed 1 rồi seed 0.
+**Quy tắc (viết trước khi có số).** Nhận nếu: seed 1 giảm Hand ≥ 0,05 so với seed 1 cũ, khoảng tin cậy không chứa 0; trung bình hai seed Hand ≤ 6,152 (cũ 6,192 − 0,04); hai seed cách nhau ≤ 0,06; hình học và bộ đọc trung bình không giảm quá 0,5. Nhận thì đặt thành một luật chung cho ba bộ: pha 1 dài bằng cùng số lượt qua dữ liệu. Trượt thì bỏ giả thuyết số lượt lặp, thử giảm tốc độ học của mô hình ngôn ngữ.
+**Sửa quy tắc 42b, trước khi có số nào của `em`:** trên PHOENIX, `em` chỉ được xét bằng hai seed so với hai seed, với độ dài pha 1 đã chốt ở trên. Trên CSL xét một seed trước, đạt mới chạy seed 1 cho cả hai bản. Các lượt `em` và `told` seed 1 trên PHOENIX lùi xuống cuối hàng đợi.
+
+**Hình học, hai seed của `residual`** (`by_shape.py`, PHOENIX): 34,0 % và 32,3 % (−1,6 [−2,9; −0,4]); người thật 37,9 %.
+
+**Vòng 42b, điểm 1, Uni-Sign trên How2Sign (mẫu trần, 1.634 clip):** `tile` 0,481, `em` 0,507 (+0,026 [0,013; 0,039]); `tilesurex` 0,854, `emsure` 0,893. Điều kiện "không giảm quá 0,02" đạt, điều kiện Hand −0,05 vẫn trượt (−0,034). Bản cân bằng chứng cũng chỉ −0,034 (9,334 → 9,300; Body 6,105 → 6,064). Như vậy căn nhịp có ích cùng chiều trên cả ba bộ, nhưng nhỏ ở How2Sign.
+
+**Đo trực tiếp việc học thuộc** (`memorise.py`, CPU, 519 câu train và 519 câu validation PHOENIX, 26/12 20:05). Sai số tuyệt đối của log độ dài clip:
+
+| | Câu train | Câu validation | Hand validation |
+|---|---:|---:|---:|
+| Chỉ đếm số ký hiệu | 0,192 | 0,210 | – |
+| `anchor` | 0,067 | 0,162 | 6,241 |
+| `residual` seed 1 | 0,074 | 0,167 | 6,250 |
+| `plain` | 0,076 | 0,168 | 6,248 |
+| `residual` seed 0 | **0,109** | 0,164 | **6,134** |
+
+Validation như nhau, chỉ câu train khác: ba bản Hand kém là ba bản nhớ câu train nhiều hơn. Độ dài không phải nguyên nhân trực tiếp của Hand (khi chấm, mọi bản dùng cùng độ dài); nó là dấu hiệu của việc học thuộc. Bốn điểm, chưa phải bằng chứng nhân quả; `residual_short` mới là phép thử.
+
+**Kết quả vòng 43, seed 1** (`residual_short`, pha 1 còn 1.200 bước = 5,4 lượt qua dữ liệu; 26/12, 21:24; `paired.py`):
+
+| PHOENIX validation | Body | Hand | judge % | reader % | Hình học % | Biên độ / tốc độ tay phải |
+|---|---:|---:|---:|---:|---:|---:|
+| seed 1, pha 1 dài | 4,747 | 6,250 | 38,2 | 37,5 | 32,3 | 0,797 / 0,728 |
+| **seed 1, pha 1 ngắn** | **4,665** | **6,122** | 38,1 | 38,3 | 32,9 | 0,761 / 0,688 |
+| hiệu | −0,082 [−0,117; −0,048] | **−0,128 [−0,168; −0,088]** | −0,1 | +0,8 | +0,6 [−0,7; 1,9] | −0,036 / −0,040 |
+| seed 0, pha 1 dài (đã báo cáo) | 4,680 | 6,134 | 39,4 | 39,2 | 34,0 | 0,764 / 0,719 |
+
+- Điều kiện của seed 1 (giảm Hand ≥ 0,05, khoảng tin cậy không chứa 0): **đạt**. Loss train cuối giống seed 0 cũ (`units` 0,144, DTW 1,206), tức mạng bớt học thuộc đúng như dự đoán. Còn chờ seed 0 để xét các điều kiện còn lại.
+- **Mặt trái:** biên độ tay phải giảm 0,036, tốc độ giảm 0,040. Một phần của Hand tốt hơn có thể là cử động nhỏ lại. Biên độ không nằm trong quy tắc đã viết, nhưng phải báo; so với seed 0 cũ thì ngang (0,764).
+- Phép thử này cũng rút thời gian train khoảng 18 phút.
+
+**Đổi hàng đợi (lý do):** `em` trên PHOENIX chạy với pha 1 ngắn, cả hai seed (`em_short`). Bỏ lượt `told` seed 1 với pha dài: độ dài pha 1 sắp đổi nên lượt đó không dùng được để quyết định. Vòng 33 (`told` trên PHOENIX) vì vậy **chưa kết luận**, sẽ xét lại cùng `emsure`. Phép tắt từng thành phần chuyển lên trước để biết sớm phần nào thừa.
+
+**Đối chứng: Hand tốt hơn có phải do cử động nhỏ lại?** (`shrink.py`, CPU, 21:27) Kéo mọi khung của seed 1 cũ về dáng trung bình của clip:
+
+| Hệ số co | Biên độ tay phải | Body | Hand | judge % |
+|---|---:|---:|---:|---:|
+| 1 | 0,797 | 4,747 | 6,250 | 38,2 |
+| **0,95** (ngang biên độ bản mới) | 0,759 | 4,716 | 6,232 | 37,3 |
+| 0,9 | 0,720 | 4,689 | 6,225 | 37,0 |
+| 0,8 | 0,641 | 4,649 | 6,247 | 35,6 |
+| *pha 1 ngắn* | *0,761* | *4,665* | *6,122* | *38,1* |
+
+Co đến cùng biên độ chỉ được Hand −0,019 trong tổng −0,128 (khoảng 15 %) và mất nội dung. Với Body thì được −0,031 trong −0,082 (khoảng 38 %). Vậy phần lớn lợi ích ở Hand là thật; ở Body thì hơn một phần ba có thể chỉ do cử động nhỏ lại.
+Điều này cũng nhắc lại: **Body hạ được chỉ bằng cách co cử động**, nên không được dùng Body một mình để chọn bản.
+
+**Học thuộc ở ba bộ** (`memorise.py`, bản `residual`, 22:05); sai số log độ dài, câu train / câu validation:
+PHOENIX seed 1 pha 1 dài 0,074 / 0,167 (tỉ số 0,44); PHOENIX seed 0 0,109 / 0,164 (0,66); CSL 0,147 / 0,230 (0,64); How2Sign 0,135 / 0,224 (0,60).
+CSL (5,2 lượt) và How2Sign (3,1 lượt) đã ở mức của seed tốt trên PHOENIX, nên không có lý do rút pha 1 ở hai bộ này. Hợp với luật "cùng khoảng 5 lượt qua dữ liệu", nhưng luật còn chờ seed 0.
+
+Đã xoá checkpoint của các bản đã loại (điểm và chuyển động sinh ra vẫn giữ): `csl/cascade.pt`, `csl/cascade_long.pt`, `how2sign/core.pt`, 3 GB (26/12 22:05).
+
+**Người dùng hỏi: kho mẫu có công bằng không? (26/12, 22:48)** Đã đọc lại mã và đo (`bank_facts.py`, CPU).
+
+| | PHOENIX | CSL | How2Sign |
+|---|---:|---:|---:|
+| Số mục (tên có trong ≥ 5 clip train) | 825 | 1.708 | 3.835 |
+| Số clip train sau một mục, trung vị / trung vị theo lượt dùng ở validation | 20 / 254 | 29 / 173 | 15 / 283 |
+| Ký hiệu của validation có mục riêng | 96,9 % | 96,9 % | 93,5 % |
+
+- Không gloss: `plan_kind("auto")` chỉ trả về `self` hoặc `words`; mã V23 không có chữ gloss nào; checkpoint V23 (22/12, 10:57–15:21) có trước mã SES dùng gloss (21:59).
+- SEEL, phụ lục: codebook 96 / 192 / 192 mã, cập nhật bằng trung bình trượt của đặc trưng (hệ số 0,99). Bảng 1 của họ có SOKE (dùng từ điển ngoài) và chạy lại SignSparK *không* cho khung mốc thật "for a fair comparison". MaDiS đánh dấu † cho phương pháp dùng từ điển ngoài.
+- Việc cần làm khi chốt: hàng không có kho mẫu trong bảng test. Chấm test thêm phải có sự đồng ý của người dùng.
+
+**Chỉ đạo của người dùng (26/12, 22:52, nguyên văn):** "Nói chung là vẫn tiếp tục hướng deep research vòng lặp nghiên cứu đầy đủ, đảm bảo method có kết quả thực nghiệm comparisons quantitative và qualitative ổn định, method xây dựng và phát triển tốt hoành tráng nhưng đạt kết quả tốt, ablation thực nghiệm, hợp lí có giá trị đóng góp, method tốt và đủ fair để so sánh với SEEL, SigNMFlow, Madis và tốt hơn các paper này. tiếp tục công việc"
+
+**Quy tắc cứng của người dùng (26/12, 22:54, nguyên văn):** "tất nhiên vẫn phải fair đó là ko ăn gian điểm như Madis là làm giảm số frames đâu đấy nhé"
+→ Mọi bản của ta được chấm ở độ dài tự nhiên (tổng độ dài ≈ clip thật; hệ số đặt trên validation để khớp độ dài thật, không để hạ DTW). Không dò hệ số độ dài theo DTW. Các phép đo rút ngắn dưới đây chỉ để hiểu số của hệ khác, không bao giờ là số của ta.
+
+## Vòng 44. Độ dài clip đáng giá bao nhiêu điểm DTW? (chẩn đoán, CPU, viết 22:54)
+
+**Quan sát.** Tỉ lệ độ dài của đầu ra so với clip thật, validation:
+
+| | PHOENIX | CSL | How2Sign |
+|---|---:|---:|---:|
+| MaDiS (checkpoint của tác giả) | 0,989 | **0,816** | **0,635** |
+| SignNMFlow (bản nhóm chạy lại) | 0,991 | 0,892 | 0,942 |
+| `residual` | 1,015 | 0,969 | 0,991 |
+| Body của ta trừ SEEL (test) | 0,00 | +0,04 | +0,84 |
+
+DTW cộng dồn nên clip ngắn được lợi. SEEL dùng lại bộ sinh của MaDiS và không nêu tỉ lệ độ dài. Khoảng cách Body của ta với SEEL lớn dần đúng theo mức MaDiS rút ngắn.
+**Giả thuyết.** Phần lớn khoảng cách Body trên How2Sign là do độ dài, không phải do chuyển động tốt hơn. Chỉ kiểm được trên MaDiS; với SEEL thì **không kiểm được** vì không có đầu ra, nên chỉ được nêu là khả năng.
+**Đo** (`pace.py`): (a) cùng chuyển động của ta phát nhanh hơn 1,0 / 0,9 / 0,8 / bằng từng clip của MaDiS; (b) ngược lại, kéo MaDiS về đúng độ dài của ta.
+
+**Kết quả vòng 44** (validation; How2Sign 600 clip ngẫu nhiên, PHOENIX đủ 519; 22:57; `pace.py`):
+
+| Body / Hand | PHOENIX | How2Sign |
+|---|---:|---:|
+| `residual`, độ dài tự nhiên (tỉ lệ 1,015 / 1,012) | 4,680 / 6,134 | 6,262 / 8,847 |
+| cùng chuyển động, phát nhanh hơn: 0,9 | 4,466 / 5,864 | 5,979 / 8,485 |
+| 0,8 | 4,283 / 5,614 | 5,731 / 8,139 |
+| bằng từng clip của MaDiS (0,989 / 0,651) | 4,624 / 6,065 | **5,459 / 7,677** |
+| MaDiS như tác giả phát hành (0,989 / 0,651) | 5,186 / 6,942 | 6,534 / 9,529 |
+| **MaDiS kéo về đúng độ dài** (1,015 / 1,012) | 5,237 / 7,004 | **7,481 / 10,826** |
+
+- Cùng độ dài tự nhiên, ta hơn MaDiS: PHOENIX −0,557 [−0,623; −0,493] / −0,870 [−0,947; −0,790]; How2Sign **−1,219 [−1,400; −1,046] / −1,979 [−2,154; −1,820]**.
+- Rút ngắn 10 % đã giảm Body/Hand 0,22/0,27 (PHOENIX), 0,28/0,36 (How2Sign): lớn hơn mọi cải tiến phương pháp của ta. **Một số DTW không kèm tỉ lệ độ dài thì không so được.**
+- Trên How2Sign, chỉ riêng độ dài của MaDiS đáng giá 0,80 Body và 1,17 Hand. Khoảng cách Body của ta với SEEL là 0,84. Khớp với giả thuyết, nhưng **không phải bằng chứng về SEEL**: họ không nêu độ dài và chưa công bố đầu ra.
+- Dùng: bảng chính luôn có cột tỉ lệ độ dài; thêm bảng "mọi hệ có đầu ra, kéo về độ dài thật". Không báo cáo bản rút ngắn của ta.
+
+**Bổ sung vòng 44, CSL (đủ 1.077 clip):** MaDiS như phát hành (0,816) 5,781 / 7,650; kéo về độ dài thật (0,969) **6,151 / 8,127**; `residual` 5,265 / 6,774. Cùng độ dài, MaDiS kém ta +0,885 [0,825; 0,946] / +1,353 [1,280; 1,429].
+
+## Vòng 45. Mạng có nên biết ký hiệu nào trong dãy là đáng ngờ? (viết 26/12, 22:59, trước khi có số; CSL, không train)
+
+**Quan sát** (`plan_trust.py`, CPU, có dùng gloss, chỉ chẩn đoán). 7.338 ký hiệu trong dãy validation, 63,2 % đúng tên. Xác suất `p` mà bộ lập dãy đã tính sẵn cho từng ký hiệu đoán được chỗ sai (AUC 0,693): p < 0,2 đúng 32,9 %, p > 0,8 đúng 81,5 %. `residual` không dùng `p`.
+Theo tỉ lệ lỗi của dãy, Hand của `residual` trừ `plain` (không có dãy):
+
+| Lỗi của dãy | 0–0,25 | 0,25–0,5 | 0,5–0,75 | > 0,75 |
+|---|---:|---:|---:|---:|
+| Số clip | 83 | 346 | 389 | 259 |
+| Hand | −0,55 | −0,330 ± 0,040 | −0,082 ± 0,042 | **+0,212 ± 0,064** |
+
+Dãy sai nhiều thì neo và mẫu làm hại. Xem 22 câu: nhiều "lỗi" chỉ là khác tên (劳动/工作), nhưng thừa ký hiệu và sai thứ tự là thật.
+**Giả thuyết.** Ký hiệu đáng ngờ nên được đối xử như ký hiệu hiếm (không có mẫu riêng, chỉ còn nghĩa của từ), hoặc được báo mức bằng chứng thấp.
+**Phép thử** (`trust.py`, một lượt GPU ngắn, các mạng đã có):
+1. *Trần:* dùng gloss để đánh dấu đúng những ký hiệu sai, coi chúng là ký hiệu hiếm.
+2. *Thật:* coi ký hiệu có p < 0,2 / 0,3 / 0,4 là hiếm; bỏ hẳn ký hiệu p < 0,2; nhân mẫu với độ tin.
+3. *Trên `told`:* mức bằng chứng z của từng ký hiệu lấy theo E[z | p] đo trên câu train bằng bộ lập dãy chưa thấy câu đó.
+**Quy tắc.** Trần (1) giảm Hand < 0,05: bỏ cả hướng. Một cách ở (2) hoặc (3) giảm Hand ≥ 0,03 với khoảng tin cậy không chứa 0, Body không xấu hơn, bộ đọc không giảm quá 0,5: đáng train một bản có "độ tin của dãy" làm điều kiện. Ngược lại: ghi nhận, bỏ.
+
+## Vòng 42b-2, kết quả trên CSL (26/12, 23:04; validation, 1 seed) → **không đạt, không dùng `em` trên CSL**
+
+| | Body | Hand | Hình học % | Bộ đọc % | Biên độ phải |
+|---|---:|---:|---:|---:|---:|
+| `residual` | 5,265 | 6,774 | 45,2 | 45,1 | 0,801 |
+| `em` (cửa sổ và mẫu ước lượng cùng nhau) | 5,276 (+0,011 [−0,007; 0,029]) | 6,764 (**−0,010** [−0,032; 0,013]) | 45,7 (+0,4 [−0,2; 1,0]) | 45,6 (+0,4 [−0,2; 1,0]) | 0,807 |
+
+- Quy tắc cần Hand ≤ −0,04 với khoảng tin cậy không chứa 0. Mẫu trần tốt lên 0,161, qua mạng chỉ còn 0,010.
+- **Đọc ra:** mạng đã tự sửa được phần nhòe do lệch nhịp của mẫu. Vậy **mẫu trần tốt hơn không phải là dự báo cho bản đủ**; từ nay không dùng điểm mẫu trần để biện minh cho một lượt train.
+- Hệ quả cho hàng đợi: `em_short` trên PHOENIX (hai seed, gần 3 giờ) xuống cuối hàng; một kỹ thuật không giúp CSL chỉ đáng giữ nếu nó giúp rõ ở hai bộ kia.
+
+**Kết quả vòng 45, phần trần (26/12, 23:17).** Dùng gloss đánh dấu đúng 2.702 ký hiệu sai rồi coi chúng là ký hiệu hiếm: Body +0,004 [−0,021; 0,030], Hand **−0,001** [−0,036; 0,035], hình học −1,6. Coi ký hiệu có p < 0,2 là hiếm: Hand +0,005, hình học −2,6.
+Trần dưới 0,05 → **theo quy tắc, bỏ hướng "coi ký hiệu đáng ngờ là ký hiệu hiếm"**. Mạng đã được train nửa số clip pha 2 với dãy do bộ lập dãy đoán, nên đã tự chịu được ký hiệu sai; cái mất ở clip dãy sai nằm ở cả câu, không ở từng mẫu.
+Các cách còn lại (bỏ hẳn, mức bằng chứng) vẫn chạy nốt vì cơ chế khác, nhưng không được dùng để cứu quy tắc.
+
+## Vòng 45b. Lỗi có phải do may rủi của một lượt train? (chẩn đoán, CPU, `average.py`; 26/12, 23:12)
+
+Trung bình chuyển động của hai lượt train (theo khung, trên phép quay), so với một lượt:
+
+| | Body | Hand |
+|---|---:|---:|
+| PHOENIX: `residual` seed 0 + seed 1 | −0,067 [−0,075; −0,058] (riêng việc nhỏ đi: −0,040) | **+0,000** [−0,019; 0,020] |
+| CSL: `residual` + `em` | **+0,058** [0,046; 0,072] | **+0,097** [0,080; 0,116] |
+
+**Đọc ra.** Trên CSL, lấy trung bình làm DTW *xấu đi*, vậy đầu ra của ta không phải bản nhiễu quanh một trung bình: hai mạng ký rõ, chỉ khác nhịp. Ghép nhiều mạng, hay dạy một mạng theo trung bình của nhiều mạng, không có gì để lấy. Loại cả hai ý.
+
+## Vòng 46. Dãy ký hiệu là một phân bố, không phải một phỏng đoán (viết 26/12, 23:22, trước khi có số; CSL, không train)
+
+**Quan sát.** Tên không gloss bị trùng nghĩa (劳动/工作, 几年/岁/年龄). Xác suất của tên tốt nhất trung bình chỉ 0,52, tám tên đầu 0,69; phần lớn khối còn lại nằm ở tên gần nghĩa.
+**Giả thuyết.** Điểm xuất phát của flow nên là *kỳ vọng* của mẫu theo niềm tin của bộ lập dãy, Σ p(tên) × mẫu(tên), thay vì mẫu của một tên. Chỗ chắc thì như cũ; chỗ ngờ thì mẫu tự nghiêng về phần chung của các khả năng.
+**Phép thử** (`soft.py`, mạng `residual` đã có): thay mẫu (proto), thay cả mẫu và tên (both), bản sắc hơn với xác suất bình phương (proto2, both2). Phân bố lấy từ năm bộ lập dãy đã lưu, chỉ đọc câu văn.
+**Quy tắc.** Một cách giảm Hand ≥ 0,03 với khoảng tin cậy không chứa 0, Body không xấu hơn, bộ đọc không giảm quá 0,5 → train bản có phân bố ngay từ đầu (bộ lập dãy chéo cho câu train). Ngược lại bỏ.
+
+**Vòng 45, đủ số trên `residual` (26/12, 23:30): bác bỏ cả hướng.** So với bản gốc (5,265 / 6,774 / hình học 45,2):
+
+| Cách đối xử với ký hiệu đáng ngờ | Body | Hand | Hình học, điểm |
+|---|---:|---:|---:|
+| Trần: gloss chỉ đúng ký hiệu sai, coi là hiếm | +0,004 | −0,001 [−0,036; 0,035] | −1,6 |
+| p < 0,2 / 0,3 / 0,4 coi là hiếm | −0,000 / +0,005 / +0,049 | +0,005 / +0,039 / +0,128 | −2,6 / −4,7 / −8,4 |
+| p < 0,2 bỏ hẳn | +0,050 | +0,077 | −1,9 |
+| Nhân mẫu với độ tin | −0,005 | −0,020 [−0,039; −0,001] | −3,3 |
+
+Dùng nguyên dãy là tốt nhất. Ký hiệu "đáng ngờ" vẫn mang thông tin, và cách nhân yếu mẫu chỉ là cho tay động nhỏ đi (biên độ 0,801 → 0,748).
+
+## Chẩn đoán: cột DTW-JPE (All) của SEEL (26/12, 23:37, `whole.py`, CPU, validation)
+
+SEEL có thêm hai cột ta chưa báo cáo: DTW-JPE (All) và SiCLIP R@1. "All" của SEEL là khớp tính từ khung chậu của thân, tay và mặt; mã của ta (`soke_dtw_jpe_all`) lấy cả 144 khớp, gồm chân đứng yên, nên thấp hơn và **không được đặt cạnh số của họ**.
+Dò định nghĩa bằng đầu ra MaDiS đã phát hành: bảng của SEEL cho MaDiS tỉ lệ All / Body 1,89 / 1,99 / 1,91. Gần nhất là 55 khớp SMPL-X (1,92 / 2,08 / 2,03) hoặc 55 khớp thêm mũi, mắt, tai (1,81 / 1,95 / 1,91). Không xác nhận được bản nào.
+Theo 55 khớp, 400 clip validation: PHOENIX MaDiS 10,12, V23 9,28, `residual` **9,24** (0,913 lần MaDiS; SEEL 0,901 lần theo số in của họ, trên test). CSL 11,79 / 10,87 / **10,82** (0,918; SEEL 0,910).
+**Đọc ra:** ở cột All ta ngang SEEL trong khoảng 1–2 %, giống cột Body. Không có khoảng hụt lớn nào bị giấu.
+Cần làm cho bảng cuối: báo All theo định nghĩa ghi rõ, chấm lại MaDiS bằng cùng mã, và SiCLIP R@1 bằng mã phát hành.
+
+## Vòng 47. Pha chấm bằng DTW có đủ dài không? (viết 26/12, 23:38, trước khi có số)
+
+**Quan sát.** Cùng 1.200 bước × 12 clip, pha 2 đi qua PHOENIX 2,03 lượt, CSL 0,78 lượt, How2Sign chỉ **0,47 lượt** (30.938 clip). Vòng 43 cho thấy pha 1 nên tính theo số lượt qua dữ liệu, không theo số bước. Pha 2 chưa từng được xét như vậy.
+**Giả thuyết.** Trên How2Sign và CSL, pha 2 dừng quá sớm; thêm bước sẽ giảm Hand mà không cần rút clip hay co tay.
+**Phép thử.** Từ `residual` của How2Sign, chạy tiếp 1.800 bước pha 2 (tổng 1,16 lượt), cùng loss, cùng tốc độ học. Hạn chế: tốc độ học khởi động lại, nên không giống hệt một lượt train liền.
+**Quy tắc.** Đạt nếu Hand ≤ −0,04 với khoảng tin cậy không chứa 0, Uni-Sign giảm không quá 0,02, biên độ tay phải giảm không quá 0,03, độ dài không đổi. Đạt thì chạy CSL cùng cách, rồi đặt luật chung "pha 2 đi 2 lượt". Trượt thì bỏ.
+
+**Kết quả vòng 45, phần `told` (26/12, 23:43; CSL).** Mức bằng chứng theo xác suất của bộ lập dãy, z = E[z | p] đo trên câu train: Body −0,006 [−0,011; −0,001], Hand −0,010 [−0,016; −0,004], hình học +0,4. Cộng thêm 1: Hand +0,022, hình học +1,1. Chiều đúng, nhưng quá nhỏ so với ngưỡng 0,03. Không train; ghi lại như cách đặt z không cần số tay.
+
+## SiCLIP R@1, cột nội dung của MaDiS và SEEL (26/12, 23:45; mã phát hành, validation, CPU)
+
+| R@1 % | PHOENIX | CSL |
+|---|---:|---:|
+| Người thật | 62,6 | 52,0 |
+| MaDiS (đầu ra phát hành) | 59,7 | 42,0 |
+| SignNMFlow (chạy lại) | 70,5 | 50,2 |
+| V23 | 75,7 | 48,8 |
+| `residual` | 74,2 | 48,3 |
+| `residual_short_s1` | 75,7 | – |
+| `told` | 77,3 | – |
+
+SEEL in 62,5 (PHOENIX) và 41,8 (CSL) trên test; MaDiS in 57,9 và 38,6 trên test. Ta cao hơn SEEL rõ ở cột này, nhưng chuyển động thật cũng chỉ được 62,6 và 52,0, nên cột này thưởng cả dáng điển hình. Dùng để so cùng cột, không dùng làm bằng chứng chính về nội dung.
+
+## Vòng 48. Loss pha 2: bỏ các trọng số của V23, dạy đúng bằng thước đo (viết 26/12, 23:46, trước khi có số)
+
+**Quan sát.** Loss của V23 ở pha 2 gồm soft-DTW ghép bảy loại sai số trên một đường, ba đường phụ (thân, tay, ngón), hạng "giữ nhân ký hiệu", hạng "tay nghỉ", hạng động lực, hạng biên độ: khoảng 25 hằng số. Chưa có ablation nào cho chúng, và chúng không phải thứ bài toán đo. Đây là phần dễ bị hỏi nhất khi viết bài.
+**Giả thuyết.** Thay tất cả bằng đúng sai số của bài toán, DTW-JPE Body + DTW-JPE Hand, mỗi phần một đường tốt nhất, tìm chính xác, gradient theo Danskin (`protocol_loss`), cộng loss flow matching như cũ, sẽ không kém và có thể tốt hơn, vì mọi gradient đều nhắm vào thứ được đo.
+**Công bằng.** Clip sinh ra lúc train có đúng độ dài của clip tham chiếu, nên không có cách giảm loss bằng rút khung. Test `test_the_protocol_loss_is_the_error_of_the_benchmark` kiểm loss bằng đúng mã chấm.
+**Rủi ro.** Không còn hạng nào chống co tay; DTW có thể giảm nhờ tay động ít.
+**Phép thử.** CSL, `residual`, cùng seed, cùng lịch, chỉ đổi loss pha 2 (`--loss protocol`). CSL được chọn vì các lượt train ở đây lệch nhau ít (Hand 6,764–6,774).
+**Quy tắc.**
+- *Thay loss* nếu Body và Hand đều không xấu hơn 0,01, hình học và bộ đọc không giảm quá 0,5, biên độ tay phải không giảm quá 0,03. Đơn giản hơn mà không kém là đủ.
+- *Tốt hơn* chỉ được nói nếu Hand hoặc Body giảm ≥ 0,04 với khoảng tin cậy không chứa 0, và đối chứng "bản cũ co cùng biên độ" không giải thích quá một nửa.
+- Nếu DTW giảm nhưng biên độ hoặc nội dung tụt quá ngưỡng: thêm lại **một** hạng duy nhất (biên độ), thử một lần nữa, rồi quyết định.
+
+**Kết quả vòng 46 (26/12, 23:57): bác bỏ.** Mẫu = kỳ vọng theo niềm tin: Body −0,038 [−0,057; −0,020], Hand −0,018 [−0,041; 0,006], nhưng hình học −6,2 và bộ đọc −6,2 điểm, biên độ 0,801 → 0,756. Trộn các khả năng làm mất ký hiệu, phần DTW giảm chỉ là co về dáng chung.
+Ba cách còn lại (cả tên; xác suất bình phương) nằm giữa bản gốc và bản này, không thể đạt cả hai điều kiện, nên tôi dừng lượt chạy để nhường GPU cho vòng 48. Kết luận chung của vòng 45–46: **chọn dứt khoát một dãy rồi ký theo nó là tốt nhất**; mọi cách dè dặt đều đổi nội dung lấy rất ít DTW.
+
+**Ghi thêm cho vòng 44 (27/12, 23:59): cơ chế độ dài của SEEL.** Phụ lục A của SEEL: "Target sequence length is modeled via an end-of-sentence token. At inference, generation starts from a fully masked sequence of 100 motion tokens", 25 bước theo cách của MaDiS. Tức là cùng cơ chế đã cho đầu ra MaDiS dài 0,64 lần thật trên How2Sign. Vẫn không có tỉ lệ của SEEL, nên chỉ ghi "có thể".
+Cũng từ hai bài: MaDiS học trước chung ba bộ 200 epoch rồi học riêng 150 epoch; SEEL không học trước. Mạng nền V23 của ta học chung ba bộ 16.000 bước trước khi học riêng: giống MaDiS, khác SEEL, đã thêm vào phần công bố.
+
+## Vòng 49. Method có cần trọng số V23 không? (viết 27/12, 23:59, trước khi có số)
+
+**Quan sát.** Bản hiện tại bắt đầu từ checkpoint V23, vốn qua sáu chặng (codec, ba chặng học chung, CA-GET, chặng 4). Người đọc bài sẽ hỏi: phần nào là của method, phần nào là của chuỗi đó? SEEL không học trước.
+**Giả thuyết.** Khi đã có dãy ký hiệu và mẫu, một mạng bắt đầu từ Qwen3-0.6B, học hai pha trên đúng một bộ, không kém bản đi từ V23.
+**Phép thử.** CSL, `--init none` (chỉ có trọng số ngôn ngữ của Qwen3, mọi phần khác ngẫu nhiên), pha 1 dài hơn vì phải học từ đầu: 9.000 bước (15,6 lượt), pha 2 như bản được chọn ở vòng 48.
+**Quy tắc.** Bỏ V23 khỏi method nếu Hand và Body đều không kém quá 0,03 và hình học, bộ đọc không giảm quá 1 điểm. Đổi lại một mức kém rất nhỏ để có một method tự đứng, học riêng từng bộ như SEEL, là đáng.
+
+**Vòng 44, bổ sung trên PHOENIX (27/12, 00:04).** `residual` chạy đúng độ dài thật của từng clip (oracle, chỉ để biết): 4,587 / 6,050, tức −0,093 [−0,134; −0,053] và −0,084 [−0,134; −0,035]. Vậy một hệ lấy độ dài clip test được lợi khoảng 0,09 / 0,08.
+SignNMFlow (bản nhóm chạy lại) ở đúng độ dài của ta: 5,201 / 7,018, kém `residual` 0,521 [0,455; 0,587] và 0,884 [0,797; 0,970].
+
+## Vòng 50. Mạng tự viết dáng của ký hiệu, không còn kho mẫu (viết 27/12, 00:04, trước khi có số)
+
+**Vì sao.** Người dùng lo kho mẫu bị coi là truy hồi. Kho là bảng trung bình latent theo tên ký hiệu; tra bảng lúc sinh. Nó còn kéo theo bốn thứ phải giải thích: ngưỡng 5 clip, 6 pha, bỏ clip đang học, tên hiếm rơi về chuyển động trung bình.
+**Ý.** Trung bình theo tên chính là nghiệm của hồi quy bình phương nhỏ nhất. Thay bảng bằng một mạng nhỏ: tên ký hiệu (mảnh từ của Qwen + vector riêng) → 6 pha × 128, học cùng lúc bằng `‖dáng trải lên khung giờ − latent thật‖²`. Lúc sinh chỉ còn trọng số mạng, tên hiếm được suy từ mảnh từ. Đây là "phân bố xuất phát học được" (gần CSFM, CNP-Flow), theo từng ký hiệu và có phần sửa.
+**Bước 50a (CPU).** Giữ lại 5 % câu train. So sai số trên phần giữ lại: bảng, mạng có vector riêng, mạng chỉ có mảnh từ, chia theo số lần gặp. **Quy tắc:** mạng được thay bảng nếu sai số chung ≤ 1,01 lần của bảng trên cả ba bộ.
+**Bước 50b (GPU, CSL).** Train đủ, so với bản cùng loss có kho. **Quy tắc:** bỏ kho nếu Body và Hand không kém quá 0,03, hình học và bộ đọc không giảm quá 1 điểm.
+
+**Vòng 44, bổ sung CSL và How2Sign (27/12, 00:15).** Body/Hand của `residual` khi biết đúng độ dài thật của từng clip (oracle): CSL 5,267 / 6,806 (không lợi gì, vì clip của ta vốn ngắn hơn 3 %); How2Sign 600 clip 6,080 / 8,743 (Body −0,163 [−0,228; −0,096], Hand −0,048 [−0,131; 0,039]).
+SignNMFlow (bản nhóm chạy lại) kéo về độ dài của ta: CSL 5,900 / 7,621, How2Sign 7,410 / 10,823. Kém `residual` 0,635 / 0,847 và 1,167 / 2,032, mọi khoảng tin cậy đều cách xa 0.
+
+**Kết quả bước 50a (27/12, 00:15).** Phần phương sai của latent mà dáng của ký hiệu giải thích được, đo trên các câu train giữ lại:
+
+| | Bảng trung bình | Mạng, có vector riêng | Mạng, chỉ mảnh từ | Sai số mạng / bảng |
+|---|---:|---:|---:|---:|
+| CSL | 30,00 % | 30,51 % | 29,75 % | 0,993 |
+| PHOENIX | 5,92 % | 6,56 % | 6,74 % | 0,993 |
+| How2Sign | 3,52 % | 3,82 % | – | 0,997 |
+
+Tên hiếm (1–4 clip): CSL −9,7 % → +5,9 %, PHOENIX −14,1 % → −0,3 %, How2Sign −1,7 % → +0,9 %. **Đạt quy tắc trên cả ba bộ**, nên train bước 50b.
+**Phát hiện phụ, quan trọng.** Tên ký hiệu giải thích 30 % chuyển động trên CSL, nhưng chỉ 6 % trên PHOENIX và khoảng 3,5 % trên How2Sign. Tên trên hai bộ sau là từ của câu văn, không phải động tác. Đây là lý do neo và mẫu đóng góp ít hơn hẳn ở hai bộ đó.
+
+**Sai số trên mỗi cặp khung (27/12, 00:17; `per_pair.py`).** Cùng đường DTW, chia cho số cặp. `residual` 3,94/4,72 cm (PHOENIX), 3,69/4,40 (CSL), 4,02/5,15 (How2Sign 600). MaDiS 4,55/5,56; 4,37/5,43; 4,70/6,65. SignNMFlow 4,43/5,41; 4,18/5,00; 4,82/6,59. V23 3,97/4,73; 3,71/4,59; 4,08/5,28. Bảng đầy đủ: docs/03 mục 3.8c của `methods/articulator_flow`.
+
+**Nghi vấn nhỏ, đã loại (27/12, 00:20; `handed.py`): có người ký thuận tay trái làm nhòe dáng ký hiệu không?** Không. Ở mọi người ký của cả ba bộ, cổ tay phải cao hơn cổ tay trái ≥ 5 cm trong 49–85 % thời gian, còn cổ tay trái cao hơn chỉ 1–10 %. Quãng đường của tay trái có lúc dài hơn (CSL) vì nó đi lên đi xuống từ tư thế nghỉ. Không cần lật gương dữ liệu.
+
+## Vòng 51. Dáng của ký hiệu viết theo tên *và* độ chắc là từ đó được ký (27/12, 00:29)
+
+**Vì sao.** Bản `told` có hai thứ đặt tay: bảng trung bình cân theo max(z, 0)², và riêng neo được báo z. Khi mạng tự viết dáng thì không cần cân: đưa z vào làm đầu vào, hồi quy bình phương nhỏ nhất cho ra đúng `E[chuyển động | tên, z]`. Lúc sinh hỏi z nào thì được dáng rõ tới mức đó.
+**Bước 51a (CPU, `forms.py … z`), phần phương sai giải thích được trên các câu train giữ lại, %:**
+
+| | PHOENIX | CSL | How2Sign |
+|---|---:|---:|---:|
+| Bảng trung bình đều (`residual`) | 5,92 | 30,00 | 3,52 |
+| Bảng cân theo max(z, 0)² (`told`) | 0,66 | 29,09 | −5,48 |
+| Mạng, không báo z | 6,66 | 30,46 | 3,75 |
+| **Mạng, báo z** | **7,68** | **31,41** | **5,99** |
+| Riêng chỗ z > 3: bảng đều / bảng cân / mạng báo z | 18,4 / 18,6 / 18,9 | 38,4 / 38,6 / 38,7 | 19,7 / 27,4 / 26,3 |
+| Riêng chỗ z < 0: bảng đều / bảng cân / mạng báo z | −1,6 / −11,2 / 1,4 | −0,2 / −5,5 / 7,6 | −1,7 / −16,7 / 0,7 |
+| Cỡ của dáng khi hỏi z = 0 / 3 (bảng đều; bảng cân; người thật) | 0,24 / 0,38 (0,30; 0,41; 0,94) | 0,37 / 0,49 (0,51; 0,56; 0,91) | 0,16 / 0,39 (0,22; 0,43; 0,92) |
+
+- Mạng báo z hơn cả hai bảng ở mọi mức z trên cả ba bộ (trừ z > 3 trên How2Sign, kém bảng cân 1,1 điểm). Một mạng thay được bảng, cách cân và ngưỡng.
+- **Đọc cho đúng:** z của câu giữ lại tính từ chính chuyển động của câu đó (mạng gióng chưa thấy clip), nên hàng "báo z" biết nhiều hơn. Khi sinh ta chỉ *hỏi* z. Hỏi z = 3 cho dáng gần bằng bảng cân: ở chỗ z > 3 là 18,1 / 37,5 / 26,2.
+- **Phát hiện:** ở chỗ từ được ký rõ (z > 3), tên từ giải thích 19 % (PHOENIX) và 26 % (How2Sign) chuyển động; ở chỗ z < 0 thì gần 0. Vậy tên kém không phải lý do duy nhất: hơn nửa số từ (54 %, 69 %) đơn giản là không được ký.
+
+**Bước 51b (GPU).** Công thức mới `form` = mạng viết dáng + z gióng chéo cho neo và dáng, dãy thường (không cần lõi và `<gap>`). Loss theo kết quả vòng 48. CSL trước.
+**Quy tắc CSL** (so với bản cùng loss có kho): Body, Hand không kém quá 0,03; hình học và bộ đọc không giảm quá 1 điểm. Đọc ở z = "như thường" và z = 2 thân như thường; cả hai đều được báo.
+**Quy tắc How2Sign** (so với `residual` 6,333/8,926; Uni-Sign 0,684, và `told` z = 2 6,445/9,114; 0,921): ở z = "như thường" Hand ≤ 8,926 + 0,03 và Uni-Sign ≥ 0,75; ở z = 2 Uni-Sign ≥ 0,88 và Hand ≤ 9,114.
+**Quy tắc PHOENIX** (pha 1 ngắn, so với `residual_short_s1` cùng seed): Hand không kém quá 0,03, nội dung hơn ≥ 1,5 điểm ở z = 2.
+
+**Vòng 49, sửa kế hoạch trước khi chạy (27/12, 00:33).** Chuỗi tạo ra V23 có sáu bước: (1) codec; (2) CA-GET cho encoder; (a) flow matching chung ba bộ, LoRA; (b) như (a), mở toàn bộ; (c) flow matching riêng từng bộ; (d) rollout riêng từng bộ với loss 25 hệ số và một loss ngữ nghĩa, mốc chọn trên validation.
+Checkpoint sau (b) còn trên đĩa (`v22/stage2/caf_v22_s2b_full.pt`): chỉ học flow matching, chưa thấy loss DTW nào, chưa có phản hồi 3D. Bắt đầu từ đó thì **bỏ được (c) và (d)**, tức bỏ hẳn phần khó giải thích nhất, mà vẫn giữ bước học chung ba bộ như MaDiS.
+- *49a:* `--init v22/stage2/caf_v22_s2b_full.pt`, CSL, công thức mới. Phản hồi 3D bắt đầu từ không nên pha 2 phải đủ dài: dùng `--passes 5 2`.
+- *49b:* `--init none`, chỉ chạy nếu còn thời gian máy.
+**Quy tắc 49a:** so với cùng công thức đi từ V23: Hand và Body đều không kém quá 0,03, hình học và bộ đọc không giảm quá 1 điểm. Đạt thì mọi bản sau đều đi từ (b).
+Để đi từ đó, mã khởi tạo các phần mới đúng như V23 (embedding 0,02; lớp cuối của phản hồi 3D và của điều chế đầu ra bằng 0). 19 kiểm tra đạt; bản `residual` cũ cho đúng chuyển động cũ (chênh 0,0 trên CPU).
