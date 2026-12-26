@@ -378,6 +378,25 @@ def test_the_best_answer_of_the_length_loss_is_the_mean_length():
     assert count_loss(real, real).abs() < 1e-6 and loss.min() > 0
 
 
+def test_a_sentence_loses_words_but_never_all_of_them():
+    from methods.articulator_flow.losses import count_loss
+    from methods.articulator_flow.train import hide_words
+
+    torch.manual_seed(0)
+    mask = torch.arange(12)[None] < torch.randint(1, 13, (4000, 1))
+    keep, whole = hide_words(mask, 0.5)
+    assert not (keep & ~mask).any() and keep.any(1).all()
+    assert torch.equal(whole, (keep == mask).all(1)) and 0.5 < whole.float().mean() < 0.7
+    long = mask.sum(1) == 12
+    part = keep[long & ~whole].sum(1).float() / 12
+    assert part.min() < 0.1 and part.max() > 0.9 and 0.4 < part.mean() < 0.6  # any part, from one word to nearly all
+    assert hide_words(mask, 0.0)[1].all()
+    # the length of a clip is learned from whole sentences only
+    u, n = torch.tensor([5.0, 9.0, 7.0]), torch.tensor([6, 6, 6])
+    assert torch.allclose(count_loss(u, n, torch.tensor([True, False, True])), count_loss(u[[0, 2]], n[[0, 2]]))
+    assert count_loss(u, n, torch.zeros(3, dtype=torch.bool)) == 0
+
+
 def test_the_draft_starts_at_the_forms_and_only_the_trunk_stays_calm():
     from methods.articulator_flow.cascade import CascadeFlow
 

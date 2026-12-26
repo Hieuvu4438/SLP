@@ -157,8 +157,9 @@ def another(texts: list[str], rng: np.random.Generator) -> list[int]:
     return out
 
 
-def count_loss(expected: Tensor, tokens: Tensor) -> Tensor:
+def count_loss(expected: Tensor, tokens: Tensor, among: Tensor | None = None) -> Tensor:
     """Poisson likelihood of the number of tokens (half the deviance, 0 = exact): its best answer is the mean number, so the
-    clips as a whole come out as long as real ones, and a long clip may be off by more than a short one"""
+    clips as a whole come out as long as real ones, and a long clip may be off by more than a short one. among [B]: only these clips"""
     u, n = expected.float(), tokens.float()
-    return (u - n + n * (n / u).log()).mean()
+    w = torch.ones_like(u) if among is None else among.to(u.dtype)
+    return ((u - n + n * (n / u).log()) * w).sum() / w.sum().clamp_min(1)

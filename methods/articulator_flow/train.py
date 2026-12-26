@@ -73,6 +73,15 @@ def hold_out(texts: list[str], n: int, rng: np.random.Generator) -> np.ndarray:
     return np.array(sorted(out), dtype=int)
 
 
+def hide_words(mask: torch.Tensor, share: float) -> tuple[torch.Tensor, torch.Tensor]:
+    """mask [B,T] of the words of every sentence -> the same with holes, and which sentences are still whole. A share of the clips
+    loses a part of its sentence, any part from nothing to all but one word: a sentence cannot be learned by heart by its words"""
+    cut = torch.rand(len(mask), 1, device=mask.device) * (torch.rand(len(mask), 1, device=mask.device) < share)
+    luck = torch.rand(mask.shape, device=mask.device) * mask
+    keep = mask & ((luck >= cut) | (luck == luck.amax(1, keepdim=True)))
+    return keep, (keep == mask).all(1)
+
+
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("corpus", choices=[*CORPORA, "all"], help="all = one network for all corpora; {corpus} in a path of plans or evidence then stands for each of them")
@@ -86,6 +95,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--batch", type=int, nargs=2, default=(32, 12))
     p.add_argument("--lr", type=float, nargs=2, default=(9e-5, 3e-4), help="transformer, other parts")
     p.add_argument("--loose", type=float, default=0.0, help="dropout inside the language model, which has none of its own")
+    p.add_argument("--hide-words", type=float, default=0.0, help="share of the clips that lose a random part of their sentence while they are learned; their plan stays whole")
     p.add_argument("--flow", type=float, default=0.3, help="weight of flow matching in the rollout phase")
     p.add_argument("--envelope", type=float, default=0.12)
     p.add_argument("--loss", choices=("v23", "protocol", "shape", "chain"), default="v23", help="rollout phase: V23's coupled soft-DTW, dynamics and envelope losses; only the DTW-JPE of the benchmark; the same with a second look at every hand, both palms turned alike; or arms, palm directions and finger shapes on one path, each in units of the distance between two sentences")
@@ -127,6 +137,8 @@ def train_network(a: argparse.Namespace) -> Path:
         raise SystemExit("--cascade: the forms of the signs are what the draft corrects (--residual)")
     if a.keep_best and not a.watch or a.patience and not a.keep_best:
         raise SystemExit("--keep-best needs clips to --watch, --patience needs --keep-best")
+    if a.hide_words and a.clip_length != "poisson":
+        raise SystemExit("--hide-words: the clip length is learned from whole sentences only, which V23's loss cannot do (--clip-length poisson)")
     if (a.contrast or a.size) and a.loss == "v23":
         raise SystemExit("--contrast and --size belong to --loss protocol or chain")
     if a.writes and a.evidence and not a.tell_evidence:
@@ -253,6 +265,7 @@ def train_network(a: argparse.Namespace) -> Path:
         that has not seen the sentence, no evidence, the time line of the network"""
         test = watching and roll
         y, s3, tm, half, text, text_mask, lang, units, _ = _collate_cache(train, ids, tok, dev, speed_aug=0.0 if watching else 0.08, rng=rng)
+        text_mask, whole = hide_words(text_mask.bool(), a.hide_words) if a.hide_words and not watching else (text_mask, None)
         long = tm.shape[1] + text.shape[1] > a.long[roll]
         (net.qwen.gradient_checkpointing_enable if long else net.qwen.gradient_checkpointing_disable)(**(dict(gradient_checkpointing_kwargs={"use_reentrant": False}) if long else {}))
         L = {}
@@ -260,7 +273,7 @@ def train_network(a: argparse.Namespace) -> Path:
             P, mine = plans(ids, (1.0 if test else a.unseen) if roll else 0.0, 1.0 if test else a.tell_evidence, rng) if own else ({}, torch.ones(len(ids), dtype=torch.bool, device=dev))
             by = who and torch.tensor([0 if rng.random() < a.hide_signer else people.index(who[i]) + 1 for i in ids], device=dev)
             R = net.read(text, text_mask, lang, *(P[z] for z in ("sign", "pieces", "item") if own), who=by)
-            L["units"] = 0.25 * (count_loss(R["units"], units) if a.clip_length == "poisson" else net.duration_field.compute_loss({"total_units": R["units"], "tok_dur": torch.zeros_like(text_mask, dtype=torch.float)}, units, text_mask))
+            L["units"] = 0.25 * (count_loss(R["units"], units, whole) if a.clip_length == "poisson" else net.duration_field.compute_loss({"total_units": R["units"], "tok_dur": torch.zeros_like(text_mask, dtype=torch.float)}, units, text_mask))
             anchor = anchor_roll = level = level_roll = src = src_roll = seen = seen_roll = None
             if own:
                 cut = P["cut"] * units[:, None, None]
