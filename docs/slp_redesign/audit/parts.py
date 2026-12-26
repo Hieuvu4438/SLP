@@ -49,6 +49,9 @@ def outputs(c, name, sp):
         f = max(RUNS.glob(f"{name[4:]}/plan_render_refine/seed*/predictions.npz"), key=lambda q: q.stat().st_mtime)
         z = np.load(f)
         return {key[k.replace("__", "/")]: z[k] for k in z.files}
+    if name.startswith("caf:"):  # runs of docs/caf_sign_improve
+        z = np.load(f"outputs/caf_improve/pred/{c}_{name[4:]}.npz")
+        return {int(k): z[k] for k in z.files}
     if name == "JEPA-RAE":
         z = np.load("outputs/multimask_jepa_rae_phoenix_full_seed17/soke_cli_dev_full_c4_best/predictions_25fps.npz")
         return {base[Path(k.replace("__", "/")).name]: z[k] for k in z.files}

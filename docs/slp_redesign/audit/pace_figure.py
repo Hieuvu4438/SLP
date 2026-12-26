@@ -19,7 +19,8 @@ NAME = dict(phoenix="PHOENIX-2014T", csl="CSL-Daily", how2sign="How2Sign")
 BLUE, GREY, INK, SOFT, GRID, AXIS = "#257de0", "#8a8a8a", "#191919", "#666666", "#e7e7e7", "#c2c2c2"
 OTHER = ["MaDiS", "SignNMFlow", "V23"]
 CURVE = ["no transport", "PRR f2", "PRR f1.5", "PRR", "PRR f.5", "PRR f0"]  # labels in final_<corpus>.json
-PLACE = {("phoenix", p, "V23"): (24, -3) for p in ("body", "hand")}  # offset in points where a label above the point collides
+LEFT, ABOVE, BELOW = ((-9, -3), "right"), ((0, 9), "center"), ((0, -17), "center")  # offset in points, alignment
+PLACE = {("phoenix", "body", "SignNMFlow"): ABOVE, ("phoenix", "hand", "SignNMFlow"): ABOVE, ("csl", "body", "V23"): BELOW, ("csl", "hand", "SignNMFlow"): ABOVE}  # others: LEFT
 
 
 def number(v, k=1):
@@ -28,7 +29,7 @@ def number(v, k=1):
 
 def main(out="docs/slp_redesign/figures/dtw_theo_nhip.png"):
     plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 9, "axes.linewidth": 0.8})
-    have = [c for c in NAME if (ROOT / f"final_{c}.json").exists()]
+    have = [c for c in NAME if "PRR" in json.loads((ROOT / f"final_{c}.json").read_text())]
     fig, ax = plt.subplots(2, len(have), figsize=(3.4 * len(have), 6.2), sharex=True, squeeze=False)
     for j, c in enumerate(have):
         T = json.loads((ROOT / f"final_{c}.json").read_text())
@@ -36,13 +37,15 @@ def main(out="docs/slp_redesign/figures/dtw_theo_nhip.png"):
             a = ax[i, j]
             for k in OTHER:
                 a.plot(T[k]["pace"], T[k][part], "o", ms=8, color=GREY, mec="white", mew=1.5, zorder=3)
-                a.annotate(k, (T[k]["pace"], T[k][part]), PLACE.get((c, part, k), (0, 9)), textcoords="offset points", color=SOFT, ha="center")
+                at, side = PLACE.get((c, part, k), LEFT)
+                a.annotate(k, (T[k]["pace"], T[k][part]), at, textcoords="offset points", color=SOFT, ha=side)
             x, y = [T[k]["pace"] for k in CURVE if k in T], [T[k][part] for k in CURVE if k in T]
             a.plot(x, y, "-", lw=2, color=BLUE, zorder=4, solid_capstyle="round")
             a.plot(x, y, "o", ms=5, color=BLUE, mec="white", mew=1, zorder=5)
-            for k, name in (("PRR", "PRR"), ("PRR f0", "PRR, 0 Hz")):
+            for k, name, at in (("PRR", "PRR", (4, -17)), ("PRR f0", "PRR, 0 Hz", (-10, 10))):
+                left = (c, part, k) == ("csl", "hand", "PRR f0")
                 a.plot(T[k]["pace"], T[k][part], "o", ms=10, color=BLUE, mec="white", mew=1.5, zorder=6)
-                a.annotate(name, (T[k]["pace"], T[k][part]), PLACE.get((c, part, k), (0, -17)), textcoords="offset points", color=INK, fontweight="bold", ha="center")
+                a.annotate(name, (T[k]["pace"], T[k][part]), *([(-12, -4)] if left else [at]), textcoords="offset points", color=INK, fontweight="bold", ha="right" if left else "center")
             v = [T[k][part] for k in OTHER] + y
             pad = 0.18 * (max(v) - min(v))
             a.set_ylim(min(v) - 1.4 * pad, max(v) + pad)

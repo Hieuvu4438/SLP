@@ -8,6 +8,7 @@ variant = comma-separated `base`, history=<share of the written signs that are r
           happens, default 1>, by=mask|random, source=<share of the word pieces of the sentence that are masked>, drop=<dropout>,
           agree=<weight of the symmetric KL divergence between two passes with other dropout masks>, epochs=, seed=,
           swap=<share of the looks at a sentence that show a changed one: a word and its sign exchanged, new_sentences.py>,
+          share=<part of the sentences to learn from; give epochs = 12 / share for the same number of steps>,
           limit=<sentences, for a trial>
 Names of the training clips = signs.json of the run. Scores: held-out training sentences of fold 0 against their own names
 (no gloss). Results: outputs/slp_redesign/plan_pilot.jsonl
@@ -92,6 +93,8 @@ def main(c, run, *variants):
         k = int(kv.get("limit", len(texts)))
         new = new[:k]
         learn = old[:k]
+        if "share" in kv:  # learning curve: a random part of the sentences, the same number of steps
+            learn = [learn[i] for i in np.random.default_rng(int(kv.get("seed", 0))).permutation(len(learn))[: round(float(kv["share"]) * len(learn))]]
         if "swap" in kv:  # everything that the exchange needs comes from the sentences of the other folds
             if exchange is None:
                 exchange = Exchange(c, learn, Sentences(LM, LANGUAGE[c], dev).vectors([t for t, _ in learn]), leave={RARE})
