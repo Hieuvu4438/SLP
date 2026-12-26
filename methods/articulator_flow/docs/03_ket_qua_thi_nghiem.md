@@ -242,7 +242,7 @@ Báo cáo đầy đủ, bảng so với các paper và ảnh: `methods/sign_resi
 
 ## 3.8b Hai cột còn lại của SEEL (validation, 1 seed)
 
-**SiCLIP R@1** (mã phát hành của MaDiS). PHOENIX: người thật 62,6; MaDiS 59,7; V23 75,7; `residual` 74,2; `told` 77,3. CSL: 52,0; 42,0; 48,8; 48,3. How2Sign: người thật 35,5; MaDiS 26,5; SignNMFlow 30,4; V23 36,4; `residual` 37,3. SEEL in 62,5, 41,8 và 36,1 trên test. Cột này thưởng cả dáng điển hình (người thật không đứng đầu), nên chỉ dùng để so cùng cột.
+**SiCLIP R@1** (mã phát hành của MaDiS). PHOENIX: người thật 62,6; MaDiS 59,7; V23 75,7; `residual` 74,2; `told` 77,3. CSL: 52,0; 42,0; 48,8; 48,3. How2Sign: người thật 35,5; MaDiS 26,5; SignNMFlow 30,4; V23 36,4; `residual` 37,3; `told` (mẫu lõi, z = 2, thân như thường) 34,3. SEEL in 62,5, 41,8 và 36,1 trên test. Cột này thưởng cả dáng điển hình (người thật không đứng đầu), nên chỉ dùng để so cùng cột.
 
 **DTW-JPE (All)**. Mã của ta tính cả 144 khớp, gồm chân đứng yên, nên **không đặt cạnh số của SEEL được**. Theo 55 khớp SMPL-X (định nghĩa gần nhất dò được từ tỉ lệ All/Body của MaDiS trong bảng của SEEL, chưa xác nhận): `residual` 9,24 / 10,82 / 12,80, bằng 0,913 / 0,918 / 0,964 lần MaDiS; SEEL là 0,901 / 0,910 / 0,868 lần theo số in của họ. Vậy ở cột này ta ngang SEEL trên PHOENIX, CSL và kém trên How2Sign, giống cột Body.
 
@@ -308,8 +308,12 @@ Thước của [Hong và Košecká](https://arxiv.org/abs/2606.01643) (phụ l�
 | **phản hồi 3D** | **5,975** | **7,591** | 46,1 |
 | 1 / 2 / 3 bước thay vì 6 | 5,292 / 5,307 / 5,308 | 7,007 / 6,856 / 6,851 | 43,7 / 45,3 / 45,2 |
 | cả mạng (chỉ còn mẫu) | 5,490 | 7,303 | 42,9 |
+| phần sửa của thân, cổ, đầu | 5,348 | 6,774 | 45,3 |
+| phần sửa của cánh tay và cổ tay | 5,415 | 7,209 | 44,0 |
+| phần sửa của hai bàn tay (dáng ngón) | 5,265 | 6,857 | 44,5 |
 
-Trên CSL nhiễu và lịch thô-đến-mịn là thừa, phản hồi 3D là thiết yếu. PHOENIX và How2Sign chưa đo; tắt lúc sinh chưa thay được cho train lại không có nó.
+- Trên CSL nhiễu và lịch thô-đến-mịn là thừa, phản hồi 3D là thiết yếu. PHOENIX và How2Sign chưa đo; tắt lúc sinh chưa thay được cho train lại không có nó.
+- Phần sửa của mạng đáng giá nhất ở **hướng cổ tay**: nó mang lại 0,44 trong 0,53 điểm Hand mà mạng thêm vào so với mẫu. Dáng ngón gần như lấy nguyên từ mẫu (chỉ 0,08), nên muốn tay đẹp hơn thì phải có mẫu tốt hơn hoặc dạy riêng dáng ngón.
 
 ## 3.8g Sai số từng bộ phận, đơn vị = khoảng cách giữa hai câu khác nhau (27/12, validation, 500 clip, 1 seed)
 

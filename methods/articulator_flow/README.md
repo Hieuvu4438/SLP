@@ -5,18 +5,20 @@ created: 2026-12-25
 
 # articulator_flow
 
-Câu văn → chuyển động ngôn ngữ ký hiệu SMPL-X, **không dùng gloss**. Mạng ngôn ngữ phác chuyển động một lần; một mạng flow nhỏ, tách bốn bộ phận, hoàn thiện bản phác và nhìn lại tư thế 3D sau mỗi bước.
+Câu văn → chuyển động ngôn ngữ ký hiệu SMPL-X, **không dùng gloss**. Mạng viết ra dáng thường gặp của từng ký hiệu từ tên của nó, phác cả câu một lần bằng Qwen, rồi một mạng flow nhỏ tách bốn bộ phận hoàn thiện bản phác và nhìn lại cơ thể 3D sau mỗi bước.
 
-## Trạng thái (26/12/2026)
+## Trạng thái (27/12/2026)
 
 - **Bản báo cáo hiện tại là `residual`** (V23 rút gọn + neo theo ký hiệu + mẫu và phần sửa), đã chấm test một lần trên cả ba bộ. Mã, báo cáo và checkpoint của bản đó đã tách sang [`methods/sign_residual_flow/`](../sign_residual_flow/README.md) và không sửa nữa; folder này là nơi phát triển tiếp. Số test ở docs/03, mục 3.8.
-- Kiến trúc bốn luồng (`cascade`) mới chạy trên CSL, validation, một seed, và **hụt điều kiện nhận**. Flow bốn luồng chỉ lợi khoảng 0,06 Hand, không thêm ký hiệu đúng, nên không phải đóng góp chính.
-- Phần tăng nội dung đến từ *neo theo ký hiệu*, đã kiểm trên cả ba bộ.
-- Phép thử với dãy ký hiệu đúng: trên CSL chỗ nghẽn là đoán dãy, nhưng học bằng gloss thật cũng chỉ được thêm ít, nên không dựng kiến trúc quanh việc lập dãy.
-- Trên How2Sign, một bộ dịch bên ngoài chọn đúng câu từ chuyển động của `residual` nhiều hơn hẳn V23 (0,684 so với 0,573; người thật 0,757). Bộ dịch đó học cùng tập train; phần điểm do nhớ clip là 14 % [7; 21].
-- Tách lõi ký hiệu khỏi đoạn nối (`<gap>`, bản `core`) lợi quá ít, không thay `residual`.
+- **Đang thử: `form1`**, một công thức train chung cho cả ba bộ, bỏ kho mẫu, bỏ 25 hệ số loss của V23 và bỏ sáu chặng train riêng từng bộ. Mô tả ở docs/02, mục 2.8. Chưa có điểm.
+- **Vì sao đổi loss.** Dạy thẳng bằng sai số của bài toán thì DTW giảm nhưng động tác nhỏ đi và ngón tay co lại ở chỗ mạng không chắc (docs/03, 3.8g và vòng 48). Hai loss mới trừ bớt sai số tới câu khác để không thưởng dáng trung chung; đang chạy.
+- **Thước đo mới, không ăn gian được bằng clip ngắn hay động tác nhỏ:** tỉ lệ độ dài, biên độ cổ tay, sai số từng bộ phận, độ gần câu của mình. Trên validation `residual` tốt hơn MaDiS và SignNMFlow ở cả ba bộ theo sai số từng bộ phận và độ gần câu của mình; biên độ lớn hơn MaDiS ở mọi ô, nhưng tay phải còn nhỏ hơn SignNMFlow trên PHOENIX và CSL (docs/03, 3.8c–3.8g). Mã ở bộ chấm chính thức.
 - **Mẫu cân theo bằng chứng + báo bằng chứng cho mạng (How2Sign, validation, 1 seed):** một mạng gióng chưa thấy clip cho biết từ nào thật sự được ký; 69 % số từ của How2Sign gần như không được ký. Hỏi tay "ký rõ", thân "như thường": DTW ngang V23, bộ dịch bên ngoài chọn đúng câu 0,921 (V23 0,573).
-- Việc đang làm: cùng kỹ thuật trên PHOENIX và CSL, sau đó thêm seed. Xem docs/03, mục 3.9.
+- Phần tăng nội dung đến từ *neo theo ký hiệu*, đã kiểm trên cả ba bộ. Trên CSL chỗ nghẽn là đoán dãy ký hiệu, nhưng học bằng gloss thật cũng chỉ được thêm ít, nên không dựng kiến trúc quanh việc lập dãy.
+- Kiến trúc bốn luồng (`cascade`) một mình **hụt điều kiện nhận** ở vòng 11; kéo dài pha 1 gấp ba thì chuyển động gần câu của mình hơn `residual` (CSL). Vì vậy nó được ghép lại vào `form1`.
+- Tách lõi ký hiệu khỏi đoạn nối (`<gap>`, bản `core`) lợi quá ít, không thay `residual`.
+
+Bảng dưới là của vòng 11, giữ lại làm mốc:
 
 | CSL validation, 1.077 clip | Body ↓ | Hand ↓ | Ký hiệu, bộ đọc ↑ | Ký hiệu, hình học ↑ | Hình tay phải ↑ | Biên độ tay phải (thật = 1) |
 |---|---:|---:|---:|---:|---:|---:|
@@ -70,7 +72,8 @@ docs/caf_sign_improve/audit/review.sh csl <tên>
 | `train.py`, `infer.py`, `method.py` | Train, sinh, giao diện `scripts/run.py` |
 | `plans.py` | Dãy ký hiệu thành tensor |
 | `codec.py`, `geometry.py`, `language.py`, `objectives.py`, `data.py` | Rút nguyên văn từ V23, chỉ phần cần dùng; V23 không bị sửa |
-| `prototypes.py`, `losses.py` và các cờ `--phases --residual --feel-prototype --signers --direct --sign-levels` | Các thử nghiệm đã loại hoặc tạm gác, giữ để tái lập được số trong docs/03 |
+| `losses.py` | Sai số của bài toán, sai số theo chuỗi cánh tay, phần trừ sai số tới câu khác, loss độ dài |
+| `prototypes.py` và các cờ `--feel-prototype --signers --direct --sign-levels --split` | Các thử nghiệm đã loại hoặc tạm gác, giữ để tái lập được số trong docs/03 |
 
 ## Nhật ký
 

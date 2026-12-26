@@ -1,6 +1,6 @@
 # 2. Kiến trúc và cách train
 
-> **Đọc phần nào?** Công thức đang thử là mục **2.7** (`form`). Mục 2.6 (`told`) là bước trước của nó. Mục 2.1–2.5 mô tả kiến trúc bốn luồng (`cascade`), đã gác vì lợi quá ít. Bản đã báo cáo và đã chấm test là `residual` ([`methods/sign_residual_flow/`](../../sign_residual_flow/README.md)).
+> **Đọc phần nào?** Công thức đang thử là mục **2.8** (`form1`), ghép người viết dáng của mục 2.7 với kiến trúc phác–hoàn thiện của mục 2.1–2.5. Mục 2.6 (`told`) là bước trước đó. Mục 2.7 mô tả bản chạy Qwen sáu lần, nay là một hàng ablation. Bản đã báo cáo và đã chấm test là `residual` ([`methods/sign_residual_flow/`](../../sign_residual_flow/README.md)).
 
 ## 2.1 Toàn cảnh
 
@@ -113,9 +113,9 @@ Lúc sinh (chỉ câu văn)
 
 **Điểm đã có người làm.** Báo cho mạng độ tin cậy của điều kiện: [Coherence-Aware Diffusion](https://arxiv.org/abs/2405.20324). Xem docs/04.
 
-## 2.7 Công thức mới đang thử: mạng tự viết dáng ký hiệu (`form`)
+## 2.7 Mạng tự viết dáng ký hiệu, bản Qwen sáu lần (`form`)
 
-> Cập nhật 27/12/2026. Mã đã xong và có test; **chưa có điểm**. Quy tắc nhận: docs/05.
+> Cập nhật 27/12/2026. Mã đã xong và có test; **chưa có điểm**. Đây là hàng ablation của mục 2.8.
 
 ```
 Câu văn ──► dãy ký hiệu
@@ -155,3 +155,47 @@ Về lý thuyết, nghiệm của loss này là trung bình có điều kiện `
 **Lúc sinh.** Chỉ có câu văn. z không đo được từ câu nên là một mức do ta chọn: "như thường" (trung bình của tên đó trên tập train) hoặc z = 2 cho tay và "như thường" cho thân. Cả hai mức đều được báo cáo.
 
 **Bắt đầu từ bản chung ba bộ.** Bản đó chưa có kênh cơ thể 3D; kênh này bắt đầu với tác dụng bằng 0 và học trong hai pha trên.
+
+## 2.8 Công thức đang thử: viết dáng, phác, hoàn thiện (`form1`)
+
+> Viết 27/12/2026, 02:55. Mã đã xong và có test; **chưa có điểm**. Quy tắc nhận: vòng 55 trong nhật ký, tóm tắt ở docs/05.
+
+```
+Câu văn ──► dãy ký hiệu
+  │            │
+  │            ├──► ① NGƯỜI VIẾT DÁNG: tên + độ rõ z ──► dáng thường gặp của ký hiệu, 6 nhịp × 128 số
+  ▼            ▼                                              │ trải theo độ dài từng ký hiệu
+② Qwen đọc [câu | dãy] ──► độ dài clip, độ dài từng ký hiệu ──┤
+                                                              ▼
+③ Qwen, MỘT lần ─────────► BẢN PHÁC = dáng đã trải + phần sửa cho câu này
+                                                              │ + nhiễu 0,3
+                                                              ▼
+④ FLOW BỐN LUỒNG, sáu bước: thân + mặt | cổ tay | tay trái | tay phải
+     ▲                                                        │
+     └── cơ thể 3D dựng từ ước lượng sau mỗi bước ◄───────────┤
+                                                              ▼
+⑤ Bộ giải mã ──► SMPL-X 133 số mỗi khung
+```
+
+**Mỗi phần giải một việc**
+
+| Phần | Việc | Bằng chứng hiện có |
+|---|---|---|
+| ① Người viết dáng | Ký hiệu trông thế nào, trung bình qua các người ký | Có dáng ký hiệu thì Hand giảm trên cả ba bộ (docs/03, 3.8). Mạng viết thay bảng: chờ điểm |
+| z báo cho mạng | Từ nào trong câu thật sự được ký | How2Sign: bộ dịch bên ngoài chọn đúng câu 0,684 → 0,921 |
+| ③ Bản phác một lần | Sửa dáng theo câu: chuyển tiếp, vị trí, hai tay phối hợp | Bản phác của `cascade_long` đứng một mình đã gần câu của mình nhất trong mọi bản (CSL, 3.8d) |
+| ④ Flow có phản hồi 3D | Sửa sai lệch chỉ thấy được trên cơ thể 3D | Tắt phản hồi: Body +0,71, Hand +0,82 (CSL, 3.8f) |
+| Một đồng hồ cho cả bốn luồng | Bỏ lịch thô-đến-mịn | Tắt lịch này ở `residual` không đổi điểm nào (3.8f) |
+
+**Loss.** Pha 1 chỉ có bình phương tối thiểu trên latent: dáng, bản phác, flow, cộng độ dài. Pha 2 thêm một loss chấm cơ thể 3D sau đủ sáu bước. Có hai ứng viên, chọn theo quy tắc của vòng 48c:
+
+- **Sai số của bài toán, có trừ** (`--loss protocol --contrast 0.25`): Body + ½ mỗi bàn tay, đúng cách DTW-JPE tính.
+- **Sai số theo chuỗi cánh tay, có trừ** (`--loss chain --contrast 0.25`): cánh tay so từ hông, hướng lòng bàn tay so bằng góc, ngón tay so trong hệ trục của lòng bàn tay. Mỗi phần chia cho khoảng cách giữa hai câu bất kỳ, nên ba phần cân nhau mà không cần hệ số.
+
+Phần trừ: bớt đi một phần tư sai số tới clip của một câu khác trong lô. Dáng trung chung gần mọi câu như nhau nên không còn lợi. Nghiệm tốt nhất là `E[y] + (E[y|câu] − E[y]) / (1 − 0,25)`, tức là bù lại phần bị kéo về trung bình.
+
+**Không có hệ số riêng cho từng bộ.** Độ dài học bằng loss Poisson, nghiệm là trung bình nên tổng độ dài sinh ra bằng tổng độ dài thật. Lịch train tính bằng lượt qua dữ liệu (`--passes 10 1`). Khoảng 256 clip train được để riêng cùng mọi clip của câu đó; mỗi pha chuyển tiếp bộ trọng số tốt nhất trên các clip này (`--watch 256 --keep-best`), nên bộ nào học thuộc sớm thì tự dừng sớm. Validation của bộ dữ liệu không dùng để dừng.
+
+**Bắt đầu từ** checkpoint học chung ba bộ bằng flow matching (chặng 2 của V23), chưa thấy loss DTW hay phản hồi 3D nào. Bộ giải mã và codec lấy từ V23, đóng băng.
+
+**Ranh giới công bằng.** Lúc sinh chỉ có câu văn. Không có clip, latent hay độ dài thật nào được tra. Dáng ký hiệu do mạng tính ra từ tên, và mạng học trên tập train như mọi trọng số khác.
