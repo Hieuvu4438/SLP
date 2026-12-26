@@ -1,0 +1,297 @@
+"""Sign anchors: the time line of a plan, and V23's network when no plan is given."""
+
+import numpy as np
+import pytest
+import torch
+
+from methods.chereme_anchor_flow.flow_llm import CheremeAnchorFlowLLM
+from methods.articulator_flow.model import SignAnchorFlow, layout, owners
+
+TINY = dict(vocab_size=128, hidden_size=64, intermediate_size=128, num_hidden_layers=2, num_attention_heads=4, num_key_value_heads=2, max_position_embeddings=256, rms_norm_eps=1e-6)
+
+
+def batch():
+    text = torch.randint(0, 128, (2, 7))
+    text_mask = torch.tensor([[1] * 7, [1] * 4 + [0] * 3]).bool()
+    tok = torch.arange(12)[None] < torch.tensor([12, 9])[:, None]
+    return text, text_mask, torch.tensor([0, 2]), tok
+
+
+def test_layout_fills_the_clip_and_owners_follow_the_borders():
+    item = torch.tensor([[1, 1, 1], [1, 1, 0]]).bool()
+    tok = torch.arange(8)[None] < torch.tensor([8, 6])[:, None]
+    a, e = layout(torch.tensor([[2.0, 4.0, 2.0], [1.0, 2.0, 9.0]]).log(), item, tok)
+    assert torch.allclose(e[0], torch.tensor([2.0, 6.0, 8.0])) and torch.allclose(e[1, :2], torch.tensor([2.0, 6.0]))
+    own, place = owners(a, e, item, tok)
+    assert own[0].tolist() == [0, 0, 1, 1, 1, 1, 2, 2] and own[1, :6].tolist() == [0, 0, 1, 1, 1, 1]
+    assert place.isfinite().all()
+
+
+def test_same_as_v23_without_plan_and_at_the_start_with_one():
+    torch.manual_seed(0)
+    old = CheremeAnchorFlowLLM(None, qwen_config_override=TINY, use_proprio_feedback=True, use_lexical_phase=True).eval()
+    new = SignAnchorFlow(9, qwen_config=TINY).eval()
+    new.load_v23(old.state_dict())
+    old.lpa_in = None
+    text, mask, lang, tok = batch()
+    noise = torch.randn(2, 12, 128)
+    y = old.sample(text, mask, lang, tok, steps=6, cfg_scale=1.0, noise=noise)
+    assert torch.allclose(new.rollout(text, mask, lang, tok, noise), y, atol=2e-4)
+    sign, item = torch.tensor([[1, 5, 2], [1, 2, 0]]), torch.tensor([[1, 1, 1], [1, 1, 0]]).bool()
+    r = new.read(text, mask, lang, sign, torch.randint(0, 128, (2, 3, 4)), item)
+    a = new.anchors(r["state"], *layout(r["log_len"], item, tok), item, tok)
+    assert torch.allclose(new.rollout(text, mask, lang, tok, noise, a), y, atol=2e-4)
+
+
+def test_padding_does_not_matter():
+    torch.manual_seed(0)
+    net = SignAnchorFlow(9, qwen_config=TINY).eval()
+    torch.nn.init.normal_(net.anchor[-1].weight, std=0.1)
+    text, mask, lang, tok = batch()
+    sign, item, piece = torch.tensor([[1, 5, 2], [1, 2, 0]]), torch.tensor([[1, 1, 1], [1, 1, 0]]).bool(), torch.randint(0, 128, (2, 3, 4))
+    noise = torch.randn(2, 12, 128)
+
+    def run(i, n, t, k):
+        r = net.read(text[i, :t], mask[i, :t], lang[i], sign[i, :k], piece[i, :k], item[i, :k])
+        a = net.anchors(r["state"], *layout(r["log_len"], item[i, :k], tok[i, :n]), item[i, :k], tok[i, :n])
+        return net.rollout(text[i, :t], mask[i, :t], lang[i], tok[i, :n], noise[i, :n], a)
+
+    both = run(slice(None), 12, 7, 3)
+    assert torch.allclose(both[1:, :9], run(slice(1, 2), 9, 4, 2), atol=2e-4)
+
+
+def test_a_crowd_of_equal_signers_moves_like_one_of_them():
+    torch.manual_seed(0)
+    net = SignAnchorFlow(9, signers=3, qwen_config=TINY).eval()
+    text, mask, lang, tok = batch()
+    noise = torch.randn(2, 12, 128)
+    one = net.rollout(text, mask, lang, tok, noise)
+    many = [q.repeat_interleave(3, 0) for q in (text, mask, lang, tok, noise)]
+    who = torch.tensor([1, 2, 3] * 2)
+    assert torch.allclose(net.rollout(*many, who=who, crowd=3)[::3], one, atol=2e-4)  # signers start without an effect
+    torch.nn.init.normal_(net.who.weight)
+    y = net.rollout(*many, who=who, crowd=3)
+    assert torch.allclose(y[0], y[2]) and not torch.allclose(y[::3], one, atol=1e-2)
+
+
+def test_direct_loss_sees_place_and_movement_but_not_padding():
+    from methods.articulator_flow.losses import direct_loss
+
+    shape = dict(body=(12, 3), landmarks=(7, 3), palm_rot=(2, 3, 3), lhand=(21, 3), rhand=(21, 3), lhand_c=(21, 3), rhand_c=(21, 3), face=(13,))
+    ref = {k: torch.randn(1, 6, *v) * 0.1 for k, v in shape.items()}
+    mask = torch.tensor([[1, 1, 1, 1, 0, 0]]).bool()
+    padded = {k: torch.cat([v[:, :4], v[:, 4:] + 9], 1) for k, v in ref.items()}
+    assert direct_loss(padded, ref, mask) < 0.02
+    moved = ref | dict(body=ref["body"] + 0.05)
+    shaken = ref | dict(body=ref["body"] + 0.05 * torch.tensor([1.0, -1.0] * 3)[None, :, None, None])
+    assert direct_loss(ref, ref, mask) < direct_loss(moved, ref, mask) < direct_loss(shaken, ref, mask)
+
+
+def test_every_sign_has_one_token_that_settles_first():
+    from methods.articulator_flow.model import sign_levels
+
+    item, tok = torch.ones(1, 3, dtype=torch.bool), torch.ones(1, 10, dtype=torch.bool)
+    level = sign_levels(torch.tensor([[0.0, 1.0, 6.0]]), torch.tensor([[1.0, 6.0, 10.0]]), item, tok)[0].tolist()
+    assert level[0] == 0 and level[1:6] == [2, 1, 0, 1, 2]
+    assert level[6:].count(0) == 1 and level[6] == level[9] == 2
+
+
+class Tok:
+    tok_to_emb, pad_emb_id = {1: 1}, 0
+    tokenizer = staticmethod(lambda *a, **k: {"input_ids": [1]})
+
+
+def test_a_prototype_is_the_mean_of_the_other_uses_on_the_clock_of_the_sign():
+    from methods.articulator_flow.plans import SignBook
+    from methods.articulator_flow.prototypes import Uses
+
+    # the same movement 0 -> 1, once in 6 and once in 12 tokens, and a third use that is flat
+    ramp = lambda n: ((torch.arange(n) + 0.5) / n)[:, None].expand(-1, 2)
+    book = SignBook(["a"], Tok())
+    U = Uses([ramp(6), ramp(12), torch.zeros(6, 2)], [[("a", 0.0, 1.0)]] * 3, book, phases=6)
+    assert torch.allclose(U.use[0], U.use[1], atol=1e-5) and U.n[3] == 3
+    sign = book.batch([["a"]] * 2)["sign"]
+    p = U.without([0, 2], sign)
+    assert torch.allclose(p[0, 1], ramp(6) / 3, atol=1e-5) and torch.allclose(p[1, 1], 2 * ramp(6) / 3, atol=1e-5)
+    # laid out on 6 tokens it is the movement again
+    net = SignAnchorFlow(4, qwen_config=TINY, phases=6, latent_dim=2)
+    item, tok = torch.ones(1, 1, dtype=torch.bool), torch.ones(1, 6, dtype=torch.bool)
+    assert torch.allclose(net.source(p[1:, 1:2], torch.zeros(1, 1), torch.full((1, 1), 6.0), item, tok)[0], 2 * ramp(6) / 3, atol=1e-5)
+
+
+def test_sure_uses_make_the_prototype_and_a_clip_still_does_not_see_itself():
+    from methods.articulator_flow.plans import SignBook
+    from methods.articulator_flow.prototypes import Uses
+
+    book = SignBook(["a"], Tok())
+    ys, plans = [torch.full((6, 2), v) for v in (1.0, 2.0, 9.0)], [[("a", 0.0, 1.0)]] * 3
+    even, plain = Uses(ys, plans, book, 6, [[2.0]] * 3), Uses(ys, plans, book, 6)
+    assert torch.allclose(even.mean(), plain.mean(), atol=1e-4)
+    U = Uses(ys, plans, book, 6, [[3.0], [3.0], [-1.0]])
+    a = book.index["a"]
+    assert torch.allclose(U.mean()[a], torch.tensor(4.5 / 4), atol=1e-2)  # the unsure 9 hardly counts; 3 uses + one at 0
+    alone = U.without([0], torch.tensor([[a]]))[0, 0]
+    assert torch.allclose(alone, torch.tensor(3.0 / 2.5), atol=1e-2)  # 1.5 uses of the 2 are left
+
+
+def test_evidence_changes_only_the_tokens_of_its_sign_and_nothing_before_training():
+    plain, net = SignAnchorFlow(9, qwen_config=TINY).eval(), SignAnchorFlow(9, qwen_config=TINY, surety=True).eval()
+    net.load_state_dict(plain.state_dict(), strict=False)
+    state, item, tok = torch.randn(1, 3, 64), torch.ones(1, 3, dtype=torch.bool), torch.ones(1, 6, dtype=torch.bool)
+    torch.nn.init.normal_(net.anchor[-1].weight)
+    plain.anchor.load_state_dict(net.anchor.state_dict())
+    a, e, nan = torch.tensor([[0.0, 2.0, 4.0]]), torch.tensor([[2.0, 4.0, 6.0]]), float("nan")
+    told = lambda *z: net.anchors(state, a, e, item, tok, torch.tensor([z]))
+    old = plain.anchors(state, a, e, item, tok)
+    assert torch.allclose(told(nan, 3.0, nan), old)  # starts at zero
+    torch.nn.init.normal_(net.sure[-1].weight)
+    d = (told(nan, 3.0, nan) - told(nan, -1.0, nan)).abs().amax(-1)[0]
+    assert (d[2:4] > 1e-3).all() and (d[[0, 1, 4, 5]] == 0).all()
+    assert not torch.allclose(told(nan, nan, nan), told(0.0, 0.0, 0.0))  # not known is not the same as a z of 0
+
+
+def test_calm_anchors_change_the_trunk():
+    net = SignAnchorFlow(9, qwen_config=TINY).eval()
+    text, mask, lang, tok = torch.randint(1, 100, (1, 5)), torch.ones(1, 5, dtype=torch.bool), torch.zeros(1, dtype=torch.long), torch.ones(1, 8, dtype=torch.bool)
+    noise, high, low = torch.randn(1, 8, 128), torch.randn(1, 8, 64), torch.randn(1, 8, 64)
+    run = lambda *q, **k: net.rollout(text, mask, lang, tok, noise, *q, **k)
+    same = run(high, calm=high)
+    assert torch.allclose(same, run(high), atol=1e-5)
+    assert (run(high, calm=low) - same)[..., :32].abs().max() > 1e-4
+
+
+def test_a_residual_network_starts_at_the_prototypes():
+    net = SignAnchorFlow(4, qwen_config=TINY, phases=6, latent_dim=128).eval()
+    torch.nn.init.zeros_(net.out_head[-1].weight)
+    torch.nn.init.zeros_(net.out_head[-1].bias)
+    text, text_mask, lang, tok = batch()
+    base = torch.randn(2, 12, 128) * tok[..., None]
+    out = net.rollout(text, text_mask, lang, tok, base + 0.3 * torch.randn_like(base), base=base)
+    assert torch.allclose(out, base)
+
+
+def test_the_cascade_starts_at_the_draft_and_ignores_padding():
+    from methods.articulator_flow.cascade import CascadeFlow
+
+    torch.manual_seed(0)
+    net = CascadeFlow(4, qwen_config=TINY, latent_dim=128, width=48, depth=2).eval()
+    text, text_mask, lang, tok = batch()
+    feel = lambda x, m: x[..., :124] * m[..., None]
+    noise = torch.randn(2, 12, 128)
+    assert torch.allclose(net.rollout(text, text_mask, lang, tok, noise, feel=feel), net.draft(text, text_mask, lang, tok)[1])
+    for q in net.articulators.parameters():  # any weights
+        torch.nn.init.normal_(q, std=0.05) if q.dim() > 1 else None
+    both = net.rollout(text, text_mask, lang, tok, noise, feel=feel)
+    alone = net.rollout(text[1:, :4], text_mask[1:, :4], lang[1:], tok[1:, :9], noise[1:, :9], feel=feel)
+    assert not torch.allclose(both, net.draft(text, text_mask, lang, tok)[1], atol=1e-3)
+    assert torch.allclose(both[1, :9], alone[0], atol=1e-4) and not both[1, 9:].any()
+    both.square().sum().backward()
+    assert all(q.grad is not None for n, q in net.articulators.named_parameters())
+
+
+def test_the_method_hands_over_the_plan_of_every_sentence_and_the_length_factor(tmp_path):
+    from types import SimpleNamespace
+
+    from methods.articulator_flow.method import Method
+
+    m, seen = Method.__new__(Method), {}
+    m.hparams, m.ctx, m.plans = dict(batch_size=2, stretch=1.1), SimpleNamespace(ckpt_dir=tmp_path / "checkpoints"), {"a/1": ["x"], "b": ["y", "z"]}
+
+    def generator(inputs, plans, batch, stretch):
+        seen.update(plans=plans, stretch=stretch)
+        return [np.full((4, 133), k, np.float32) for k in range(len(inputs))]
+
+    m.generator = generator
+    out = m.predict([dict(name="b", text=""), dict(name="a/1", text="")])
+    assert seen == dict(plans=[["y", "z"], ["x"]], stretch=1.1)
+    kept = np.load(tmp_path / "predictions.npz")
+    assert (kept["a__1"] == out[1]).all() and (kept["b"] == out[0]).all()
+    with pytest.raises(KeyError):
+        m.predict([dict(name="c", text="")])
+
+
+def test_a_gap_leads_from_the_core_before_to_the_core_after():
+    from methods.articulator_flow.prototypes import bridge
+
+    gap, sign = 5, torch.tensor([[1, 3, 5, 4, 2], [1, 3, 2, 0, 0]])
+    proto = torch.randn(2, 5, 6, 8)
+    out = bridge(proto, sign, gap)
+    keep = sign != gap
+    assert torch.equal(out[keep], proto[keep])
+    a, b = proto[0, 1, -1], proto[0, 3, 0]
+    assert torch.allclose(out[0, 2, 0], torch.lerp(a, b, torch.tensor(0.5 / 6))) and torch.allclose(out[0, 2, -1], torch.lerp(a, b, torch.tensor(5.5 / 6)))
+    assert bridge(proto, sign, None) is proto
+
+
+def test_the_protocol_loss_is_the_error_of_the_benchmark():
+    from methods.articulator_flow.losses import protocol_loss
+    from slp.evaluation.metrics import dtw_cost, pairwise_part_cost
+
+    torch.manual_seed(0)
+    n, mask = [9, 6], torch.zeros(2, 9, dtype=torch.bool)
+    for b, k in enumerate(n):
+        mask[b, :k] = True
+    make = lambda: {k: (lambda x: x - x[:, :, :1])(torch.randn(2, 9, j, 3).cumsum(1) * 0.05) for k, j in (("body", 12), ("lhand", 21), ("rhand", 21))}
+    p, r = make(), make()
+    p["body"].requires_grad_(True)
+    want = sum(w * dtw_cost(pairwise_part_cost(p[k][b, :m].detach(), r[k][b, :m], None, "root"))[0] for b, m in enumerate(n) for k, w in (("body", 1.0), ("lhand", 0.5), ("rhand", 0.5)))
+    got = protocol_loss(p, r, mask)
+    assert abs(float(got) * sum(n) * 0.10 - want) < 1e-3 * want
+    got.backward()
+    assert p["body"].grad[0].abs().sum() > 0 and p["body"].grad[1, 6:].abs().sum() == 0  # no gradient from padding
+
+
+def test_a_network_can_write_the_prototypes_from_the_names_alone():
+    torch.manual_seed(0)
+    net = SignAnchorFlow(6, qwen_config=TINY, phases=6, latent_dim=8, writes=True)
+    assert net.proto is None and not any(k.startswith("proto") for k in net.state_dict())  # no table to look up
+    sign, pieces = torch.tensor([[1, 3, 4, 2], [1, 4, 3, 2]]), torch.tensor([[[-1, -1], [5, 9], [7, -1], [-1, -1]], [[-1, -1], [7, -1], [5, 9], [-1, -1]]])
+    form = net.prototypes(sign, pieces)
+    assert form.shape == (2, 4, 6, 8) and not form.any()  # it starts at the mean motion
+    # least squares on uses of the two names finds their means, wherever the names stand
+    want = torch.randn(6, 6, 8)
+    opt = torch.optim.Adam([*net.form.parameters(), *net.signs.parameters()], lr=3e-3)
+    for _ in range(400):
+        uses = want[sign] + 0.3 * torch.randn(2, 4, 6, 8)
+        loss = (net.prototypes(sign, pieces) - uses).square().mean()
+        opt.zero_grad(), loss.backward(), opt.step()
+    form = net.prototypes(sign, pieces).detach()
+    assert (form - want[sign]).square().mean() < 0.02
+    assert torch.allclose(form[0, 1], form[1, 2]) and torch.allclose(form[0, 2], form[1, 1])
+    assert SignAnchorFlow(6, qwen_config=TINY).prototypes(sign, pieces) is None  # V23 starts from noise
+
+
+def test_the_table_of_means_is_looked_up_by_name():
+    net = SignAnchorFlow(6, qwen_config=TINY, phases=6, latent_dim=8)
+    net.proto.copy_(torch.randn(6, 6, 8))
+    sign = torch.tensor([[1, 5, 2]])
+    assert torch.equal(net.prototypes(sign, torch.zeros(1, 3, 2, dtype=torch.long)), net.proto[sign]) and net.form is None
+
+
+def test_written_prototypes_depend_on_the_evidence_of_their_own_sign_only():
+    torch.manual_seed(0)
+    net = SignAnchorFlow(6, qwen_config=TINY, phases=6, latent_dim=8, writes=True, surety=True)
+    torch.nn.init.normal_(net.form[-1].weight, std=0.1)
+    sign, pieces, nan = torch.tensor([[1, 3, 4, 2]]), torch.tensor([[[-1, -1], [5, 9], [7, -1], [-1, -1]]]), float("nan")
+    form = lambda *z: net.prototypes(sign, pieces, torch.tensor([z]))
+    assert torch.allclose(form(nan, 3.0, 0.0, nan), net.prototypes(sign, pieces))  # it starts without an effect
+    torch.nn.init.normal_(net.form_sure[-1].weight, std=0.1)
+    d = (form(nan, 3.0, 0.0, nan) - form(nan, -1.0, 0.0, nan)).abs().amax((-1, -2))[0]
+    assert d[1] > 1e-3 and (d[[0, 2, 3]] == 0).all()
+    assert not torch.allclose(form(nan, nan, 0.0, nan), form(nan, 0.0, 0.0, nan))  # not known is not a z of 0
+    table = SignAnchorFlow(6, qwen_config=TINY, phases=6, latent_dim=8, surety=True)
+    assert table.form is None and table.form_sure is None  # the table of means does not change with it
+
+
+def test_a_state_without_3d_feedback_can_be_the_start():
+    torch.manual_seed(0)
+    old = CheremeAnchorFlowLLM(None, qwen_config_override=TINY, use_proprio_feedback=False, use_lexical_phase=False).eval()
+    new = SignAnchorFlow(9, qwen_config=TINY).eval()
+    new.load_v23(old.state_dict())
+    text, mask, lang, tok = batch()
+    noise, seen = torch.randn(2, 12, 128), lambda x, m: torch.randn(2, 12, 124)
+    y = old.sample(text, mask, lang, tok, steps=6, cfg_scale=1.0, noise=noise)
+    assert torch.allclose(new.rollout(text, mask, lang, tok, noise, feel=seen), y, atol=2e-4)  # what it feels has no effect yet
+    broken = {k: v for k, v in old.state_dict().items() if not k.startswith("out_head.")}
+    with pytest.raises(ValueError):
+        SignAnchorFlow(9, qwen_config=TINY).load_v23(broken)
