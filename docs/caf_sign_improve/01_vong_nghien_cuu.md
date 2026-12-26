@@ -1876,3 +1876,53 @@ Pha 1 không phụ thuộc loss pha 2 nên chạy tách (`form1_a`), sau đó ph
 | Cả dãy đúng hoàn toàn | 1,2 % |
 
 Vậy thiếu sót nằm ở **chọn ký hiệu cho câu**, không phải ở từ vựng hay cách vẽ. Dãy đúng thì Hand còn 5,721 (vòng 15b), nhưng bộ lập dãy học từ gloss thật cũng chỉ lấy được −0,069 (vòng 16), nên hướng này cần kiến thức ngoài 6.578 câu train, không phải mạng lớn hơn.
+
+## Vòng 56. Độ chắc một từ được ký: đo lại cho đúng, và một quy tắc gọn hơn (27/12, 04:36–04:56; CPU, không train mô hình sinh)
+
+**1. Sửa một câu nói quá.** Trước đây tôi đọc "z < 1" như "từ không được ký" (54 % PHOENIX, 69 % How2Sign). Sai: z được chuẩn hoá theo thời điểm *tốt nhất* của clip khác, còn từ của câu bị ép vào chỗ riêng, nên ngay cả từ không liên quan cũng có z < 1 ở 94–95 % trường hợp. Ước lượng đúng phải có đối chứng: ghép từ của câu khác vào cùng clip, rồi lấy tỉ số ở vùng z thấp (Storey, 2002). `audit/not_signed.py`, clip validation, bốn mạng gióng chưa thấy clip:
+
+| Phần số từ không được ký | PHOENIX | CSL (dãy do mạng lập) | How2Sign |
+|---|---:|---:|---:|
+| Không có chỗ riêng trong clip (từ đặt tách nhau) | 32–41 % | 35–36 % | 69–71 % |
+| Không để lại dấu vết nào trong cả clip | 12–18 % | 13–19 % | 50–54 % |
+
+Hai cách đọc khác nhau vì hai từ hay đi cùng có thể cùng khớp một động tác. How2Sign vẫn đúng như đã viết; PHOENIX phải nói là khoảng một phần ba đến hai phần năm. Trên CSL, con số khớp với việc 43 % ký hiệu được lập là thiếu hoặc sai.
+
+**2. Chọn quy tắc cho z.** Ba cách lấy thời điểm của một từ, chấm bằng phần phương sai latent mà dáng viết theo (tên, z) giải thích được trên câu train giữ lại (`written_forms.py … z tag=…`):
+
+| | PHOENIX | CSL | How2Sign |
+|---|---:|---:|---:|
+| Không báo z | 6,62 % | – | 3,78 % |
+| z ở chỗ đặt tách nhau (đang dùng, `tilex`) | 7,49 % | 31,53 % | 6,13 % |
+| z tốt nhất trong cả clip (`clipx`) | 7,38 % | 31,58 % | 5,79 % |
+| **z tốt nhất trong cửa sổ mà dãy đã gán (`winx`)** | **8,07 %** | **31,78 %** | **6,83 %** |
+
+Cách thứ ba đơn giản nhất (không cần thuật toán đặt chỗ, bỏ hai hằng số) và tốt nhất trên cả ba bộ. **Dùng cho công thức từ nay**; mã chung ở `src/slp/planning/evidence.py`. `form1_a` trên CSL đã chạy với `tilex`; hai lượt PHOENIX và How2Sign chưa chạy nên đổi sang `winx`. Lượt cuối 3 seed sẽ dùng một quy tắc cho cả ba.
+
+**3. Còn bao nhiêu chỗ để cải thiện?** (`audit/floor.py`, CSL train, 4.000 cặp hai người ký cùng một câu, latent, trọng số như loss `draft`, biên ký hiệu của clip này đã biết)
+
+| Sai số bình phương mỗi token | |
+|---|---:|
+| Chuyển động trung bình | 0,955 |
+| Dáng viết theo tên và z, câu train giữ lại (`form1_a`, bước 2.500) | 0,718 |
+| Bản phác của `form1_a`, câu train giữ lại, tốt nhất tới bước 3.000 | 0,646 |
+| Phương sai giữa những người ký cùng một câu (sàn của một bộ đoán tất định; cận trên) | 0,469 |
+
+- Bản phác mới giải thích 64 % phần mà câu văn quyết định được. Đây là lúc **đã biết đúng dãy và đúng biên**, nên phần hụt 0,18 không do bộ lập dãy.
+- Mạng đang **học thuộc**: loss trên câu train rơi tiếp 0,53 → 0,45 giữa bước 1.500 và 3.000, còn trên câu giữ lại dừng ở 0,65 từ bước 2.250 (khoảng 4 lượt dữ liệu).
+- **Giả thuyết cho vòng sau:** (a) tên ký hiệu chưa đủ đúng; đo bằng cách thay tên bằng gloss thật, chỉ để chẩn đoán (`gloss_windows.py`, `name_worth.py`; đã xếp hàng). (b) Mạng nhớ cả câu thay vì học từng ký hiệu trong ngữ cảnh gần; thử bằng cách cho nó học trên đoạn cắt và dãy ghép.
+
+**4. Sàn đó tính bằng chính thước đo của bài** (`audit/sentence_mean.py`; 200 câu train CSL có từ 4 người ký; dự đoán là clip của người khác, hoặc trung bình của nhiều người sau khi căn thời gian; độ dài tự nhiên, tỉ số 0,96)
+
+| Dự đoán | Body | Hand |
+|---|---:|---:|
+| Clip của một người thật khác | 5,68 | 6,94 |
+| Trung bình 2 người | 5,08 | 6,26 |
+| Trung bình 3 người | 4,76 | 5,98 |
+| Ngoại suy vô hạn người (sai số² = a + b/K) | 4,28 | 5,45 |
+| *`residual`, validation, dãy của bộ lập dãy* | *5,27* | *6,77* |
+| *`residual`, validation, dãy đúng (oracle)* | *4,69* | *5,72* |
+
+- **Biết đúng dãy thì mạng đang có đã sai ít như trung bình của 3–5 người thật.** Phần vẽ trên CSL gần chạm sàn; phần còn mất chủ yếu ở việc đoán ký hiệu từ câu.
+- **DTW-JPE không đo "giống người".** Người thật được 5,68/6,94 (validation: 5,84/6,63), kém hơn mọi mô hình tốt ở Body. Một hệ thống thắng Body là nhờ gần *trung bình*. Vì vậy bảng so sánh phải kèm độ dài, biên độ và thước đo nội dung.
+- *Giới hạn:* câu train và câu validation không trùng nhau; ngoại suy vô hạn dựa vào ba điểm.

@@ -95,7 +95,7 @@ Lúc sinh (chỉ câu văn)
   tay: hỏi z = 2 "ký rõ"  ·  thân: hỏi mức z thường gặp của từ đó
 ```
 
-**Vấn đề nhắm tới.** Dãy ký hiệu lấy từ câu, nhưng người ký bỏ nhiều từ: 69 % số từ của How2Sign, 54 % của PHOENIX và 14 % của CSL có z < 1 khi đo gióng chéo. Mạng thấy dãy sai quá thường xuyên nên học cách không nghe dãy, và kéo mẫu ký hiệu về dáng chung chung.
+**Vấn đề nhắm tới.** Dãy ký hiệu lấy từ câu, nhưng người ký bỏ nhiều từ: khoảng 70 % số từ của How2Sign và 32–41 % của PHOENIX không có ký hiệu riêng trong clip. Đây là ước lượng có đối chứng (từ của câu khác trên cùng clip; nhật ký, vòng 56), thay cho cách đọc cũ "z < 1" vốn nói quá với PHOENIX. Mạng thấy dãy sai quá thường xuyên nên học cách không nghe dãy, và kéo mẫu ký hiệu về dáng chung chung.
 
 | Thành phần | Cách làm |
 |---|---|
@@ -138,7 +138,7 @@ Câu văn ──► dãy ký hiệu
 | | `residual` | `form` | Vì sao |
 |---|---|---|---|
 | Dáng ký hiệu | Bảng trung bình latent của tập train, ngưỡng 5 clip, bỏ clip đang học | Một mạng nhỏ viết dáng từ tên (mảnh từ của Qwen + một vector riêng), học bằng bình phương tối thiểu | Không còn kho. Ký hiệu hiếm mượn được từ các tên gần nghĩa |
-| Từ có được ký hay không | Không biết | Mạng viết dáng và neo đều được báo z; 10 % số clip bị giấu z | 54–69 % số từ của PHOENIX và How2Sign không thật sự được ký |
+| Từ có được ký hay không | Không biết | Mạng viết dáng và neo đều được báo z; 10 % số clip bị giấu z | 32–41 % (PHOENIX) và khoảng 70 % (How2Sign) số từ không có ký hiệu riêng trong clip |
 | Loss pha 2 | Loss của V23, khoảng 25 hệ số | Như mục 2.8 | Không còn hệ số đặt tay |
 | Điểm bắt đầu | V23 của từng bộ (sáu chặng) | Bản học chung ba bộ chỉ bằng flow matching, chưa thấy loss DTW nào | Bỏ hai chặng riêng từng bộ |
 
