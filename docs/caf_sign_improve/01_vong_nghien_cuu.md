@@ -388,6 +388,8 @@ Kết quả ở `outputs/caf_improve/review/`. Phải xem ảnh trước khi ghi
 
 ## Chẩn đoán: loss nào làm chuyển động co lại? (25/12, 14:18, `audit/reward.py`, 200 câu CSL)
 
+> **Đính chính 27/12:** ba dòng "cử động × s" dưới đây sai vì script quay khớp trên số đã chuẩn hóa. Số đúng ở vòng 79: hướng kết luận giữ nguyên, mức phạt khi phóng về biên độ người thật chỉ bằng một nửa (0,066, không phải 0,134).
+
 **Trước và sau pha chấm bằng soft-DTW** (bản `anchor`, validation, biên độ tay phải, người thật = 1):
 
 | | Trước (chỉ flow matching) | Sau |
@@ -1502,6 +1504,8 @@ Trần dưới 0,05 → **theo quy tắc, bỏ hướng "coi ký hiệu đáng n
 Các cách còn lại (bỏ hẳn, mức bằng chứng) vẫn chạy nốt vì cơ chế khác, nhưng không được dùng để cứu quy tắc.
 
 ## Vòng 45b. Lỗi có phải do may rủi của một lượt train? (chẩn đoán, CPU, `average.py`; 26/12, 23:12)
+
+> **Đính chính 27/12:** bảng dưới sai vì script lấy trung bình phép quay trên số đã chuẩn hóa. Số đúng ở vòng 79: trung bình hai lượt *không* làm CSL xấu đi. Quyết định bỏ hướng này vẫn giữ, nhưng vì lý do khác.
 
 Trung bình chuyển động của hai lượt train (theo khung, trên phép quay), so với một lượt:
 
@@ -2723,3 +2727,59 @@ Giữ phần chậm của cả ba nhóm đều rẻ hơn 4–14 lần so với n
 **Cách làm.** Pha 1 học chung ba bộ (`train.py all --init none`): chỉ trọng số ngôn ngữ của Qwen3-0.6B là có sẵn. MaDiS và SOKE cũng học chung ba bộ; SEEL học riêng từng bộ, sẽ có thêm dòng ablation học riêng từ Qwen gốc. Pha 2 và phần vận chuyển vẫn riêng từng bộ, từ mạng chung. Lịch học và tốc độ học theo kết quả vòng 75 và 76.
 **Quy tắc.** So loss của bản ước lượng trên cùng các clip để riêng: PHOENIX 0,9315, CSL 0,646, How2Sign 0,8994 (học riêng từng bộ, từ (b)). Thay điểm bắt đầu nếu không bộ nào kém quá 0,003. Kém từ 0,003 tới 0,010 ở một bộ thì chạy tiếp pha 2 rồi mới quyết bằng DTW và nội dung (không kém quá 0,03 và 1 điểm): một method tự đứng đáng giá hơn một chênh lệch nhỏ như vậy. Kém hơn nữa thì giữ (b) và ghi rõ.
 **Đã thử chạy** 3 + 2 bước trên CPU: chạy được cả ba bộ, mỗi bộ có clip để riêng của mình.
+
+## Vòng 79. Chạy lại bốn phép đo bị lỗi góc quay, và lý thuyết cho cách chia (CPU, 27/12 19:00–19:20)
+
+**Lỗi.** Tư thế trên đĩa là số đã chuẩn hóa (trừ trung bình, chia độ lệch chuẩn). Năm script coi chúng là góc quay; 3,5 % số khớp-khung khi đó vượt π và bị gập ngược. Chỉ các script đo bị, không phải mã của method hay bộ chấm chính thức. Báo cáo của `sign_residual_flow` không trích số nào từ đây.
+
+| Phép đo | Số cũ | Số đúng | Kết luận |
+|---|---|---|---|
+| Trung bình hai lượt, PHOENIX (`residual`, hai hạt giống) | −0,067 / +0,000 | −0,100 / −0,062 (riêng việc nhỏ đi: −0,039 / −0,022) | có lợi khoảng 0,06 / 0,04 |
+| Trung bình hai lượt, CSL (`residual` + `em`) | +0,058 / +0,097 | −0,030 / +0,013 | **không xấu đi như đã viết**; gần như không đổi |
+| Trung bình ba bản ước lượng mới, PHOENIX | – | 4,466 / 6,203, nội dung 35,6; bản tốt nhất đứng một mình 4,480 / 6,202, nội dung 37,3 | không hơn bản tốt nhất |
+| Trộn nửa đường tới mẫu, CSL (`mix.py`, vòng 8) | 42,2 %; +0,04 / +0,09 | 42,4 / 44,5 % (mạng 36,7 / 36,3); −0,02 / +0,07 | giữ nguyên, rõ hơn một chút |
+
+Vậy vẫn không dạy mạng theo trung bình của nhiều mạng: với bản ước lượng mới, phần sai do may rủi chỉ khoảng 0,04.
+
+**Loss thưởng gì** (`reward.py`, 200 câu CSL, nay đo trên `residual`):
+
+| Ứng viên | Loss soft-DTW | Loss biên độ | Body | Hand |
+|---|---:|---:|---:|---:|
+| người thật khác ký cùng câu | 1,330 | 0,009 | 5,837 | 6,633 |
+| mô hình, cử động × 0,6 | 1,463 | 0,063 | 5,356 | 7,263 |
+| × 0,8 | 1,343 | 0,030 | 5,243 | 6,917 |
+| **× 1** | **1,304** | 0,013 | 5,310 | 6,889 |
+| × 1,27 (bằng người thật) | 1,370 | 0,011 | 5,673 | 7,349 |
+| × 1,5 | 1,497 | 0,017 | 6,174 | 8,038 |
+
+Loss của mô hình *thấp hơn cả người thật ký cùng câu*. Phóng về biên độ người thật bị phạt 0,066, loss biên độ chỉ thưởng 0,002.
+
+**Vì sao chia theo dải là đúng, và vì sao ngón tay được chở trọn.** Với chuyển động Gauss, mỗi góc khớp ở mỗi tần số f đi một phần a(f) của đường từ bản ước lượng tới bản vận chuyển. Đi hết đường tốn a² (σ − σ̂)² sai số. Nếu độ giống người được đo bằng cùng đơn vị với sai số thì a là một hằng số chung: đó là đoạn thẳng của Freirich. Nhưng người xem, và cả ba bộ chấm, nhìn *phần cử động bị thiếu trong từng dải so với cử động thật*, không nhìn xăng-ti-mét: (1 − σ'/σ)². Khi đó nghiệm là
+
+    a(f) = m / (m + S(f)),   S(f) = phổ của chuyển động thật theo đơn vị sai số (cm²/Hz), m = một mức chung.
+
+Chỗ nào chuyển động thật lớn hơn mức m thì giữ bản ước lượng, nhỏ hơn thì chở. Phổ đo trên clip train (`audit/water.py`, trung vị theo góc khớp, cm²/Hz):
+
+| Bộ | Nhóm | 0 Hz | 0,4 Hz | 0,8 Hz | 1,6 Hz | 3 Hz | 6 Hz |
+|---|---|---:|---:|---:|---:|---:|---:|
+| PHOENIX | vai, khuỷu | 1,96 | 0,60 | 0,24 | 0,083 | 0,026 | 0,007 |
+| | cổ tay | 4,12 | 1,35 | 0,62 | 0,24 | 0,13 | 0,060 |
+| | ngón tay | 0,001 | <0,001 | <0,001 | <0,001 | <0,001 | <0,001 |
+| CSL | vai, khuỷu | 2,45 | 0,81 | 0,32 | 0,082 | 0,019 | 0,004 |
+| | cổ tay | 3,58 | 1,68 | 0,73 | 0,20 | 0,047 | 0,012 |
+| How2Sign | vai, khuỷu | 2,20 | 0,49 | 0,17 | 0,048 | 0,014 | 0,004 |
+| | cổ tay | 3,81 | 1,03 | 0,42 | 0,14 | 0,060 | 0,017 |
+
+*Đọc ra:* một góc của ngón tay làm sai số đổi ít hơn góc của cánh tay cả nghìn lần, nên với mọi mức m hợp lý ngón tay được chở trọn (a ≥ 0,97). Cánh tay thì a = 0,5 ở khoảng 0,6–0,9 Hz trên cả ba bộ với cùng m = 0,3. Đúng hai quy tắc mà ta đã tìm ra bằng thử nghiệm ở vòng 70–72 (giữ thân và tay dưới 0,7 Hz, chở trọn ngón tay).
+
+**Một mức chung có thay được cách chia đang dùng không?** (`draft_s1`, PHOENIX, ghép ở mức tư thế)
+
+| | Body | Hand | Hình học / bộ đọc | FGD |
+|---|---:|---:|---:|---:|
+| mức 0,1 cm²/Hz | 4,655 | 6,440 | 40,3 / 41,1 | 60,8 / 49,0 |
+| mức 0,3 | 4,795 | 6,519 | 40,1 / 40,2 | 46,6 / 37,1 |
+| mức 1 | 5,016 | 6,656 | 39,1 / 39,5 | 35,3 / 27,6 |
+| mốc 1 Hz, ghép như nhau | 4,650 | 6,568 | 39,6 / 39,7 | 47,2 / 37,7 |
+| mốc 0,5 Hz, ghép như nhau | 4,807 | 6,692 | 39,1 / 39,0 | 37,8 / 29,6 |
+
+Ở cùng FGD, một mức chung kém mốc Hz khoảng 0,08 ở tổng Body + Hand (nó giữ thân người ít hơn mức cần), và hơn hẳn đoạn thẳng (11,31 so với 11,78). **Quyết định:** giữ mốc Hz vì đơn giản và tốt hơn một chút; lý thuyết dùng để *giải thích* cách chia, và là một dòng ablation. Lý thuyết giả định bộ chấm nhìn mọi khớp như nhau, thực tế nó gần như không thấy phần chậm của thân.

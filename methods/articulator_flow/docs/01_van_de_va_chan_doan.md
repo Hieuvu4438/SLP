@@ -70,17 +70,18 @@ Biên độ tay phải của bản có neo, trước và sau pha chấm bằng s
 | CSL: biên độ, Body / Hand | 0,982, 5,843 / 7,274 | 0,786, 5,231 / 6,815 |
 | PHOENIX: biên độ, Body / Hand | 0,942, 5,408 / 6,708 | 0,828, 4,723 / 6,241 |
 
-Loss chấm từng ứng viên (200 câu CSL, `audit/reward.py`):
+Loss chấm từng ứng viên (200 câu CSL, `audit/reward.py`, mô hình = `residual`; bản 25/12 của bảng này sai góc quay, đã đo lại 27/12):
 
 | Ứng viên | Loss soft-DTW | Loss biên độ (đã nhân trọng số) | Body | Hand |
 |---|---:|---:|---:|---:|
 | **Người thật khác ký cùng câu** | **1,330** | 0,009 | 5,837 | 6,633 |
-| Mô hình | **1,329** | 0,013 | 5,334 | 6,997 |
-| Mô hình, cử động × 0,6 | 1,462 | 0,060 | 5,432 | 7,353 |
-| Mô hình, cử động × 1,27 | 1,463 | 0,009 | 5,729 | 7,662 |
+| Mô hình | **1,304** | 0,013 | 5,310 | 6,889 |
+| Mô hình, cử động × 0,8 | 1,343 | 0,030 | 5,243 | 6,917 |
+| Mô hình, cử động × 0,6 | 1,463 | 0,063 | 5,356 | 7,263 |
+| Mô hình, cử động × 1,27 (bằng người thật) | 1,370 | 0,011 | 5,673 | 7,349 |
 
-- Soft-DTW không thưởng đứng yên, nhưng **không phân biệt được** người thật ký đúng với bản trung bình của mô hình.
-- Kéo biên độ về mức người thật bị phạt 0,134, chỉ được thưởng 0,004.
+- Soft-DTW không thưởng đứng yên, nhưng **chấm bản trung bình của mô hình tốt hơn cả người thật** ký đúng câu đó.
+- Kéo biên độ về mức người thật bị phạt 0,066, chỉ được thưởng 0,002.
 - Loss so từng khung còn co mạnh hơn (PHOENIX 0,738). Gốc là chấm theo khoảng cách tới *một* clip, không riêng soft-DTW.
 
 *Hạn chế:* phóng biên độ thì phóng cả phần ký sai, nên mức phạt cho một mạng ký đúng sẽ nhỏ hơn.
