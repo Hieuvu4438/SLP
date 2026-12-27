@@ -5,15 +5,11 @@ that, and a small network tells such a motion from a real one at a glance. In th
 generator, and what it holds against a motion is the second term of the loss: one term for being right, one for being human (the trade-off
 of Blau and Michaeli, arXiv 1711.06077). It looks at some two seconds of 3D motion at a time: at arms and palms, at each hand, and at all
 of them together. It is not shown the sentence, so it cannot say what to sign, and not where the signer sits, which no sentence tells.
-Real motion is shown to it through the codec, so that it does not ask for what the codec cannot draw, and both are smoothed over a
-quarter of a second, so that it does not ask for the shaking of the pose estimates.
+Real motion is shown to it through the codec, so that it does not ask for what the codec cannot draw.
 Loss: relativistic pairs with zero-centred gradient penalties on both sides (Huang et al., arXiv 2501.05441).
 """
 
 from __future__ import annotations
-
-import random
-from collections import deque
 
 import torch
 import torch.nn.functional as F
@@ -22,21 +18,13 @@ from torch import Tensor, nn
 SEEN = dict(arms=("arms", "palms"), left=("left",), right=("right",), whole=("arms", "palms", "left", "right"))
 
 
-def smooth(x: Tensor, m: Tensor) -> Tensor:
-    """[B,S,C]: every state with half of its weight on the two beside it (states are 80 ms apart; nothing is left of a shaking from one
-    to the next); at the ends of the clip the state itself stands in for the missing one"""
-    near = [torch.where(k > 0, v, x) for v, k in ((F.pad(x[:, :-1], (0, 0, 1, 0)), F.pad(m[:, :-1], (0, 0, 1, 0))), (F.pad(x[:, 1:], (0, 0, 0, 1)), F.pad(m[:, 1:], (0, 0, 0, 1))))]
-    return 0.5 * x + 0.25 * (near[0] + near[1])
-
-
 def views(st: dict[str, Tensor], mask: Tensor) -> dict[str, Tensor]:
     """3D states -> what is judged [B,S,C]: elbows and wrists around their mean place in the clip, the way the palms face, and the
-    shape of each hand seen from its palm; all smoothed"""
+    shape of each hand seen from its palm"""
     m = mask.float()[..., None]
     arms = st["body"][:, :, 3:7].float().flatten(2)
     arms = arms - (arms * m).sum(1, keepdim=True) / m.sum(1, keepdim=True).clamp_min(1)
-    x = dict(arms=arms, palms=st["palm_rot"][..., :2].float().flatten(2), left=st["lhand_c"].float().flatten(2), right=st["rhand_c"].float().flatten(2))
-    return {k: smooth(v, m) for k, v in x.items()}
+    return dict(arms=arms, palms=st["palm_rot"][..., :2].float().flatten(2), left=st["lhand_c"].float().flatten(2), right=st["rhand_c"].float().flatten(2))
 
 
 class Judge(nn.Module):
@@ -57,12 +45,9 @@ class Judge(nn.Module):
 
 
 class Critic(nn.Module):
-    def __init__(self, sizes: dict[str, int], penalty: float = 1.0, lr: float = 3e-4, width: int = 128, again: int = 0):
-        """again: so many more steps of the critic for each one of the generator, on batches of the last 50 steps: a batch costs the
-        critic a hundredth of what it costs the generator (old batches as in Shrivastava et al., arXiv 1612.07828)"""
+    def __init__(self, sizes: dict[str, int], penalty: float = 1.0, lr: float = 3e-4, width: int = 128):
         super().__init__()
-        self.penalty, self.steps, self.again = penalty, 0, again
-        self.past, self.pick = deque(maxlen=50), random.Random(0)
+        self.penalty, self.steps = penalty, 0
         self.judges = nn.ModuleDict({n: Judge(sum(sizes[k] for k in ks), width) for n, ks in SEEN.items()})
         for k, c in sizes.items():
             self.register_buffer(f"mean_{k}", torch.zeros(c))
@@ -89,20 +74,10 @@ class Critic(nn.Module):
         return torch.stack([f(torch.cat([x[k] for k in SEEN[n]], -1), mask.float()) for n, f in self.judges.items()])
 
     def learn(self, made: dict[str, Tensor], real: dict[str, Tensor], mask: Tensor) -> float:
-        """real motion is to score above generated motion: a step on this batch, then on some earlier ones"""
-        now = [{k: v.detach() for k, v in self.look(st, mask).items()} for st in (real, made)], mask
-        loss = self.step(*now)
-        for _ in range(self.again if self.past else 0):
-            self.step(*self.pick.choice(self.past))
-        if self.again:
-            self.past.append(now)
-        self.steps += 1
-        return loss
-
-    def step(self, seen: list[dict[str, Tensor]], mask: Tensor) -> float:
+        """one step: real motion is to score above generated motion"""
         m = mask.float()
         with torch.enable_grad(), torch.autocast(m.device.type, enabled=False):
-            x = [{k: v.detach().requires_grad_() for k, v in q.items()} for q in seen]
+            x = [{k: v.detach().requires_grad_() for k, v in self.look(st, mask).items()} for st in (real, made)]
             r, f = (self.scores(v, mask) for v in x)
             loss = (F.softplus(f - r) * m).sum() / (len(r) * m.sum())
             for v, q in zip(x, (r, f)):
@@ -111,6 +86,7 @@ class Critic(nn.Module):
             self.opt.zero_grad(set_to_none=True)
             loss.backward()
             self.opt.step()
+        self.steps += 1
         return float(loss.detach())
 
     def objection(self, made: dict[str, Tensor], real: dict[str, Tensor], mask: Tensor) -> Tensor:

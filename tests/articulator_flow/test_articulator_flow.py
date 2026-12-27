@@ -541,18 +541,6 @@ def test_the_critic_sees_movement_but_not_where_somebody_sits_nor_padding():
     assert not torch.allclose(c.scores(c.look(slow, m), m)[0][m], seen[0][m], atol=1e-2)
 
 
-def test_the_critic_does_not_see_shaking():
-    from methods.articulator_flow.critic import smooth
-
-    m = torch.ones(2, 9, 1)
-    m[1, 6:] = 0
-    turns = (-1.0) ** torch.arange(9).view(1, 9, 1).repeat(2, 1, 1)  # to and fro from one state to the next
-    ramp = torch.arange(9.0).view(1, 9, 1).repeat(2, 1, 1)
-    assert smooth(turns, m)[0, 1:-1].abs().max() < 1e-6 and smooth(turns, m)[1, 1:5].abs().max() < 1e-6
-    assert torch.allclose(smooth(ramp, m)[0, 1:-1], ramp[0, 1:-1])
-    assert float(smooth(ramp, m)[0, -1]) == 7.75 and float(smooth(ramp, m)[1, 5]) == 4.75  # the last state stands in for the next one
-
-
 def test_what_the_critic_holds_against_small_movements_makes_them_larger():
     from methods.articulator_flow.critic import Critic
 
@@ -588,26 +576,6 @@ def test_the_objection_pushes_by_its_share_of_the_error():
     assert float(value.detach()) == pytest.approx(float(error.detach()))
     value.backward()
     assert torch.allclose(z.grad, a + w * b) and float((w * b).norm() / a.norm()) == pytest.approx(0.5, rel=1e-4)
-
-
-def test_more_steps_of_the_critic_per_step_make_it_learn_faster_and_change_nothing_else():
-    from methods.articulator_flow.critic import Critic
-
-    def after(again: int) -> tuple[float, float]:
-        torch.manual_seed(0)
-        c = Critic.of([_moving(8, 40, 1.0, 0)], width=16, lr=1e-3, again=again)
-        state = torch.get_rng_state()
-        first = None
-        for k in range(12):
-            real, m = _moving(4, 40, 1.0, 100 + k)
-            loss = c.learn(_moving(4, 40, 0.4, 200 + k)[0], real, m)
-            first = loss if first is None else first
-        assert c.steps == 12 and torch.equal(state, torch.get_rng_state())
-        real, m = _moving(8, 40, 1.0, 7)
-        return first, float(np.mean(c.caught(_moving(8, 40, 0.4, 8)[0], real, m)))
-
-    (one, slow), (same, fast) = after(0), after(5)
-    assert one == same and fast > slow + 5
 
 
 def test_how_clear_a_sign_is_asked_to_be():
