@@ -227,7 +227,7 @@ def test_choices_come_up_as_often_as_they_should_and_are_right_most_often():
 class Words:
     """stand-in for the frozen language model"""
 
-    width = 16
+    width, net = 16, None
 
     def __init__(self, *a):
         self.asks = {}
@@ -244,7 +244,7 @@ class Words:
         return t, torch.ones(len(texts), 5, dtype=torch.bool), own
 
 
-HP = dict(device="cpu", language_model="", plans=".", trained=None, again=False, debug_limit=None, told=dict(evidence=True, signer=True),
+HP = dict(device="cpu", language_model="", plans=".", trained=None, together=None, again=False, debug_limit=None, told=dict(evidence=True, signer=True),
           renderer=dict(width=32, layers=1, heads=4, dropout=0.0, shapes=3, read=True, draw=False, steps=4, passes=0, batch=2, lr=1e-3, warmup=1, average=0.5, predicted_plans=0.5, least=1, hide_name=0.1, hide_signer=0.1, hide_word=0.1,
                         weights=dict(pose=1.0, joint=1.0, choice=1.0, speed=1.0, state=0.1, shape=0.2, duration=0.2)),
           transport=dict(folds=2, steady=0.24, start=0.2, told=False, width=32, heads=4, window=8, layers=1, steps=3, batch=2, lr=1e-3, warmup=1, second=0.25, weights=dict(pose=1.0, joint=1.0, speed=1.0)),
@@ -272,7 +272,9 @@ def run(tmp_path, monkeypatch):
         m.cfg, m.hparams, m.ctx = cfg, cfg["method"], SimpleNamespace(seed=0, logger=SimpleNamespace(info=lambda s: None), log_metrics=lambda *a, **k: None, run_dir=d, ckpt_dir=d / "checkpoints")
         return m
 
-    monkeypatch.setitem(M.LANGUAGE, "toy", "xx")
+    monkeypatch.setitem(M.LANGUAGE, "toy", "xx"), monkeypatch.setitem(M.LANGUAGE, "toy2", "xx")
+    monkeypatch.setattr(M.config, "compose", lambda method, data: dict(data=dict(source=data, root=".")))
+    monkeypatch.setattr(M, "load_sign_smplx_split", lambda cfg, split: train)
     return make, train, val
 
 
@@ -310,6 +312,26 @@ def test_the_ablations_run(run):
     told = make(transport=HP["transport"] | dict(told=True))
     told.fit(train, val)
     assert told.transport.told and all(np.isfinite(y).all() for y in told.predict(val.inputs))
+
+
+def test_corpora_learn_together_and_each_has_its_checkpoint(run):
+    make, train, val = run
+    m = make(together=["toy2"])
+    m.cfg["method_name"] = "decide_average_transport"
+    m.fit(train, val)
+    (o,) = m.others
+    assert o.corpus == "toy2" and m.renderer.blocks is o.renderer.blocks and m.renderer.name is not o.renderer.name
+    assert all(a.blocks is b.blocks for a, b in zip(m.folds, o.folds, strict=True)) and m.transport and not o.transport and o.law["price"].shape == (2, 3)
+    out = m.predict(val.inputs)
+    m.save()
+    run_dir = str(m.ctx.run_dir.relative_to(M.PROJECT_ROOT))
+    again = make(trained=run_dir)
+    again.fit(train, val)
+    assert all(np.allclose(a, b, atol=1e-5) for a, b in zip(out, again.predict(val.inputs)))
+    second = make(trained=run_dir, again=True)
+    second.cfg["data"] = dict(source="toy2", root=".")
+    second.fit(train, val)
+    assert torch.equal(second.renderer.name.weight, o.renderer.name.weight) and second.transport and len(second.predict(val.inputs)) == 3
 
 
 def test_one_flow_can_draw_everything(run):

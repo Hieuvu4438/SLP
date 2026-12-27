@@ -14,6 +14,7 @@
 | 28/12 00:12 | Lưu hai bộ vẽ chéo (`folds.pt`) để học lại riêng phần vận chuyển cho ablation (`again: true`) | 17 kiểm thử đạt |
 | 28/12 00:20 | **Kiểm phần viết lại:** nạp mạng PHOENIX đã học bằng mã cũ (`compact_told`) vào mã mới, sinh cùng câu, cùng độ dài | hai mã cho cùng chuyển động, lệch nhiều nhất 1e-6 trên cùng loại máy. So CPU với GPU (số thực 16 bit) thì lệch 0,01–0,7 ở vài khung vì một quyết định rời rạc đổi phía: điểm số tái lập được tới cỡ 0,01 chứ không phải từng số |
 | 28/12 00:32 | **Hai đối chứng cho ma trận ablation, bằng cờ:** `renderer.draw` (cùng mạng, cùng điều được báo, là một flow bốc cả chuyển động từ nhiễu, có guidance) và `transport.told` (tầng hai được cho biết bản vẽ, bốc từ nhiễu) | 19 kiểm thử qua; chạy trọn đường trên 48 clip thật, CPU, `exit 0` cho cả ba. Chưa học thật |
+| 28/12 02:06 | **Học chung nhiều bộ** (`method.together`): mỗi bộ có bảng tên ký hiệu và bảng người ký riêng, mọi lớp khác chung; mỗi bộ vẫn có checkpoint đúng dạng cũ nên phần vận chuyển và cách sinh không đổi | 20 kiểm thử qua; chạy trọn đường với clip thật của ba bộ, CPU, `exit 0`. Thứ tự rút ngẫu nhiên của bản một bộ giữ nguyên |
 
 Các phép thử dẫn tới thiết kế này (vòng 81) nằm trong [nhật ký chung](../../../docs/caf_sign_improve/01_vong_nghien_cuu.md).
 

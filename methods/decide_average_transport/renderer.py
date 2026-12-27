@@ -119,6 +119,15 @@ class Renderer(nn.Module):
         return y[..., : POSE + 26], y[..., POSE + 26 :].unflatten(-1, (2, self.shapes))
 
 
+def relatives(nets: list[Renderer]) -> nn.ModuleList:
+    """renderers of several corpora with the layers of the first; each keeps its own signs and signers"""
+    for net in nets[1:]:
+        for name, layer in nets[0].named_children():
+            if name not in ("name", "sig"):
+                setattr(net, name, layer)
+    return nn.ModuleList(nets)
+
+
 def restore(outputs: list[Tensor], weights: list[float], mask: Tensor) -> Tensor:
     """weighted mean of the outputs for several signers, stretched around its mean over the clip to the amplitude of one of them"""
     y = sum(w * z for w, z in zip(weights, outputs))

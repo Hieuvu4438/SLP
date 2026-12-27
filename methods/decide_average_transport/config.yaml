@@ -17,6 +17,7 @@ method:
   language_model: facebook/mbart-large-cc25     # frozen, only its states are read
   plans: outputs/sign_plans/{corpus}            # folder written by scripts/make_sign_plans.py: gloss-free signs of every sentence, how clearly every sign of a training clip is signed, and the planner for new sentences
   trained: null                # folder of a finished run: its networks are used instead of training (another `decode`)
+  together: null               # further data sets, e.g. [csl_smplx, how2sign_smplx_soke]: one renderer learns from the training clips of all of them; every corpus keeps its own names of signs and signers
   again: false                 # with `trained`: learn the transport (again) for the renderer of that run
   debug_limit: null            # first N training clips, for smoke runs
 

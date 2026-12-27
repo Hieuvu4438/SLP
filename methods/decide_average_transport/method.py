@@ -14,7 +14,9 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from slp import config
 from slp.data import Split
+from slp.data.sign_smplx import load_sign_smplx_split
 from slp.evaluation.smplx_fk import soke_stats
 from slp.method import BaseMethod
 from slp.paths import PROJECT_ROOT
@@ -29,7 +31,7 @@ from .hands import HandShapes, prices
 from .layers import ema_update
 from .length import ClipLength
 from .losses import render_losses, transport_losses
-from .renderer import POSE, Renderer, export, layout, restore, settle
+from .renderer import POSE, Renderer, export, layout, relatives, restore, settle
 from .transport import Transport, carry, levels, meeting, spread, to_time_line
 
 
@@ -46,6 +48,7 @@ class Method(BaseMethod):
     length: ClipLength | None = None
     law: dict[str, Tensor] = {}  # see `_law`
     folds: list[Renderer] = []  # renderers that have not seen a part of the training sentences; only the training of the transport needs them
+    others: list[Method] = []  # further corpora that learn in the same network (`together`), each with its own signs, signers and lengths
 
     # ------------------------------------------------------------------ set-up
     def _setup(self, corpus: str) -> None:
@@ -90,7 +93,33 @@ class Method(BaseMethod):
 
     def _train(self, train: Split) -> None:
         """everything, or only the transport if there is a renderer already"""
-        hp, old = self.hparams, self.renderer
+        hp, clips = self.hparams, self._prepare(train)
+        family = [(self, clips)]
+        if not self.renderer:
+            family += [(m, m._prepare(split)) for m, split in self._companions()]
+            for (m, _), net in zip(family, self._train_renderers(family)):
+                m.renderer = net
+        if hp["transport"]:
+            self._train_folds(family)
+        if not hp["renderer"]["draw"]:
+            for m, c in family:
+                m._law(c, m._strangers(c, np.random.default_rng(self.ctx.seed + 1)))
+        if hp["transport"]:
+            self._train_transport(self._pairs(clips))
+
+    def _companions(self):
+        """the other corpora of `together`, each a method of its own that will share the network, and their training clips"""
+        for name in self.hparams["together"] or ():
+            data = config.compose(self.cfg["method_name"], name)["data"]
+            m = type(self)(self.cfg | dict(data=data), self.ctx)
+            m._setup(data["source"])
+            m.words.net = self.words.net  # one language model for all
+            self.others = [*self.others, m]
+            yield m, load_sign_smplx_split(m.cfg, "train")
+
+    def _prepare(self, train: Split) -> Clips:
+        """training clips with their signs, how clearly these are signed, signers and hand shapes; the clip length is learned here, too"""
+        hp = self.hparams
         n = min(len(train), hp["debug_limit"] or len(train))
         names, texts = ([train.inputs[i][k] for i in range(n)] for k in ("name", "text"))
         who = signers(self.corpus, names, PROJECT_ROOT / self.cfg["data"]["root"]) if hp["told"]["signer"] else ["?"] * n
@@ -105,11 +134,7 @@ class Method(BaseMethod):
         self.vocab = clips.vocab
         self.shapes = self.shapes or HandShapes(self._joints, hp["renderer"]["shapes"]).fit(clips.x, clips.ok, self.ctx.seed)
         clips.shape = self.shapes.classes(clips.x)
-        self.renderer = old or self._train_renderer(clips)
-        if hp["transport"]:
-            self._train_transport(self._pairs(clips))
-        elif not hp["renderer"]["draw"]:  # only the clips that it has learned from are left to find the law of its choices
-            self._law(clips, [(self.renderer, clips.keep)])
+        return clips
 
     def _evidence(self, names: list[str], windows: list) -> list[list[float]]:
         """how clearly every sign of the training clips is signed. Kept for use: how clearly every name is signed where it is signed at
@@ -181,36 +206,45 @@ class Method(BaseMethod):
             m = m & ((torch.rand(m.shape, device=self.dev) >= hide) | (torch.arange(m.shape[1], device=self.dev) == 0))
         return net.read(t, m, frames, own)
 
-    def _train_renderer(self, clips: Clips, ids: np.ndarray | None = None, part: float = 1.0, name: str = "render") -> Renderer:
-        """on all clips, or on the clips `ids` with this part of the steps -> the mean of the weights of the last steps"""
-        hp, rng = self.hparams["renderer"], np.random.default_rng(self.ctx.seed)
-        steps = round(part * max(hp["steps"], hp["passes"] * len(clips.keep) / hp["batch"]))
-        net, ema = self._network(), self._network()
+    def _train_renderers(self, family: list[tuple[Method, Clips]], ids: list[np.ndarray] | None = None, part: float = 1.0, name: str = "render") -> list[Renderer]:
+        """one renderer per corpus of the family; they share all layers and have their own signs and signers. On all clips, or on the
+        clips `ids` of every corpus with this part of the steps -> the mean of the weights of the last steps"""
+        hp, rng, ids = self.hparams["renderer"], np.random.default_rng(self.ctx.seed), ids or [c.keep for _, c in family]
+        steps = round(part * max(hp["steps"], hp["passes"] * sum(len(c.keep) for _, c in family) / hp["batch"]))
+        net, ema = (relatives([m._network() for m, _ in family]) for _ in range(2))
         ema.load_state_dict(net.state_dict())
         step, w, t0, seen = self._optimiser(net, hp, steps), hp["weights"], time.time(), []
-        for it, q in zip(range(1, steps + 1), buckets(clips, hp["batch"], rng, ids)):
-            B = self._inputs(clips, q, rng)
-            with self._amp():
-                memory, meaning = self._read(net, B["texts"], B["plans"], B["frames"], hp["hide_word"])
-                h, ld = net.encode(B["g"], B["clear"], B["guess"].float()[:, None].expand_as(B["clear"]), B["item"], B["signer"], meaning)
-                line = self._time_line(ld, B)
-                if hp["draw"]:
-                    x, y = self._one_step(net, h, line, memory, B)
-                else:
-                    y, shape = net.split(net(h, *line, B["signer"], memory))
-            if hp["draw"]:
-                L = transport_losses(self._joints, y[..., :POSE], B, B["mask"], 1.0) | dict(state=((y - x)[..., POSE:] ** 2)[B["mask"]].mean())
-            else:
-                L = render_losses(self._joints, y, B, self.flat, shape)
-            real = (B["item"] & ~B["guess"][:, None]).float()
-            L["duration"] = (F.smooth_l1_loss(ld.float(), (B["e"] - B["a"]).clamp_min(1).float().log(), reduction="none") * real).sum() / real.sum().clamp_min(1)
-            step(sum(w[k] * v for k, v in L.items()), it)
+        size = np.array([len(i) for i in ids]) / sum(map(len, ids))
+        draw = [buckets(c, hp["batch"], rng, i) for (_, c), i in zip(family, ids)]
+        for it in range(1, steps + 1):
+            k = int(rng.choice(len(size), p=size)) if len(size) > 1 else 0  # a batch is of one corpus
+            m, clips = family[k]
+            L = m._renderer_losses(net[k], clips, next(draw[k]), rng)
+            step(sum(w[q] * v for q, v in L.items()), it)
             ema_update(ema, net, it, last=it - round((1 - hp["average"]) * steps))
             seen.append(torch.stack([v.detach() for v in L.values()]))
             if it % 250 == 0 or it == steps:
-                self.ctx.log_metrics({f"{name}/{k}": v for k, v in zip(L, torch.stack(seen).mean(0).tolist())} | {f"{name}/it_per_s": it / (time.time() - t0)}, step=it)
+                self.ctx.log_metrics({f"{name}/{q}": v for q, v in zip(L, torch.stack(seen).mean(0).tolist())} | {f"{name}/it_per_s": it / (time.time() - t0)}, step=it)
                 seen = []
-        return ema.eval().requires_grad_(False)
+        return list(ema.eval().requires_grad_(False))
+
+    def _renderer_losses(self, net: Renderer, clips: Clips, ids: np.ndarray, rng) -> dict[str, Tensor]:
+        hp, B = self.hparams["renderer"], self._inputs(clips, ids, rng)
+        with self._amp():
+            memory, meaning = self._read(net, B["texts"], B["plans"], B["frames"], hp["hide_word"])
+            h, ld = net.encode(B["g"], B["clear"], B["guess"].float()[:, None].expand_as(B["clear"]), B["item"], B["signer"], meaning)
+            line = self._time_line(ld, B)
+            if hp["draw"]:
+                x, y = self._one_step(net, h, line, memory, B)
+            else:
+                y, shape = net.split(net(h, *line, B["signer"], memory))
+        if hp["draw"]:
+            L = transport_losses(self._joints, y[..., :POSE], B, B["mask"], 1.0) | dict(state=((y - x)[..., POSE:] ** 2)[B["mask"]].mean())
+        else:
+            L = render_losses(self._joints, y, B, self.flat, shape)
+        real = (B["item"] & ~B["guess"][:, None]).float()
+        L["duration"] = (F.smooth_l1_loss(ld.float(), (B["e"] - B["a"]).clamp_min(1).float().log(), reduction="none") * real).sum() / real.sum().clamp_min(1)
+        return L
 
     def _one_step(self, net: Renderer, h: Tensor, line, memory, B: dict) -> tuple[Tensor, Tensor]:
         """ablation `draw`: real motion with the state of the hands (1 out of sight, -1 seen) [B,T,135], and what the network makes of a
@@ -220,17 +254,35 @@ class Method(BaseMethod):
         who = torch.where(told[:, 0, 0] > 0, B["signer"], net.hidden)
         return x, net(h * told, *line, who, (memory[0] * told, *memory[1:]), (1 - w) * torch.randn_like(x) + w * x, t)[..., : POSE + 2].float()
 
+    def _parts(self, clips: Clips, rng) -> np.ndarray:
+        """the part of the training sentences that every clip belongs to"""
+        names = sorted(set(clips.texts))
+        part = dict(zip(names, rng.permutation(len(names)) % self.hparams["transport"]["folds"]))
+        return np.array([part[clips.texts[i]] for i in clips.keep])
+
+    def _strangers(self, clips: Clips, rng) -> list[tuple[Renderer, np.ndarray]]:
+        """renderers, each with the clips whose sentences it has not seen; without folds only the renderer itself with all it has seen"""
+        if not self.folds:
+            return [(self.renderer, clips.keep)]
+        part = self._parts(clips, rng)
+        return [(net, clips.keep[part == k]) for k, net in enumerate(self.folds)]
+
+    def _train_folds(self, family: list[tuple[Method, Clips]]) -> None:
+        """renderers without one part of the sentences of every corpus each"""
+        if self.folds:
+            return
+        folds, part = self.hparams["transport"]["folds"], [m._parts(c, np.random.default_rng(self.ctx.seed + 1)) for m, c in family]
+        for k in range(folds):
+            nets = self._train_renderers(family, [c.keep[p != k] for (_, c), p in zip(family, part)], 1 - 1 / folds, f"fold{k + 1}")
+            for (m, _), net in zip(family, nets):
+                m.folds = [*m.folds, net]
+
     def _pairs(self, clips: Clips) -> Clips:
         """every training clip as a renderer shows it that has not seen its sentence, and the reference on the time line of this rendering.
         The reference is taken without the shaking of the pose tracker, which the transport would learn to imitate."""
-        hp, rng, folds = self.hparams["transport"], np.random.default_rng(self.ctx.seed + 1), self.hparams["transport"]["folds"]
-        names = sorted(set(clips.texts))
-        part = dict(zip(names, rng.permutation(len(names)) % folds))
-        part, rows, calm = np.array([part[clips.texts[i]] for i in clips.keep]), [], clips.steady(hp["steady"])
-        self.folds = self.folds or [self._train_renderer(clips, clips.keep[part != k], 1 - 1 / folds, f"fold{k + 1}") for k in range(folds)]
-        nets = [(net, clips.keep[part == k]) for k, net in enumerate(self.folds)]
-        self._law(clips, nets)
-        for net, ids in nets:
+        hp, rng, rows = self.hparams["transport"], np.random.default_rng(self.ctx.seed + 1), []
+        calm = clips.steady(hp["steady"])
+        for net, ids in self._strangers(clips, rng):
             ids = ids[np.argsort(clips.len[ids])]
             for s in range(0, len(ids), hp["batch"]):
                 rows += self._pair(net, calm, ids[s : s + hp["batch"]], rng)
@@ -411,14 +463,20 @@ class Method(BaseMethod):
 
     # ------------------------------------------------------------------ checkpoints
     def save(self) -> None:
-        torch.save(dict(renderer=self.renderer.state_dict(), transport=self.transport.state_dict() if self.transport else None, sigma=self.sigma if self.transport else None,
-                        vocab=self.vocab, signers=self.signers, share=self.share, levels=getattr(self, "levels", None), law={k: v.cpu() for k, v in self.law.items()}, corpus=self.corpus, length=vars(self.length), shapes=self.shapes.state(), folder=str(self.folder.relative_to(PROJECT_ROOT))),
-                   self.ctx.ckpt_dir / "model.pt")
-        if self.folds:  # to learn another transport for the same renderer (`again`)
-            torch.save([net.state_dict() for net in self.folds], self.ctx.ckpt_dir / "folds.pt")
+        """corpora that have learned together get a folder each, with the shared layers in every one"""
+        for m in (self, *self.others):
+            f = self.ctx.ckpt_dir / m.corpus if self.others else self.ctx.ckpt_dir
+            f.mkdir(exist_ok=True)
+            torch.save(dict(renderer=m.renderer.state_dict(), transport=m.transport.state_dict() if m.transport else None, sigma=m.sigma if m.transport else None,
+                            vocab=m.vocab, signers=m.signers, share=m.share, levels=getattr(m, "levels", None), law={k: v.cpu() for k, v in m.law.items()}, corpus=m.corpus, length=vars(m.length), shapes=m.shapes.state(), folder=str(m.folder.relative_to(PROJECT_ROOT))),
+                       f / "model.pt")
+            if m.folds:  # to learn another transport for the same renderer (`again`)
+                torch.save([net.state_dict() for net in m.folds], f / "folds.pt")
 
     def load(self, ckpt_dir) -> None:
-        d = torch.load(Path(ckpt_dir) / "model.pt", map_location="cpu", weights_only=False)
+        own = Path(ckpt_dir) / self.cfg["data"]["source"]
+        ckpt_dir = own if own.exists() else Path(ckpt_dir)
+        d = torch.load(ckpt_dir / "model.pt", map_location="cpu", weights_only=False)
         self._setup(d["corpus"])
         self.vocab, self.signers, self.share, self.levels, self.length = d["vocab"], d["signers"], d["share"], d["levels"], ClipLength()
         self.law = {k: v.to(self.dev) for k, v in d["law"].items()}
@@ -429,7 +487,7 @@ class Method(BaseMethod):
         if d["transport"]:
             self.transport, self.sigma = self._new_transport().eval().requires_grad_(False), d["sigma"].to(self.dev)
             self.transport.load_state_dict(d["transport"])
-        if self.hparams["again"] and (Path(ckpt_dir) / "folds.pt").exists():
-            for w in torch.load(Path(ckpt_dir) / "folds.pt", map_location="cpu"):
+        if self.hparams["again"] and (ckpt_dir / "folds.pt").exists():
+            for w in torch.load(ckpt_dir / "folds.pt", map_location="cpu"):
                 self.folds = [*self.folds, self._network().eval().requires_grad_(False)]
                 self.folds[-1].load_state_dict(w)
