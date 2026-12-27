@@ -2793,3 +2793,18 @@ Chỗ nào chuyển động thật lớn hơn mức m thì giữ bản ước l�
 | mốc 0,5 Hz, ghép như nhau | 4,807 | 6,692 | 39,1 / 39,0 | 37,8 / 29,6 |
 
 Ở cùng FGD, một mức chung kém mốc Hz khoảng 0,08 ở tổng Body + Hand (nó giữ thân người ít hơn mức cần), và hơn hẳn đoạn thẳng (11,31 so với 11,78). **Quyết định:** giữ mốc Hz vì đơn giản và tốt hơn một chút; lý thuyết dùng để *giải thích* cách chia, và là một dòng ablation. Lý thuyết giả định bộ chấm nhìn mọi khớp như nhau, thực tế nó gần như không thấy phần chậm của thân.
+
+## Vòng 73, kết quả (27/12, 20:05; `draft53_s1`, PHOENIX validation, 1 hạt giống) → **không đổi gì: 4.000 bước, tốc độ học không đổi**
+
+| Phần vận chuyển | Loss trên clip để riêng | Body | Hand | Hình học / bộ đọc | FGD (0,7 Hz) |
+|---|---:|---:|---:|---:|---:|
+| **4.000 bước (đang dùng)** | 0,375 | 4,581 | 6,465 | 38,4 / 38,4 | 53,2 / 43,0 |
+| (a) 4.000 bước, tốc độ học giảm về 0 | 0,392 | 4,576 | 6,460 | 39,2 / 39,8 | 54,6 / 43,9 |
+| (b) 12.000 bước, giảm về 0 | **0,348** | 4,569 | 6,464 | 36,6 / 37,3 | 55,1 / 44,7 |
+| (c) 6.000 bước nữa học theo đường của (b) | – | 4,552 | 6,430 | 37,4 / 38,0 | 58,4 / 47,2 |
+
+- Học lâu gấp ba làm loss để riêng giảm 7 % nhưng FGD không giảm, nội dung thấp hơn 1–2 điểm. Quy tắc đòi FGD giảm 10 %: trượt.
+- Chỉnh thẳng lần hai: ở cùng FGD (58,4) đường của bản đang dùng cho tổng Body + Hand 10,998, bản (c) 10,982; lợi 0,016, cần 0,03: trượt.
+- **Đọc ra.** Phần vận chuyển không phải chỗ nghẽn: loss của nó và độ giống người của kết quả không còn đi cùng nhau. Cái quyết định FGD sau vận chuyển là phần chậm được giữ, tức bản ước lượng. Hai lựa chọn `--settle`, `--again` đã xóa khỏi mã.
+
+**Một lỗi của `score.py` tìm ra trong lúc này.** Khi chấm với `sure=signed`, script ghi mức "ở nơi được ký" đè lên mức "thường gặp", nên thêm `calm` (thân như thường) không có tác dụng gì. Đã sửa: hai mức nằm ở hai chỗ. Mọi số `signed` không kèm `calm` trước đây vẫn đúng.

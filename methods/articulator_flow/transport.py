@@ -94,24 +94,6 @@ def carry(net: Carrier, start: Tensor, tok: Tensor, noise: Tensor, steps: int = 
     return y
 
 
-@torch.no_grad()
-def own_ends(net: Carrier, starts: list[Tensor], spread: float, batch: int = 64, seed: int = 0) -> list[tuple[Tensor, Tensor]]:
-    """the noised estimates and where the flow itself takes them. A flow that learns from these pairs, whose ways do not cross, takes a
-    shorter and straighter way to the same motions (second rectification, Liu et al. 2023)"""
-    dev = next(net.parameters()).device
-    with torch.random.fork_rng(devices=[dev] if dev.type == "cuda" else []), torch.autocast(dev.type, torch.bfloat16, enabled=dev.type == "cuda"):
-        torch.manual_seed(seed)
-        order, out = sorted(range(len(starts)), key=lambda i: len(starts[i])), {}
-        for q in (order[i : i + batch] for i in range(0, len(order), batch)):
-            size = torch.tensor([len(starts[i]) for i in q], device=dev)
-            x = pad_sequence([starts[i] for i in q], batch_first=True).to(dev).float()
-            tok = torch.arange(x.shape[1], device=dev)[None] < size[:, None]
-            noise = spread * sample_smooth_gp_noise(x.shape, device=dev, ell=1.15)
-            y = carry(net, x, tok, noise)
-            out |= {i: ((x[k, :n] + noise[k, :n]).cpu(), y[k, :n].cpu()) for k, (i, n) in enumerate(zip(q, size.tolist(), strict=True))}
-    return [out[i] for i in range(len(starts))]
-
-
 def slower(x: Tensor, tok: Tensor, hz: float, fps: float = FPS) -> Tensor:
     """what is slower than `hz` in x [B,T,D]: a Gaussian low-pass that halves the amplitude there"""
     m, s = tok[..., None].float(), math.sqrt(2 * math.log(2)) / (2 * math.pi * hz) * fps
@@ -131,10 +113,9 @@ def bands(estimate: Tensor, carried: Tensor, mask: Tensor, slow: tuple[float, fl
     return out
 
 
-def learn(pairs: list[tuple[Tensor, Tensor]], steps: int, seed: int = 0, batch: int = 64, lr: float = 3e-4, spread: float = 0.3, device: str = "cuda", log=print, aside: list[tuple[Tensor, Tensor]] = (), settle: bool = False, **shape) -> Carrier:
+def learn(pairs: list[tuple[Tensor, Tensor]], steps: int, seed: int = 0, batch: int = 64, lr: float = 3e-4, spread: float = 0.3, device: str = "cuda", log=print, aside: list[tuple[Tensor, Tensor]] = (), **shape) -> Carrier:
     """pairs of (estimate, real clip) [M,D] on one time line -> the flow with the running mean of its weights; `aside`: pairs of clips
-    that neither the network nor the flow has learned from, their loss is printed, always with the same noise and times; settle: the
-    learning rate falls to nothing over the run"""
+    that neither the network nor the flow has learned from, their loss is printed, always with the same noise and times"""
     torch.manual_seed(seed)
     dev, rng = torch.device(device), np.random.default_rng(seed)
     net = Carrier(pairs[0][0].shape[-1], **shape).to(dev)
@@ -165,7 +146,7 @@ def learn(pairs: list[tuple[Tensor, Tensor]], steps: int, seed: int = 0, batch: 
         x, y, tok = together([pairs[i] for i in rng.choice(order[k : k + near], batch)])
         with torch.autocast(dev.type, torch.bfloat16, enabled=dev.type == "cuda"):
             loss = carry_loss(net, x, y, tok, spread)
-        opt.param_groups[0]["lr"] = lr * min(1.0, it / 300) * ((1 + math.cos(math.pi * it / steps)) / 2 if settle else 1.0)
+        opt.param_groups[0]["lr"] = lr * min(1.0, it / 300)
         opt.zero_grad(set_to_none=True)
         loss.backward()
         nn.utils.clip_grad_norm_(net.parameters(), 1.0)
@@ -182,17 +163,16 @@ def learn(pairs: list[tuple[Tensor, Tensor]], steps: int, seed: int = 0, batch: 
 
 
 def fit(path: str | Path, out: str | Path | None = None, corpus: str | None = None, clips: int = 0, steps: int = 4000, ask: str | float | None = "signed", calm: bool = False, slow: tuple[float, float, float] = (1.0, 0.0, 0.0),
-        hold: bool = False, again: int = 0, seed: int = 0, device: str | None = None, **how) -> Path:
+        hold: bool = False, seed: int = 0, device: str | None = None, **how) -> Path:
     """learns the transport for the network stored at `path` and stores both. ask, calm: how clear signs are asked for, in use and
     therefore here too; clips > 0: only so many training clips, drawn at random. The clips that the network was watched on while it
-    learned stay out here too. again > 0: so many steps more for a second flow, which learns the ways that the first one takes; the
-    first one may be stored at `path` already"""
+    learned stay out here too"""
     from .infer import Generator
     from .train import ROOT, atomic_save, hold_out
 
     g = Generator(path, device, corpus)
     device = g.dev.type
-    if g.carrier is not None and not again:
+    if g.carrier is not None:
         raise SystemExit(f"{path} has a transport already")
     s = torch.load(path, map_location="cpu", weights_only=True)
     d = torch.load(ROOT / f"v20/cache_caget/{g.corpus}/train.pt", map_location="cpu", weights_only=True)
@@ -209,10 +189,7 @@ def fit(path: str | Path, out: str | Path | None = None, corpus: str | None = No
     pairs = {i: (v, d["y"][i]) for v, i in zip(x, ids, strict=True)}
     seen, aside = ([q for i, q in pairs.items() if (i in left) == z] for z in (False, True))
     spread = how.get("spread", 0.3)
-    net = g.carrier or learn(seen, steps, seed, device=device, log=lambda q: print(q, flush=True), aside=aside, **how)
-    if again:
-        seen, aside = (own_ends(net, [x for x, _ in q], spread, seed=seed) if q else [] for q in (seen, aside))
-        net = learn(seen, again, seed, device=device, log=lambda q: print("again", q, flush=True), aside=aside, **how | dict(spread=0.0))
+    net = learn(seen, steps, seed, device=device, log=lambda q: print(q, flush=True), aside=aside, **how)
     s["carrier"] = dict(shape=net.shape, net={k: v.cpu() for k, v in net.state_dict().items()}, spread=spread, slow=tuple(slow), hold=hold, ask=ask, calm=calm)
     out = Path(out or Path(path).with_name(Path(path).stem + "_carried.pt"))
     atomic_save(s, out)
@@ -235,10 +212,8 @@ if __name__ == "__main__":
     p.add_argument("--spread", type=float, default=0.3, help="noise on the estimate, where the flow starts")
     p.add_argument("--window", type=int, default=8)
     p.add_argument("--told", action="store_true", help="control: the flow also sees the estimate")
-    p.add_argument("--settle", action="store_true", help="the learning rate falls to nothing over the run")
-    p.add_argument("--again", type=int, default=0, help="steps of a second flow that learns the ways which the first one takes")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", type=Path, default=Path("outputs/caf_improve/ckpt"))
     a = p.parse_args()
     ask = None if a.ask == "none" else a.ask if a.ask[0].isalpha() else float(a.ask)
-    print(fit(a.out / a.corpus / f"{a.run}.pt", a.out / a.corpus / f"{a.name or a.run + '_carried'}.pt", a.corpus, a.clips, a.steps, ask, a.calm, a.slow, a.hold, a.again, a.seed, spread=a.spread, window=a.window, told=a.told, settle=a.settle))
+    print(fit(a.out / a.corpus / f"{a.run}.pt", a.out / a.corpus / f"{a.name or a.run + '_carried'}.pt", a.corpus, a.clips, a.steps, ask, a.calm, a.slow, a.hold, a.seed, spread=a.spread, window=a.window, told=a.told))

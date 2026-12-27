@@ -779,19 +779,3 @@ def test_a_phase_goes_back_to_its_best_weights_and_ends_by_itself():
     assert [plan.look(s, x) for s, x in ((50, 0.92), (60, 0.89), (70, 0.891), (80, 0.9))] == ["on", "better", "on", "back"]
     assert plan.rate(80 + 49) == pytest.approx(1 / 9)
     assert [plan.look(s, x) for s, x in ((90, 0.9), (100, 0.9))] == ["on", "end"] and (plan.best, plan.at) == (0.89, 60)
-
-
-def test_a_second_transport_learns_the_ways_that_the_first_one_takes():
-    from methods.articulator_flow.transport import Carrier, carry, own_ends
-
-    torch.manual_seed(0)
-    net = Carrier(16, width=32, depth=1, heads=2, window=2).eval()
-    for q in net.parameters():
-        torch.nn.init.normal_(q, std=0.1) if q.dim() > 1 else None
-    starts = [torch.randn(n, 16) for n in (7, 3, 5)]
-    ends = own_ends(net, starts, 0.3, batch=2)
-    assert [(len(a), len(b)) for a, b in ends] == [(7, 7), (3, 3), (5, 5)]  # in the order of the clips
-    for (a, b), x in zip(ends, starts, strict=True):
-        assert 0 < (a - x).abs().max() < 2 and not torch.allclose(a, b)  # noised estimate, end
-        tok = torch.ones(1, len(a), dtype=torch.bool)
-        assert torch.allclose(carry(net, a[None], tok, torch.zeros(1, *a.shape))[0], b, atol=1e-4)  # the way of the clip alone

@@ -44,8 +44,8 @@ if ask and ask[0].startswith("signed"):  # "signed2": as clear as the sign is on
     at, z = (torch.tensor(v) for v in zip(*use))
     total, count = torch.zeros(len(g.book)).index_add_(0, at, z.float()), torch.bincount(at, minlength=len(g.book)).float()
     print(f"usual z {g.net.usual.mean():.2f}, where signed {z.float().mean():.2f}", flush=True)
-    g.net.usual.copy_((total + 5 * z.float().mean()) / (count + 5))
-    who["sure"] = "usual"
+    g.net.signed.copy_((total + 5 * z.float().mean()) / (count + 5))  # `usual` stays, since a calm trunk is asked for it
+    who["sure"] = "signed"
 elif ask:
     who["sure"] = None if ask[0] == "none" else ask[0] if ask[0].startswith(("usual", "least")) else float(ask[0])
 if "calm" in sys.argv:
