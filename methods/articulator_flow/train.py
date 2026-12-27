@@ -101,6 +101,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--loss", choices=("v23", "protocol", "shape", "chain"), default="v23", help="rollout phase: V23's coupled soft-DTW, dynamics and envelope losses; only the DTW-JPE of the benchmark; the same with a second look at every hand, both palms turned alike; or arms, palm directions and finger shapes on one path, each in units of the distance between two sentences")
     p.add_argument("--contrast", type=float, default=0.0, help="not with --loss v23: this share of the same error to the clip of another sentence of the batch is taken off (0 to 1)")
     p.add_argument("--size", type=float, default=0.0, help="not with --loss v23: weight of the squared log ratio of how large the movements of a clip are and should be")
+    p.add_argument("--size-lags", type=int, nargs="*", default=(), help="--size: look at the size of the movements at these time scales too, in frames (even numbers), not only over the whole clip")
     p.add_argument("--clip-length", choices=("v23", "poisson"), default="v23", help="how the clip length is learned: V23's loss with five constants, or the Poisson likelihood of the number of tokens; its best answer is the mean, so all clips together come out as long as real ones")
     p.add_argument("--unseen", type=float, default=0.5, help="share of clips shown the plan of a planner that has not seen the sentence")
     p.add_argument("--direct", type=float, default=0.0, help="weight of the frame by frame loss; it replaces the DTW loss where a clip stands on its own time line")
@@ -137,6 +138,8 @@ def train_network(a: argparse.Namespace) -> Path:
         raise SystemExit("--cascade: the forms of the signs are what the draft corrects (--residual)")
     if a.keep_best and not a.watch or a.patience and not a.keep_best:
         raise SystemExit("--keep-best needs clips to --watch, --patience needs --keep-best")
+    if any(k < 2 or k % 2 for k in a.size_lags) or a.size_lags and not a.size:
+        raise SystemExit("--size-lags: even numbers of frames, and only with --size")
     if a.hide_words and a.clip_length != "poisson":
         raise SystemExit("--hide-words: the clip length is learned from whole sentences only, which V23's loss cannot do (--clip-length poisson)")
     if (a.contrast or a.size) and a.loss == "v23":
@@ -334,7 +337,7 @@ def train_network(a: argparse.Namespace) -> Path:
                     other = torch.tensor(another([train["texts"][i] for i in ids], rng), device=dev) if a.contrast else None
                     L["dtw"] = chain_loss(st, gt, half, apart, other, a.contrast) if a.loss == "chain" else protocol_loss(st, gt, half, other, a.contrast, shape=a.loss == "shape")
                     if a.size:
-                        L["size"] = a.size * size_loss(st, gt, half, apart)
+                        L["size"] = a.size * size_loss(st, gt, half, apart, lags=tuple(k // 2 for k in a.size_lags))  # states of every second frame
                 elif free.any():
                     o = chereme_bound_soft_dtw_divergence(part_of(st, free), part_of(gt, free), half[free], **dtw)
                     L["dtw"] = (o["soft_dtw"] + 0.25 * o["dynamics"]) * free.float().mean()

@@ -487,3 +487,26 @@ def test_the_size_term_sees_small_movements_not_places_and_not_a_hand_at_rest():
     assert size_loss(padded, ref, mask, units) == 0
     rest = {k: v * 1e-3 for k, v in ref.items()}  # both nearly still: a tenth of a millimetre more or less says nothing
     assert size_loss({k: v * 2 for k, v in rest.items()}, rest, mask, units) < 1e-3
+
+
+def test_time_scales_tell_a_flat_way_with_large_ends_from_signing():
+    from methods.articulator_flow.losses import size_loss
+
+    b, s, units, lags = 2, 48, dict(arms=0.06, palms=1.4, fingers=0.02), (2, 4, 8, 16)
+    mask = torch.ones(b, s, dtype=torch.bool)
+    mask[1, 40:] = False
+    t = torch.arange(s).float()[None, :, None, None]
+    raised = torch.where((t > 4) & (t < 36), 1.0, 0.0)
+    way = lambda up, fast: dict(body=up * 0.12 * raised + fast * 0.05 * torch.sin(t) * torch.ones(b, 1, 12, 3),  # noqa: E731
+                                palm_rot=(up * raised + fast * 0.4 * torch.sin(t))[..., None] * torch.ones(b, 1, 2, 3, 3),
+                                lhand_c=(up * 0.03 * raised + fast * 0.012 * torch.sin(t)) * torch.ones(b, 1, 21, 3), rhand_c=(up * 0.03 * raised + fast * 0.012 * torch.sin(t)) * torch.ones(b, 1, 21, 3))
+    real, flat = way(1.0, 1.0), way(1.2, 0.0)  # the same spread over the clip, but nothing moves while the arms are up
+    whole, scales = size_loss(flat, real, mask, units), size_loss(flat, real, mask, units, lags=lags)
+    assert whole < 0.01 and scales > 5 * whole and scales > 0.05
+    assert size_loss(real, real, mask, units, lags=lags) == 0
+    padded = {k: torch.where(mask.view(b, s, *[1] * (v.dim() - 2)), v, 9.0) for k, v in real.items()}
+    assert size_loss(padded, real, mask, units, lags=lags) == 0
+    later = {k: v.roll(1, 1) for k, v in way(0.0, 1.0).items()}  # the same movement a little later costs nearly nothing
+    assert size_loss(later, way(0.0, 1.0), torch.ones_like(mask), units, lags=lags) < 1e-3
+    short = {k: v[:, :3] for k, v in real.items()}  # a clip shorter than a time scale is judged by the others
+    assert size_loss(short, short, mask[:, :3], units, lags=lags) == 0

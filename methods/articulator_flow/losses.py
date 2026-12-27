@@ -127,9 +127,11 @@ def chain_loss(pred: dict[str, Tensor], ref: dict[str, Tensor], mask: Tensor, un
     return _contrasted([(lambda s: [x for v in chain(s).values() for x in v], weight)], pred, ref, mask, other, contrast)
 
 
-def size_loss(pred: dict[str, Tensor], ref: dict[str, Tensor], mask: Tensor, units: dict[str, float], least: float = 0.05) -> Tensor:
+def size_loss(pred: dict[str, Tensor], ref: dict[str, Tensor], mask: Tensor, units: dict[str, float], least: float = 0.05, lags: tuple[int, ...] = ()) -> Tensor:
     """How large the movements of a clip are against the reference: the squared log ratio of the spreads around the mean place,
     mean over the arm, the palm and the fingers of both sides.
+    lags (steps of the states): the same also for how far a part gets within so many steps, mean over all time scales. The spread of
+    a clip is mostly raising and lowering the arms; the movements inside the signs are the short scales.
 
     Where the sentence leaves open how a sign is made, the answer with the lowest error is a small movement in between. This
     term holds the size of the movements over the whole clip and leaves it to the error where to spend it. Spreads below `least`
@@ -141,11 +143,17 @@ def size_loss(pred: dict[str, Tensor], ref: dict[str, Tensor], mask: Tensor, uni
         far = (x - (x * m).sum(1, keepdim=True) / m.sum(1, keepdim=True).clamp_min(1)).square().sum(-1, keepdim=True)
         return ((far * m).sum((1, 2, 3)) / (m.sum((1, 2, 3)) * x.shape[2]).clamp_min(1) + (least * unit) ** 2).sqrt()
 
+    def reach(x: Tensor, unit: float, k: int) -> Tensor:
+        """root mean square way within k steps [B]"""
+        far = (x[:, k:].float() - x[:, :-k].float()).square().sum(-1, keepdim=True) * m[:, k:]
+        return (far.sum((1, 2, 3)) / (m[:, k:].sum((1, 2, 3)) * x.shape[2]).clamp_min(1) + (least * unit) ** 2).sqrt()
+
     def moving(st: dict[str, Tensor]) -> list[tuple[str, Tensor]]:
         a, p = st["body"], st["palm_rot"].flatten(-2)  # neck, then shoulder, elbow, wrist of the left and the right by turns, face
         return [("arms", a[:, :, 1:7:2]), ("arms", a[:, :, 2:7:2]), ("palms", p[:, :, :1]), ("palms", p[:, :, 1:]), ("fingers", st["lhand_c"]), ("fingers", st["rhand_c"])]
 
-    return torch.stack([(spread(x, units[k]) / spread(y, units[k])).log().square() for (k, x), (_, y) in zip(moving(pred), moving(ref), strict=True)]).mean()
+    scales = [spread, *(lambda x, unit, k=k: reach(x, unit, k) for k in lags if k < mask.shape[1])]
+    return torch.stack([(f(x, units[k]) / f(y, units[k])).log().square() for f in scales for (k, x), (_, y) in zip(moving(pred), moving(ref), strict=True)]).mean()
 
 
 def another(texts: list[str], rng: np.random.Generator) -> list[int]:

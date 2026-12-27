@@ -1,6 +1,6 @@
 # 5. Kế hoạch
 
-Cập nhật 27/12/2026, 06:41. Mỗi lúc một tiến trình GPU, chạy lần lượt. Quy tắc đầy đủ và giờ viết: `docs/caf_sign_improve/01_vong_nghien_cuu.md`.
+Cập nhật 27/12/2026, 06:38. Mỗi lúc một tiến trình GPU, chạy lần lượt. Quy tắc đầy đủ và giờ viết: `docs/caf_sign_improve/01_vong_nghien_cuu.md`.
 
 ## 5.1 Đích của đợt này
 
