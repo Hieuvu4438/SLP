@@ -55,3 +55,23 @@ Các phép thử dẫn tới thiết kế này (vòng 81) nằm trong [nhật k�
 - **Quy tắc.** Làm tiếp cả công thức (hai bộ vẽ phụ học chung + vận chuyển từng bộ) nếu Hand trung bình ba bộ giảm ≥ 0,08, không bộ nào có Body hay Hand kém đi quá 0,05, và nội dung không giảm quá 2 điểm (How2Sign: MRR không giảm quá 0,03). Nếu không: dừng hướng học chung, và câu hỏi về Hand của How2Sign chuyển sang số lượt học (loss vẫn còn giảm ở lượt 14).
 - **Giá.** Khoảng 1,5 giờ GPU. Nếu giữ, công thức chung cho cả ba bộ rẻ ngang ba lần học riêng.
 
+## Phiếu 4. Ma trận phép × điều chưa biết, phần chỉ đổi lúc sinh, PHOENIX (viết 28/12, 03:13, trước khi có số)
+
+- **Trạng thái:** kiểm tra cơ chế trên một checkpoint (`dat_v1`, hạt giống 0), validation, CPU, qua `scripts/run.py` với `method.trained`. Không phải ablation của cả hệ: những hàng cần học lại (`told.*`, `renderer.draw`, `transport.told`, không quyết định hình tay) chạy sau trên GPU, nhiều hạt giống.
+- **Câu hỏi (H1 của thiết kế).** Đổi phép của *một* điều chưa biết, giữ mọi thứ khác, có đổi đúng chỉ số mà bảng giá nói và để yên các chỉ số khác không?
+- **Hàng và dự đoán** (so với bản đủ 4,662 / 6,416, nội dung 47,4 / 47,2, FGD 54,3 / 43,5):
+
+| Hàng | Đổi gì | Đoán |
+|---|---|---|
+| `m_mean` | trung bình tất cả: `shape=0 cut=null steps=0` | Body −0,05, Hand −0,1; FGD > 150; ngón rõ < 25 % |
+| `m_bare` | bỏ vận chuyển: `steps=0` | Body −0,05, Hand −0,05; nội dung −1 đến −2; FGD > 100 |
+| `m_nohold` | vận chuyển cả phần chậm: `hold=null` | Body +0,3 đến +0,5; FGD thấp hơn; nội dung −2 đến −5 |
+| `m_drawsigner` | rút một người ký: `signer=draw` | Body +0,5 trở lên, Hand +0,2; nội dung −2 đến −5; FGD thấp hơn |
+| `m_usual` | không xin rõ: `clear=false` | Body, Hand gần như không đổi (±0,03); nội dung −1 đến −3 |
+| `m_mixed` | không quyết định tay khuất: `cut=null` | Hand +0,05 đến +0,1 |
+| `m_top` | chọn hình dễ nhất: `choose=top` | Hand −0,02 đến +0,02; nội dung −1 đến −2; FGD +5 đến +10 |
+| `m_drawshape` | bốc hình theo xác suất: `choose=draw` | Hand +0,1 đến +0,2; nội dung −3 trở lên; FGD ngang |
+
+- **Quy tắc.** Một phép được giữ trong luận điểm khi hàng của nó đổi đúng chỉ số đã nói theo đúng chiều, vượt 0,05 (Body, Hand), 1 điểm (nội dung) hoặc 5 (FGD). Phép nào không đổi được chỉ số nào quá các mức đó là ứng viên bị bỏ; quyết định cuối cần cả CSL.
+- **Giới hạn.** Phép vận chuyển đã học trên bản vẽ có quyết định và trung bình người ký, nên các hàng đổi đầu vào của nó (`m_drawsigner`, `m_mixed`, `m_drawshape`) còn chịu thêm lệch phân phối.
+
