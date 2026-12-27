@@ -176,3 +176,27 @@ Hai lượt tìm không thấy bài sinh ký hiệu nào dùng số hạng giữ
 | [GARD, arXiv 2606.21234](https://arxiv.org/abs/2606.21234) | Sinh từng gloss, điều kiện là gloss trước và chuyển động trước; WER PHOENIX 76,2 → 73,9 nhờ gloss trước (Bảng 2 của họ) | Cần gloss. Ở đây dáng theo hai hàng xóm giúp người viết dáng nhưng không giúp cả mạng (vòng 58), nên không dùng |
 
 Không được nhận là mới: ý "giữ phương sai" và "theo thang thời gian" có từ tổng hợp tiếng nói. Có thể nói: chưa tìm thấy bài nào dùng nó cho sinh ngôn ngữ ký hiệu, nơi thước đo DTW thưởng cho động tác co lại (3.8h); câu này cần tìm thêm trước khi viết vào bài.
+
+## 4.13 Mạng phê bình và đường cân bằng sai số – giống người (tra ngày 27/12, 08:00 và 11:10)
+
+**Đã có người làm, phải trích dẫn:**
+
+| Nguồn | Nói gì | Quan hệ với ta |
+|---|---|---|
+| [Blau và Michaeli, 2018](https://arxiv.org/abs/1711.06077) | Với mọi thước sai số, giảm sai số tới mức nào đó thì bắt buộc xa phân bố thật | Khung lý thuyết. DTW-JPE là "sai số" |
+| [Freirich và cộng sự, 2021](https://arxiv.org/abs/2107.02555) | Với sai số bình phương, các điểm tối ưu nằm trên đoạn thẳng từ trung bình có điều kiện tới bản vận chuyển của nó; giá tăng theo bình phương phần đã đi | Đo được trên CSL: trộn một nửa tốn 0,26 phần giá, lý thuyết 0,25 |
+| [Posterior-Mean Rectified Flow](https://arxiv.org/abs/2410.00418) | Dự đoán trung bình trước, rồi flow đưa về phân bố thật | Đúng dạng pha 1 của `form1`: bản phác rồi flow |
+| [PeriodWave-Turbo](https://arxiv.org/abs/2408.08019), [Flow2GAN](https://arxiv.org/abs/2512.23278) | Tinh chỉnh một mạng flow đã học bằng loss đối kháng, ít bước, cho tiếng nói | Gần nhất về kỹ thuật; ta dùng cho chuyển động ký hiệu, cạnh loss DTW |
+| [R3GAN](https://arxiv.org/abs/2501.05441) | Loss tương đối theo cặp với phạt gradient hai phía | Loss của mạng phê bình |
+| [Saunders và cộng sự, 2020](https://arxiv.org/abs/2008.12405), [2021](https://arxiv.org/abs/2103.06982) | Sinh ký hiệu với mạng phân biệt **có điều kiện là câu** để chống động tác nhạt | "Dùng mạng phân biệt cho SLP" **không mới**. Khác: của ta không được biết câu, nên không thể thưởng hay phạt nội dung, và lực của nó tính theo lực của sai số |
+| [EMDM](https://arxiv.org/abs/2312.02256), [MotionPCM](https://arxiv.org/abs/2501.19083), [MoLA](https://arxiv.org/abs/2406.01867) | Loss đối kháng trong sinh chuyển động từ văn bản | Mục đích là ít bước hoặc latent tốt hơn |
+| [A2V-SLP](https://arxiv.org/abs/2602.11861) (2/2026) | Chống dáng trung bình bằng cách dự đoán cả trung bình lẫn phương sai của latent từng bộ phận rồi lấy mẫu | Không đo khoảng cách tới chuyển động thật, không nói tới cái giá ở DTW |
+| [Known-Content Controls](https://neurips.cc/virtual/2026/175052) (workshop NeurIPS 2026) | In điểm của các mốc biết trước nội dung cạnh điểm của hệ | Các hàng "tư thế đứng im", "người ký thứ hai", "clip train thật" trong bảng của ta theo tinh thần này |
+
+**Có thể nhận, nếu số trên PHOENIX và How2Sign giữ được** (tìm có giới hạn, không phải bằng chứng là chưa ai làm):
+
+1. Đo đường cân bằng sai số – giống người cho sinh ký hiệu trên ba bộ, bằng hai thước (một thước không dùng mạng), và chỉ ra phần lớn khoảng cách nằm *trong* từng ký hiệu, không ở chọn sai ký hiệu.
+2. Cho thấy nửa đầu của đường đó gần như miễn phí, và nội dung không giảm khi đi dọc nó.
+3. Một pha cuối với hai số hạng, "đúng" và "giống người", trong đó phần thứ hai không được biết câu.
+
+**Không được nói:** "lần đầu dùng loss đối kháng cho SLP", "nội dung tăng nhờ phê bình" (SiCLIP không xác nhận), "giống người nhất" (theo FGD thì SignNMFlow gần hơn).
