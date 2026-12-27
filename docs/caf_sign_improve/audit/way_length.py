@@ -40,7 +40,7 @@ if __name__ == "__main__":
     x = g([va.inputs[i] for i in ids], [plans[i] for i in ids], frames=[len(free[i]) for i in ids], sure="signed", latents=True)
     net, start, z, first, spent = g.carrier, [], [], [], []
     seen, ask = [], net.forward
-    net.forward = lambda y, t, tok, x0: seen.append((float(t[0, 0]), ask(y, t, tok, x0).float())) or seen[-1][1]
+    net.forward = lambda y, t, tok, x0: seen.append((float(t.reshape(-1)[0]), ask(y, t, tok, x0).float())) or seen[-1][1]
     for s in range(0, len(x), 32):
         q = x[s : s + 32]
         n = torch.tensor([len(a) for a in q])

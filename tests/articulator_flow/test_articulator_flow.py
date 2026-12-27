@@ -236,6 +236,36 @@ def test_the_method_hands_over_the_plan_of_every_sentence_and_the_length_factor(
     assert seen["plans"][0] == content_words("The dog sleeps.", "en_XX") != [] and seen["plans"][1] == ["y", "z"]
 
 
+def test_the_method_learns_the_transport_from_what_its_network_is_asked_in_use(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from methods.articulator_flow import method
+
+    m, seen = method.Method.__new__(method.Method), {}
+    m.cfg, m.ctx = dict(data=dict(source="phoenix")), SimpleNamespace(ckpt_dir=tmp_path, seed=3, logger=SimpleNamespace(info=lambda s: None))
+    m.hparams = dict(plans=str(tmp_path / "{corpus}.json"), evidence=None, more_plans=None, trained=None, clear="signed", calm=False, train=dict(passes=[5, 3]), transport=dict(steps=7, hold=True))
+    (tmp_path / "phoenix.json").write_text('{"val": [["x"]]}')
+
+    def network(a):
+        seen["train"] = (a.corpus, a.passes, a.seed)
+        (tmp_path / "model.pt").write_text("network")
+        return tmp_path / "model.pt"
+
+    def transport(path, **how):
+        seen["transport"] = how
+        (tmp_path / "model_carried.pt").write_text(path.read_text() + " + transport")
+        return tmp_path / "model_carried.pt"
+
+    monkeypatch.setattr(method, "train_network", network)
+    monkeypatch.setattr(method, "fit_transport", transport)
+    m.fit(None, SimpleNamespace(inputs=[dict(name="a", text="")]))
+    assert seen["train"] == ("phoenix", [5.0, 3.0], 3) and seen["transport"] == dict(corpus="phoenix", ask="signed", calm=False, seed=3, steps=7, hold=True)
+    assert m.path.read_text() == "network + transport" and not (tmp_path / "model.pt").exists()  # the network is in the second file
+    m.hparams["transport"] = None
+    m.fit(None, SimpleNamespace(inputs=[dict(name="a", text="")]))
+    assert m.path == tmp_path / "model.pt"
+
+
 def test_a_gap_leads_from_the_core_before_to_the_core_after():
     from methods.articulator_flow.prototypes import bridge
 
@@ -649,7 +679,7 @@ def test_the_transport_sees_its_own_state_over_a_short_window_and_nothing_else()
     make = lambda **kw: Carrier(16, width=24, depth=2, heads=2, window=2, **kw).eval()
     net, told = make(), make(told=True)
     tok = torch.arange(20)[None] < torch.tensor([20, 13])[:, None]
-    y, start, t = torch.randn(2, 20, 16), torch.randn(2, 20, 16), torch.rand(2, 20)
+    y, start, t = torch.randn(2, 20, 16), torch.randn(2, 20, 16), torch.rand(2)
     assert not net(y, t, tok, start).any()  # untrained: the estimate stays
     assert torch.allclose(carry(net, start, tok, torch.zeros_like(y)), start * tok[..., None])
     for m in (net, told):
@@ -661,9 +691,9 @@ def test_the_transport_sees_its_own_state_over_a_short_window_and_nothing_else()
     far[:, 9:] += 1  # two blocks of two tokens reach four tokens
     w = net(far, t, tok, start)
     assert torch.allclose(w[:, :5], v[:, :5], atol=1e-5) and not torch.allclose(w[:, 5:9], v[:, 5:9], atol=1e-3)
-    assert not v[1, 13:].any() and torch.allclose(net(y[1:, :13], t[1:, :13], tok[1:, :13], start)[0], v[1, :13], atol=1e-5)
+    assert not v[1, 13:].any() and torch.allclose(net(y[1:, :13], t[1:], tok[1:, :13], start)[0], v[1, :13], atol=1e-5)
     net.train()
-    carry_loss(net, start, y, tok, 0.3, 0.25).backward()
+    carry_loss(net, start, y, tok, 0.3).backward()
     assert all(q.grad is not None and q.grad.isfinite().all() for q in net.parameters())
 
 
@@ -674,7 +704,7 @@ def test_the_transport_keeps_apart_what_is_far_apart():
     rng = torch.Generator().manual_seed(0)
     kind = (torch.arange(64) % 2 * 2.0 - 1).view(-1, 1, 1) * 2
     real = kind + 0.5 * torch.randn(64, 6, 16, generator=rng)
-    net = learn([(k.expand(6, 16), y) for k, y in zip(kind, real)], 250, batch=32, lr=3e-3, spread=0.1, second=0.0, device="cpu", log=lambda q: None, width=32, depth=1, heads=2, window=2, dropout=0.0)
+    net = learn([(k.expand(6, 16), y) for k, y in zip(kind, real)], 250, batch=32, lr=3e-3, spread=0.1, device="cpu", log=lambda q: None, width=32, depth=1, heads=2, window=2, dropout=0.0)
     tok = torch.ones(64, 6, dtype=torch.bool)
     y = carry(net, kind.expand(-1, 6, 16), tok, 0.1 * torch.randn(64, 6, 16, generator=rng), 8)
     assert ((y.mean((1, 2)) > 0) == (kind[:, 0, 0] > 0)).all() and 0.25 < float((y - kind).std()) < 0.8

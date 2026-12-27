@@ -9,7 +9,8 @@ the estimate shows stay.
 
 Slow movement of the arms is where and in which posture somebody signs, which no sentence tells, and it costs most of the distance;
 fast movement is what makes motion look alive and costs little. So the slow part of trunk and arms stays as estimated and the fast part
-is carried; the fingers, whose mean is a half open hand that nobody shows, and the face are carried whole (`bands`).
+is carried; the fingers, whose mean is a half open hand that nobody shows, and the face are carried whole (`bands`). With `hold` the slow
+part is put back after every step, so that the fast part and the hands are carried to go with the slow part that is shown.
 
 It is learned last, from the finished network's estimates of the training clips.     usage: transport.py <corpus> <run> [options]
 """
@@ -35,7 +36,7 @@ FPS = 25.0
 
 
 class Carrier(nn.Module):
-    """latents [B,M,D] at times t [B,M] of the flow (0 = estimate, 1 = real) -> velocity. Four streams, as in cascade.py; every token
+    """latents [B,M,D] at times t [B] of the flow (0 = estimate, 1 = real) -> velocity. Four streams, as in cascade.py; every token
     sees `window` tokens on both sides. told = True: also the estimate, which makes it a flow that draws (control)"""
 
     def __init__(self, latent: int = 128, width: int = 384, depth: int = 6, heads: int = 6, window: int = 8, told: bool = False, dropout: float = 0.1):
@@ -56,7 +57,7 @@ class Carrier(nn.Module):
     def forward(self, y: Tensor, t: Tensor, tok: Tensor, start: Tensor) -> Tensor:
         z = torch.cat([y, start], -1).unflatten(-1, (2, PARTS, -1)).transpose(-3, -2).flatten(-2) if self.told else y.unflatten(-1, (PARTS, -1))
         x = torch.stack([f(z[:, :, k]) for k, f in enumerate(self.enter)], 1) + self.part
-        c = self.time(timestep_embed(t.reshape(-1), 64)).view(*t.shape, -1)[:, None] + self.part
+        c = self.time(timestep_embed(t, 64))[:, None, None] + self.part
         at = torch.arange(y.shape[1], device=y.device)
         far = (at[:, None] - at[None]).abs()
         seen = tok[:, None] & (far <= self.window) | (far == 0)  # tokens after the end see themselves
@@ -66,12 +67,11 @@ class Carrier(nn.Module):
         return torch.cat([f(x[:, k]) for k, f in enumerate(self.leave)], -1) * tok[..., None]
 
 
-def carry_loss(net: Carrier, start: Tensor, real: Tensor, tok: Tensor, spread: float, second: float) -> Tensor:
-    """flow matching from the estimates `start` [B,M,D] to the real clips; a random share `second` of the tokens stands at a second time"""
+def carry_loss(net: Carrier, start: Tensor, real: Tensor, tok: Tensor, spread: float) -> Tensor:
+    """flow matching from the estimates `start` [B,M,D] to the real clips"""
     x0 = start + spread * sample_smooth_gp_noise(real.shape, device=real.device, ell=1.15)
-    u, v = torch.rand(2, len(real), 1, device=real.device)
-    t = torch.where(torch.rand(tok.shape, device=real.device) < second, v, u)
-    f = net(((1 - t)[..., None] * x0 + t[..., None] * real) * tok[..., None], t, tok, start)
+    t = torch.rand(len(real), device=real.device)
+    f = net((x0 + t[:, None, None] * (real - x0)) * tok[..., None], t, tok, start)
     w = torch.tensor(WEIGHT, device=real.device).repeat_interleave(real.shape[-1] // PARTS)
     return (((f.float() - (real - x0)).square() * w / w.mean()).mean(-1) * tok).sum() / tok.sum()
 
@@ -83,7 +83,7 @@ def carry(net: Carrier, start: Tensor, tok: Tensor, noise: Tensor, steps: int = 
     part and the hands are carried to go with it"""
     y = (start + noise).float() * tok[..., None]
     ts = [math.sin(math.pi / 2 * k / steps) ** 2 for k in range(steps + 1)]
-    f = lambda y, t: net(y, torch.full(tok.shape, t, device=y.device), tok, start).float()  # noqa: E731
+    f = lambda y, t: net(y, torch.full(y.shape[:1], t, device=y.device), tok, start).float()  # noqa: E731
     arms = y.shape[-1] // 2
     for a, b in zip(ts[:-1], ts[1:]):
         v = f(y, a)
@@ -113,7 +113,7 @@ def bands(estimate: Tensor, carried: Tensor, mask: Tensor, slow: tuple[float, fl
     return out
 
 
-def learn(pairs: list[tuple[Tensor, Tensor]], steps: int, seed: int = 0, batch: int = 64, lr: float = 3e-4, spread: float = 0.3, second: float = 0.25, device: str = "cuda", log=print, **shape) -> Carrier:
+def learn(pairs: list[tuple[Tensor, Tensor]], steps: int, seed: int = 0, batch: int = 64, lr: float = 3e-4, spread: float = 0.3, device: str = "cuda", log=print, **shape) -> Carrier:
     """pairs of (estimate, real clip) [M,D] on one time line -> the flow with the running mean of its weights"""
     torch.manual_seed(seed)
     dev, rng = torch.device(device), np.random.default_rng(seed)
@@ -128,7 +128,7 @@ def learn(pairs: list[tuple[Tensor, Tensor]], steps: int, seed: int = 0, batch: 
         tok = torch.arange(int(size[at].max()), device=dev)[None] < torch.tensor(size[at], device=dev)[:, None]
         x, y = (pad_sequence([pairs[i][s] for i in at], batch_first=True).to(dev).float() for s in (0, 1))
         with torch.autocast(dev.type, torch.bfloat16, enabled=dev.type == "cuda"):
-            loss = carry_loss(net, x, y, tok, spread, second)
+            loss = carry_loss(net, x, y, tok, spread)
         opt.param_groups[0]["lr"] = lr * min(1.0, it / 300)
         opt.zero_grad(set_to_none=True)
         loss.backward()
@@ -159,7 +159,7 @@ def fit(path: str | Path, out: str | Path | None = None, corpus: str | None = No
     d = torch.load(ROOT / f"v20/cache_caget/{g.corpus}/train.pt", map_location="cpu", weights_only=True)
     plan = json.loads(Path(str(s["args"]["plans"]).format(corpus=g.corpus)).read_text())["train"]
     ids = [i for i, n in enumerate(d["names"]) if plan[n]]
-    if clips and clips < len(ids):
+    if 0 < clips < len(ids):
         ids = np.random.default_rng(seed).choice(ids, clips, replace=False).tolist()
     ids.sort(key=lambda i: len(d["y"][i]))
     p, t0 = [plan[d["names"][i]] for i in ids], time.monotonic()
@@ -187,11 +187,10 @@ if __name__ == "__main__":
     p.add_argument("--slow", type=float, nargs=3, default=(1.0, 0.0, 0.0), help="Hz; trunk + arms, fingers, face")
     p.add_argument("--hold", action="store_true", help="the slow part of trunk and arms stays that of the estimate on the whole way, not only at its end")
     p.add_argument("--spread", type=float, default=0.3, help="noise on the estimate, where the flow starts")
-    p.add_argument("--second", type=float, default=0.25, help="share of the tokens at a second time of the flow")
     p.add_argument("--window", type=int, default=8)
     p.add_argument("--told", action="store_true", help="control: the flow also sees the estimate")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", type=Path, default=Path("outputs/caf_improve/ckpt"))
     a = p.parse_args()
     ask = None if a.ask == "none" else a.ask if a.ask[0].isalpha() else float(a.ask)
-    print(fit(a.out / a.corpus / f"{a.run}.pt", a.out / a.corpus / f"{a.name or a.run + '_carried'}.pt", a.corpus, a.clips, a.steps, ask, a.calm, a.slow, a.hold, a.seed, "cuda" if torch.cuda.is_available() else "cpu", spread=a.spread, second=a.second, window=a.window, told=a.told))
+    print(fit(a.out / a.corpus / f"{a.run}.pt", a.out / a.corpus / f"{a.name or a.run + '_carried'}.pt", a.corpus, a.clips, a.steps, ask, a.calm, a.slow, a.hold, a.seed, "cuda" if torch.cuda.is_available() else "cpu", spread=a.spread, window=a.window, told=a.told))

@@ -1,5 +1,6 @@
-"""Sign forms, draft, flow over the articulators: the forms of the planned signs are laid out in time, the language model turns them
-into a draft for this sentence, a small four-stream flow finishes it. Everything is made from the sentence alone."""
+"""Sign forms, estimate, transport: the forms of the planned signs are laid out in time, the language model turns them into an estimate
+for this sentence, and a small four-stream flow that sees nothing but its own state carries the estimate to real motion. Everything is
+made from the sentence alone."""
 
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from slp.planning import SignPlanner
 
 from .infer import Generator
 from .train import parser, train_network
+from .transport import fit as fit_transport
 
 
 def options(train: dict) -> list[str]:
@@ -52,6 +54,9 @@ class Method(BaseMethod):
             self.path = PROJECT_ROOT / hp["trained"]
         else:
             self.path = train_network(parser().parse_args([corpus, "model", "--plans", str(plans), "--seed", str(self.ctx.seed), "--out", str(self.ctx.ckpt_dir), *told, *options(hp["train"])]))
+            if hp["transport"]:  # asks for signs as clear as `predict` does
+                bare, self.path = self.path, fit_transport(self.path, corpus=corpus, ask=hp["clear"], calm=hp["calm"], seed=self.ctx.seed, **hp["transport"])
+                bare.unlink()
         self.ctx.logger.info(f"network {self.path}")
 
     def predict(self, inputs: list[dict]) -> list[np.ndarray]:
