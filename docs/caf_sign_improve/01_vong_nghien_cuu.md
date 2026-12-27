@@ -2118,3 +2118,10 @@ Hình `review/rhythm/how2sign.png` (bản trong docs: `figures/nhip_16_khung_how
 3. Từ nay bản nào cũng qua `rhythm.py` và `scales.py` trước khi được nhận. Ngưỡng: phần do số khung quyết định ≤ 0,5 % ở mọi bộ phận, mọi bộ.
 4. Phép đo "cử động khoá theo lưới token" có thể dùng cho mọi mô hình sinh theo token; đưa vào bài như một phép kiểm.
 **Bài học:** vòng 40 chỉ nhìn điểm. Lỗi này thấy được ngay khi vẽ đường đi của ngón tay; từ nay vẽ cả ngón tay, không chỉ cổ tay.
+
+## Vòng 63. Một mạng cho cả ba ngôn ngữ ở pha 1? (viết 27/12, 07:40, trước khi train)
+
+**Vì sao.** Mạng học thuộc câu sau khoảng 4 lượt dữ liệu (vòng 57, 59). PHOENIX chỉ có 7.092 clip nên bị nặng nhất. Ba bộ dùng chung cơ thể, codec và cách chuyển tiếp giữa các dáng; học chung là cách thêm dữ liệu duy nhất không cần nguồn ngoài. MaDiS và SOKE cũng học chung ba bộ.
+**Cách làm.** `train.py all form1_a`: đúng công thức pha 1 của `form1`, 10 lượt qua cả ba bộ (17.600 bước, lô 32), xem các clip để riêng của từng bộ mỗi 750 bước (bằng 0,43 lượt, như bản CSL), tự dừng sau 6 lần không khá hơn. Tốn bằng ba lượt riêng cộng lại.
+**Quy tắc.** So loss tốt nhất trên cùng các clip để riêng với bản học riêng: dùng mạng chung nếu PHOENIX tốt hơn ≥ 0,005 ở bản phác hoặc flow, và CSL không kém quá 0,005. Trượt: học riêng từng bộ, chạy How2Sign riêng. Đạt: pha 2 vẫn đi riêng từng bộ từ mạng chung, rồi mới thử pha 2 chung.
+**Thứ tự hàng đợi (đổi 07:40):** `v23loss` và `scales` trên CSL (chọn loss) → pha 1 riêng của PHOENIX → pha 1 chung ba bộ. Lượt dropout của vòng 57 lùi xuống cuối: `--hide-words` nhắm đúng chỗ học thuộc mà gần như không đổi loss, nên dropout chung khó hơn được.
