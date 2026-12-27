@@ -135,10 +135,10 @@ def lowered(gone: Tensor, mask: Tensor, move: int = 5) -> Tensor:
     return smooth(F.max_pool1d(gone.transpose(1, 2), 2 * k + 1, 1, k).transpose(1, 2), mask, move) if k else gone
 
 
-def settle(y: Tensor, mask: Tensor, flat: Tensor, cut: float | None = 0.2, move: int = 5) -> tuple[Tensor, Tensor]:
+def settle(y: Tensor, mask: Tensor, flat: Tensor, cut: float | Tensor | None = 0.5, move: int = 5) -> tuple[Tensor, Tensor]:
     """raw output -> pose [B,T,133] and [B,T,2], 1 where a hand is out of sight
 
-    A hand is out of sight where its probability is above `cut`, and its arm follows the rest pose: it is already down when the hand
+    A hand is out of sight where its probability is above `cut` (one number, or one per hand), and its arm follows the rest pose: it is already down when the hand
     goes and comes up after the hand is back, over `move` frames. cut None: the poses are mixed by the probability instead of deciding.
     """
     p = y[..., POSE : POSE + 2].float().sigmoid() * mask[..., None]

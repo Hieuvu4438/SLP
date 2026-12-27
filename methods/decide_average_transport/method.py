@@ -25,11 +25,11 @@ from torch import Tensor, nn
 from torch.nn import functional as F
 
 from .clips import END, START, Clips, buckets, manner_of
-from .hands import HandShapes
+from .hands import HandShapes, prices
 from .layers import ema_update
 from .length import ClipLength
 from .losses import render_losses, transport_losses
-from .renderer import Renderer, export, layout, settle
+from .renderer import POSE, Renderer, export, layout, settle
 from .transport import Transport, carry, levels, meeting, spread, to_time_line
 
 
@@ -99,6 +99,8 @@ class Method(BaseMethod):
         self.renderer = self._train_renderer(clips)
         if hp["transport"]:
             self._train_transport(self._pairs(clips))
+        else:  # only the clips that it has learned from are left to find the law of its choices
+            self._law(clips, [(self.renderer, clips.keep)])
 
     def _evidence(self, names: list[str], windows: list) -> list[list[float]]:
         """how clearly every sign of the training clips is signed. Kept for use: how clearly every name is signed where it is signed at
@@ -202,8 +204,9 @@ class Method(BaseMethod):
         names = sorted(set(clips.texts))
         part = dict(zip(names, rng.permutation(len(names)) % folds))
         part, rows, calm = np.array([part[clips.texts[i]] for i in clips.keep]), [], clips.steady(hp["steady"])
-        for k in range(folds):
-            net, ids = self._train_renderer(clips, clips.keep[part != k], 1 - 1 / folds, f"fold{k + 1}"), clips.keep[part == k]
+        nets = [(self._train_renderer(clips, clips.keep[part != k], 1 - 1 / folds, f"fold{k + 1}"), clips.keep[part == k]) for k in range(folds)]
+        self._law(clips, nets)
+        for net, ids in nets:
             ids = ids[np.argsort(clips.len[ids])]
             for s in range(0, len(ids), hp["batch"]):
                 rows += self._pair(net, calm, ids[s : s + hp["batch"]], rng)
@@ -215,11 +218,34 @@ class Method(BaseMethod):
         return pairs
 
     @torch.no_grad()
+    def _law(self, clips: Clips, nets: list[tuple[Renderer, np.ndarray]], size: int = 3000) -> None:
+        """what is decided must come up as often as in real signing: from renderings of training clips, a threshold per hand for being
+        out of sight, and a price for every hand shape"""
+        rng, P, C = np.random.default_rng(self.ctx.seed + 2), [], []
+        for net, ids in nets:
+            ids = rng.permutation(ids)[: size // len(nets)]
+            ids = ids[np.argsort(clips.len[ids])]
+            for q in np.array_split(ids, math.ceil(len(ids) / self.hparams["decode"]["batch"])):
+                y, mask, score = self._drawn(net, [self._planned(clips, i, rng) for i in q], [clips.texts[i] for i in q], torch.as_tensor(clips.len[q], device=self.dev))
+                P.append(y[mask][::4, POSE : POSE + 2].sigmoid()), C.append(score[mask][::4])
+        p, score, gone = torch.cat(P), torch.cat(C), 1 - clips.ok.float().mean(0)
+        cut = torch.stack([torch.quantile(p[torch.linspace(0, len(p) - 1, min(len(p), 10**6)).long(), s], 1 - gone[s]) for s in (0, 1)])
+        real = [torch.bincount(clips.shape[clips.ok[:, s], s], minlength=self.shapes.k).float() / clips.ok[:, s].sum() for s in (0, 1)]
+        seen = p <= cut
+        self.law = dict(cut=cut, price=torch.stack([prices(score[seen[:, s], s], real[s]) for s in (0, 1)]))
+        self.log(f"a hand is out of sight above {cut[0]:.2f} (left) and {cut[1]:.2f} (right); the likeliest shapes differ from the real shares by "
+                 + ", ".join(f"{(torch.bincount(score[seen[:, s], s].argmax(-1), minlength=self.shapes.k) / seen[:, s].sum() - real[s]).abs().sum() / 2:.0%}" for s in (0, 1)))
+
+    def _planned(self, clips: Clips, i: int, rng) -> list[str]:
+        """the plan of a training clip: that of a planner that has not seen it for some, if there is one"""
+        t = clips.texts[i]
+        return self.unseen[t] if self.unseen.get(t) and rng.random() < self.hparams["renderer"]["predicted_plans"] else [q[0] for q in clips.items[i][1:-1]]
+
+    @torch.no_grad()
     def _pair(self, net: Renderer, clips: Clips, ids: np.ndarray, rng) -> list[tuple]:
         """per clip: index, reference on the time line of the rendering, hand seen, rendering, hand lost"""
         B, texts = clips.batch(ids, rng, stretch=0.0), [clips.texts[i] for i in ids]
-        plans = [self.unseen[t] if self.unseen.get(t) and rng.random() < self.hparams["renderer"]["predicted_plans"] else [q[0] for q in clips.items[i][1:-1]] for i, t in zip(ids, texts)]
-        x, gone, *_ = self._render(net, plans, texts, B["frames"])
+        x, gone, *_ = self._render(net, [self._planned(clips, i, rng) for i in ids], texts, B["frames"])
         y, n = to_time_line(self._joints, x, B), B["frames"].tolist()
         ref, ok, x, gone = (v.cpu() for v in (y["x"], y["ok"], x, gone))  # a large corpus does not fit twice on the GPU
         return [(i, ref[b, : n[b]], ok[b, : n[b]], x[b, : n[b]], gone[b, : n[b]]) for b, i in enumerate(ids)]
@@ -279,7 +305,7 @@ class Method(BaseMethod):
             ids = order[s : s + hp["batch"]]
             n = [frames[i] for i in ids]
             x, gone, mask, score = self._render(self.renderer, [plans[i] for i in ids], [texts[i] for i in ids], torch.tensor(n, device=self.dev))
-            x = self._formed(x, score, mask[..., None] & (gone < 0.5))
+            x = self._formed(x, score, mask[..., None] & (gone < 0.5), self.law["price"] if hp["law"] else None)
             if self.transport and hp["steps"]:
                 x = self._carried(x, gone, mask, gen)
             for i, y in zip(ids, export(x, gone, n, self.flat)):
@@ -287,8 +313,15 @@ class Method(BaseMethod):
         return out
 
     def _render(self, net: Renderer, plans: list[list[str]], texts: list[str], n: Tensor):
-        """plans on n frames each, clear signs in the average manner -> pose [B,T,133], hand out of sight [B,T,2], mask, scores of the
-        hand shapes [B,T,2,K]"""
+        """plans on n frames each -> pose [B,T,133] with the arms at rest decided, hand out of sight [B,T,2], mask, scores of the hand
+        shapes [B,T,2,K]"""
+        y, mask, score = self._drawn(net, plans, texts, n)
+        cut = self.hparams["decode"]["cut"]
+        x, gone = settle(y, mask, self.flat, self.law["cut"] if cut == "law" else cut)
+        return x, gone, mask, score
+
+    def _drawn(self, net: Renderer, plans: list[list[str]], texts: list[str], n: Tensor):
+        """clear signs in the average manner -> output of the network, mask, scores of the hand shapes"""
         g, clear, item = self._fill(plans)
         m = self.hparams["told"]["manner"]
         with self._amp():
@@ -297,15 +330,14 @@ class Method(BaseMethod):
             h, ld = net.encode(g, clear, torch.zeros_like(clear), item, manner, meaning)
             line = layout(ld, item, n, (int(n.max()) + 3) // 4 * 4)
             y, score = net.split(net(h, *line, manner, memory).float())
-        x, gone = settle(y, line[3], self.flat, self.hparams["decode"]["cut"])
-        return x, gone, line[3], score
+        return y, line[3], score
 
-    def _formed(self, x: Tensor, score: Tensor, seen: Tensor) -> Tensor:
-        """x with the fingers of the hands that are seen [B,T,2] moved towards the likeliest real hand shape"""
+    def _formed(self, x: Tensor, score: Tensor, seen: Tensor, price: Tensor | None = None) -> Tensor:
+        """x with the fingers of the hands that are seen [B,T,2] moved towards one real hand shape"""
         share = self.hparams["decode"]["shape"]
         if not share:
             return x
-        f = self.shapes.fingers(score, seen)
+        f = self.shapes.fingers(score, seen, price)
         return torch.cat((x[..., :30], torch.lerp(x[..., 30:120], f, share * seen.float().repeat_interleave(45, -1)), x[..., 120:]), -1)
 
     def _carried(self, x: Tensor, gone: Tensor, mask: Tensor, gen) -> Tensor:
@@ -319,13 +351,14 @@ class Method(BaseMethod):
     # ------------------------------------------------------------------ checkpoints
     def save(self) -> None:
         torch.save(dict(renderer=self.renderer.state_dict(), transport=self.transport.state_dict() if self.transport else None, sigma=self.sigma if self.transport else None,
-                        vocab=self.vocab, levels=getattr(self, "levels", None), corpus=self.corpus, length=vars(self.length), shapes=self.shapes.state(), folder=str(self.folder.relative_to(PROJECT_ROOT))),
+                        vocab=self.vocab, levels=getattr(self, "levels", None), law={k: v.cpu() for k, v in self.law.items()}, corpus=self.corpus, length=vars(self.length), shapes=self.shapes.state(), folder=str(self.folder.relative_to(PROJECT_ROOT))),
                    self.ctx.ckpt_dir / "model.pt")
 
     def load(self, ckpt_dir) -> None:
         d = torch.load(Path(ckpt_dir) / "model.pt", map_location="cpu", weights_only=False)
         self._setup(d["corpus"])
         self.vocab, self.levels, self.length = d["vocab"], d["levels"], ClipLength()
+        self.law = {k: v.to(self.dev) for k, v in d["law"].items()}
         vars(self.length).update(d["length"])
         self.shapes = HandShapes(self._joints, state=d["shapes"], device=self.dev)
         self.renderer = self._network().eval().requires_grad_(False)

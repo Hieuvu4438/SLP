@@ -46,7 +46,7 @@ def outputs(c, name, sp):
         z = np.load(RUNS / EXT[name][c] / "predictions.npz")
         return {key[k.replace("__", "/")]: z[k] for k in z.files}
     if name.startswith("run:"):  # newest finished official run of an experiment: run:<experiment>
-        f = max(RUNS.glob(f"{name[4:]}/plan_render_refine/seed*/predictions.npz"), key=lambda q: q.stat().st_mtime)
+        f = max(RUNS.glob(f"{name[4:]}/*/seed*/predictions.npz"), key=lambda q: q.stat().st_mtime)
         z = np.load(f)
         return {key[k.replace("__", "/")]: z[k] for k in z.files}
     if name.startswith("caf:"):  # runs of docs/caf_sign_improve

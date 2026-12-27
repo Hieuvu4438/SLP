@@ -7,17 +7,17 @@ The renderings are kept in /dev/shm, so that further ways cost only the transpor
 
 import json
 import logging
-import math
 import sys
 from pathlib import Path
 
 import kit
 import numpy as np
 import torch
+from compact_hold_core import held
 from redecode import config, newest
 
-from methods.plan_render_refine.refiner import ends, integrate, meeting
-from methods.plan_render_refine.renderer import ARM, export, lowered, slower
+from methods.plan_render_refine.refiner import ends, meeting
+from methods.plan_render_refine.renderer import export
 from methods.plan_render_refine.transport import carry
 from slp.registry import get_method
 from slp.tracking.run import RunContext
@@ -43,32 +43,6 @@ if not f.exists():
             keep.append([v.float().cpu() for v in (m._formed(x, score, line[3][..., None] & (gone < 0.5), hp), gone)] + [line[3].cpu()])
     torch.save(keep, f)
 keep = torch.load(f)
-
-
-def held(net, base, gone, mask, sigma, start, steps, gen, hz, free=None):
-    """as transport.carry, but after every step what is slower than `hz` in trunk and arms is that of the start again; free [B,T,1] = 1
-    where it may go"""
-    noise = start * sigma * torch.randn(base.shape, device=base.device, generator=gen)
-    x, old, u = base + noise, None, slice(0, 30)
-    ts = [(1 - math.cos(math.pi * i / steps)) / 2 for i in range(steps + 1)]
-    lam = [math.log(t / (1 - t)) if 0 < t < 1 else math.inf for t in ts]
-    rest = 1 if free is None else 1 - free
-
-    def back(x, t):
-        off = x[..., u] - base[..., u] - (1 - t) * noise[..., u]
-        return torch.cat((x[..., u] - rest * slower(off, mask, hz), x[..., 30:]), -1)
-
-    for i in range(steps):
-        a, b = ts[i], ts[i + 1]
-        now = net(x, gone, mask, torch.full((len(x),), a, device=x.device))
-        if i == steps - 1:
-            x = back(now, 1.0)
-            break
-        d = now + (now - old) * (lam[i + 1] - lam[i]) / (2 * (lam[i] - lam[i - 1])) if i > 1 else now
-        x, old = back((1 - b) / (1 - a) * x + (b - a * (1 - b) / (1 - a)) * d, b), now
-    for a, d in zip(ARM, lowered(gone, mask).unbind(-1)):
-        x[..., a] = torch.lerp(x[..., a], base[..., a], d[..., None])
-    return x
 
 
 for way in ways:

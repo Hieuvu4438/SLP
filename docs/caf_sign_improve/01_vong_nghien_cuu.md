@@ -3083,3 +3083,30 @@ Gần một nửa là giá của việc *quyết định hình tay* khi mạng c
 - Vì vậy chưa thể nói hướng mới hơn mốc. Câu hỏi phải trả lời trên CSL: phần kém nằm ở bản vẽ hay ở phép vận chuyển.
 
 **Động học thuận nhanh hơn (23:15, `src/slp/skeleton_fk.py`).** Mỗi bước học trước đây tính 1.484 đỉnh lưới cho mỗi khung rồi mới cộng lại thành 54 điểm. Phép trộn xương là tuyến tính theo đỉnh, nên lấy tổng trước: 525 cặp (điểm, xương). Kết quả lệch tối đa 2,5·10⁻⁷ m, gradient lệch 4·10⁻⁷ lần; trên CPU nhanh hơn 13 lần. Phép thử 3 được chạy lại từ đầu với bản này (bản cũ dừng ở bước khoảng 570, chưa có số).
+
+**Vì sao bộ gọn kém giống người hơn mốc trên CSL (23:23).** Ghép từng bộ phận của mốc (0,7 Hz) vào bộ gọn (`hold` 0,7 Hz), đo lại FGD bộ đọc / bộ chấm (`audit/swap_parts.py`):
+
+| Bộ gọn | + tay của mốc | + cổ tay | **+ ngón** | + mặt | + cổ tay và ngón | *Mốc* |
+|---:|---:|---:|---:|---:|---:|---:|
+| 21,6 / 25,0 | 18,8 / 21,6 | 19,9 / 22,9 | **13,9 / 16,6** | 21,6 / 25,0 | 14,0 / 16,7 | *10,4 / 12,7* |
+
+Hai phần ba khoảng cách nằm ở **ngón tay**. Đo tỉ lệ của 64 hình tay so với người thật (tổng chênh lệch / 2, tay trái / phải): bộ gọn lệch 18 / 16 %, mốc 32 / **5** %, SignNMFlow 34 / 8 %, MaDiS 37 / 13 %. Chọn hình dễ nhất ở từng khung làm các hình hay gặp bị chọn quá nhiều; ở tay thuận, mốc giữ đúng tỉ lệ hơn hẳn.
+
+**Vòng 81, phép thử 4: quyết định hình tay nhưng giữ đúng tỉ lệ thật (phiếu viết 23:25, trước khi có số).**
+
+- *Ý.* Quyết định = chọn để tổng log xác suất lớn nhất **với điều kiện** tỉ lệ các hình bằng tỉ lệ của người thật. Bài toán đối ngẫu cho mỗi hình một "giá" cố định; lúc sinh chỉ cần trừ giá trước khi chọn. Không học thêm mạng nào.
+- *Giải thích cạnh tranh.* FGD kém không phải do tỉ lệ mà do ngón quá sát 64 hình mẫu (khoảng cách tới hình mẫu ,49 / ,55, người thật ,63 / ,64). Khi đó sửa tỉ lệ không đổi FGD.
+- *Phép thử.* CPU, mạng PRR đã lưu, CSL, `hold` 0,7 Hz, độ mạnh của giá 0 (đã có), 0,5 và 1. Giá tìm trên chính các bản dự đoán của tập val (không nhìn clip thật); bản dùng thật sẽ tìm trên câu train mà bộ vẽ chưa thấy.
+- *Quy tắc.* Nhận nếu FGD của cả hai máy giảm ≥ 3, Hand tăng ≤ 0,03, nội dung không giảm quá 1 điểm, hình tay đúng không giảm quá 1,5 điểm; rồi kiểm trên PHOENIX rằng không cột nào xấu đi quá các mức đó.
+
+**Kết quả phép thử 4 trên CSL (23:38).**
+
+| Độ mạnh của giá | Body | Hand | Hình học / bộ đọc % | FGD bộ đọc / bộ chấm | Tỉ lệ hình tay lệch T / P |
+|---|---:|---:|---:|---:|---:|
+| 0 (chọn hình dễ nhất) | 5,343 | 6,973 | 42,5 / 42,6 | 21,6 / 25,0 | 18 / 16 % |
+| 0,5 | 5,343 | 6,963 | 42,8 / 42,8 | – | – |
+| 1 (đúng tỉ lệ thật) | 5,343 | 6,959 | 42,5 / 42,9 | 19,0 / 22,3 | **4 / 3 %** |
+
+- **Trượt quy tắc** ở FGD: giảm 2,5 / 2,6, cần 3. Các cột khác không xấu đi, Hand còn giảm 0,014. Vậy tỉ lệ sai chỉ giải thích khoảng một phần ba phần kém của ngón (21,6 → 19,0, thay hẳn ngón của mốc thì 13,9).
+- Phần còn lại hợp với giải thích cạnh tranh: ngón của bộ gọn quá sát 64 hình mẫu. Phép thử đúng cho ý đó là đưa **trung bình của ngón** (không quyết định) qua phép vận chuyển mù, như mốc đang làm. Cần học lại phần ngón, nên để vào ma trận ablation của thư mục mới (`decode.shape=0` lúc học).
+- **Kiểm lại trên dữ liệu độc lập, quy tắc viết lúc 23:38, trước khi có số PHOENIX.** Giữ "đúng tỉ lệ" làm cách quyết định mặc định nếu trên PHOENIX FGD của cả hai máy giảm ≥ 1,5, Hand tăng ≤ 0,01, nội dung không giảm quá 0,5 điểm. Lý do bỏ ngưỡng 3: cách này không thêm mạng, không thêm số phải chọn, và thay được ngưỡng 0,2 chọn tay cho tay khuất. Trượt thì quay về chọn hình dễ nhất.

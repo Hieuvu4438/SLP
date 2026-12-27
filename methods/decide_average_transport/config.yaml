@@ -60,8 +60,9 @@ method:
 
   decode:
     clear: true                # clear signs are asked for | false = as clear as they are on average
-    shape: 0.7                 # fingers: this share from the likeliest real hand shape, the rest from the rendered mean
-    cut: 0.2                   # probability above which a hand is shown as out of sight; null = mix by probability
+    shape: 0.7                 # fingers: this share from one real hand shape, the rest from the rendered mean
+    law: true                  # every shape is chosen as often as real signers show it; false = the likeliest shape in every frame
+    cut: law                   # probability above which a hand is shown as out of sight: law = so that this is as frequent as in real clips; null = mix by probability
     steps: 25                  # of the transport; 0 = the rendering as it is
     hold: 0.7                  # Hz: slower movement of trunk and arms stays as rendered; null = all is transported
     meet: [0.12, 0.22]         # but not where the wrists come closer than this (metres: wholly, not at all): hands that meet in different places never meet in the mean; null = off

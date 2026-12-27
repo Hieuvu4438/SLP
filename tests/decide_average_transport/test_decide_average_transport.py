@@ -9,7 +9,7 @@ import torch
 
 from methods.decide_average_transport import method as M
 from methods.decide_average_transport.clips import END, START, Clips, buckets, manner_of
-from methods.decide_average_transport.hands import HandShapes
+from methods.decide_average_transport.hands import HandShapes, prices
 from methods.decide_average_transport.layers import slower
 from methods.decide_average_transport.length import ClipLength
 from methods.decide_average_transport.losses import JOINT, render_losses
@@ -198,6 +198,18 @@ def test_hand_shapes_are_found_and_chosen():
     assert torch.allclose(f[:16], torch.cat((h.pose[0, 0], h.pose[1, 0])).expand(16, -1)) and torch.allclose(f[24:], torch.cat((h.pose[0, 1], h.pose[1, 1])).expand(16, -1))
 
 
+def test_choices_come_up_as_often_as_they_should_and_lose_little():
+    gen = torch.Generator().manual_seed(0)
+    share = torch.tensor([0.5, 0.3, 0.15, 0.05])
+    true = torch.multinomial(share, 20000, replacement=True, generator=gen)
+    score = (0.6 * torch.nn.functional.one_hot(true, 4) + share.log() + 0.3 * torch.randn(20000, 4, generator=gen)).log_softmax(-1)
+    often = lambda k: torch.bincount(k, minlength=4) / len(k)  # noqa: E731
+    first, fair = score.argmax(-1), (score - prices(score, share)).argmax(-1)
+    assert often(first)[0] > 0.7 and torch.allclose(often(fair), share, atol=0.01)  # the likeliest class alone is nearly always the frequent one
+    other = fair[torch.randperm(20000, generator=gen)]  # the same shares without looking
+    assert score.gather(1, fair[:, None]).mean() > score.gather(1, other[:, None]).mean() and (fair == true).float().mean() > (other == true).float().mean() + 0.05
+
+
 class Words:
     """stand-in for the frozen language model"""
 
@@ -222,7 +234,7 @@ HP = dict(device="cpu", language_model="", plans=".", trained=None, debug_limit=
           renderer=dict(width=32, layers=1, heads=4, dropout=0.0, shapes=3, read=True, steps=4, passes=0, batch=2, lr=1e-3, warmup=1, average=0.5, predicted_plans=0.5, least=1, hide_name=0.1, hide_manner=0.1, hide_word=0.1,
                         weights=dict(pose=1.0, joint=1.0, choice=1.0, speed=1.0, state=0.1, shape=0.2, duration=0.2)),
           transport=dict(folds=2, steady=0.24, start=0.2, width=32, heads=4, window=8, layers=1, steps=3, batch=2, lr=1e-3, warmup=1, second=0.25, weights=dict(pose=1.0, joint=1.0, speed=1.0)),
-          decode=dict(clear=True, shape=0.7, cut=0.2, steps=3, hold=0.7, meet=[0.12, 0.22], seed=0, batch=2))
+          decode=dict(clear=True, shape=0.7, law=True, cut="law", steps=3, hold=0.7, meet=[0.12, 0.22], seed=0, batch=2))
 
 
 @pytest.fixture
@@ -256,6 +268,7 @@ def test_the_whole_method_runs_and_a_checkpoint_repeats_it(run):
     torch.manual_seed(0)
     m.fit(train, val)
     assert m.levels["signed"][None] > m.levels["usual"][None] and set(m.levels["signed"]) == {"A", "B", None}
+    assert m.law["cut"].shape == (2,) and m.law["price"].shape == (2, 3)
     out = m.predict(val.inputs)
     assert all(np.isfinite(y).all() and y.shape[1] == POSE for y in out)
     m.save()
@@ -270,7 +283,7 @@ def test_the_whole_method_runs_and_a_checkpoint_repeats_it(run):
 
 def test_the_ablations_run(run):
     make, train, val = run
-    plain = HP["decode"] | dict(shape=0.0, clear=False, cut=None, meet=None, hold=None)
+    plain = HP["decode"] | dict(shape=0.0, law=False, clear=False, cut=None, meet=None, hold=None)
     for kw in (dict(told=dict(evidence=False, manner=0), transport=None), dict(renderer=HP["renderer"] | dict(read=False), transport=None, decode=plain)):
         m = make(**kw)
         m.fit(train, val)
