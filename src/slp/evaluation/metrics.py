@@ -697,6 +697,9 @@ def sign_recall(preds, targets) -> float:
 #   grid_locked_*    share (%) of the movement that the frame number modulo 16 alone tells, whatever the
 #                    sentence: 0 for people. A generator that writes tokens in a fixed pattern can beat time
 #                    with the hands, and no distance to a reference shows it
+#   real_distance_*  do the pieces of a second look like pieces of real motion, whatever the sentence? Distance
+#                    (cm per joint) between Gaussians fitted to all pieces of the predictions and of the
+#                    references. Averaging lowers every distance to the own reference and raises this one
 # Predictions and references are lists of normalised 133-D sequences.
 # ---------------------------------------------------------------------------
 PARTS = ("arms", "palms", "fingers")
@@ -835,6 +838,45 @@ def grid_locked(clips, period: int = 16, ends: int = 8) -> float:
     return float(100 * np.square(means[at]).sum() / max(np.square(x).sum(), 1e-12))
 
 
+def motion_pieces(points, frames: int = 25, step: int = 5, waves: int = 8) -> np.ndarray:
+    """[T,P,3] -> [pieces, P*3*waves]: pieces of `frames` frames, `step` apart, as their slowest cosine waves (at 25 frames per
+    second all that is slower than 3.5 Hz; the shaking of pose estimates is faster). The squared distance between two pieces is
+    then the mean over frames and points."""
+    from scipy.fft import dct
+
+    x = np.asarray(points, dtype=np.float64)
+    at = np.arange(0, len(x) - frames + 1, step)
+    if not len(at):
+        return np.zeros((0, x[0].size * waves))
+    pieces = np.stack([x[t : t + frames].reshape(frames, -1) for t in at])
+    return dct(pieces, axis=1, norm="ortho")[:, :waves].reshape(len(at), -1) / np.sqrt(frames * x.shape[1])
+
+
+def real_distance(predictions, references) -> float:
+    """Lists of [T,P,3]: 2-Wasserstein distance between Gaussians fitted to the pieces of both sides, in the unit of the points."""
+    a, b = (np.concatenate([motion_pieces(x) for x in side]) for side in (predictions, references))
+    if min(len(a), len(b)) < 2:
+        raise ValueError("no clip is long enough")
+    return float(np.sqrt(max(frechet_distance(a, b), 0.0)))
+
+
+def _real_distance(part: str) -> Callable:
+    """arms: elbows and wrists around their mean place in the clip, for no sentence tells where a signer sits and how high they
+    hold their hands; fingers: the ten finger tips, seen from the palm"""
+    from slp.evaluation.smplx_fk import UPPER_BODY_IDX
+
+    at = [list(UPPER_BODY_IDX).index(j) for j in (18, 19, 20, 21)] if part == "arms" else [21 * h + f for h in (0, 1) for f in (4, 8, 12, 16, 20)]
+
+    def points(person):
+        x = person[0][part][:, at]
+        return x - x.mean(0) if part == "arms" else x
+
+    def fn(preds, targets) -> float:
+        return 100 * real_distance([points(p) for p in _persons(preds)], [points(t) for t in _persons(targets)])
+    fn.__name__ = f"real_distance_{part}"
+    return fn
+
+
 def _movement(part: str) -> Callable:
     def way(person, side):
         return movement_within(person[2][:, side : side + 1] if part == "wrists" else person[0]["fingers"][:, 21 * side : 21 * side + 21])
@@ -883,6 +925,7 @@ part_error_all = _companion("part", None, "part_error_all")
 nearness_body, nearness_arms, nearness_hands = (_companion("near", i, f"nearness_{k}") for i, k in enumerate(VIEWS))
 movement_wrists, movement_fingers = _movement("wrists"), _movement("fingers")
 grid_locked_arms, grid_locked_palms, grid_locked_fingers = (_grid_locked(k) for k in PARTS)
+real_distance_arms, real_distance_fingers = _real_distance("arms"), _real_distance("fingers")
 
 
 METRICS: dict[str, Callable] = {
@@ -919,4 +962,6 @@ METRICS: dict[str, Callable] = {
     "grid_locked_arms": grid_locked_arms,
     "grid_locked_palms": grid_locked_palms,
     "grid_locked_fingers": grid_locked_fingers,
+    "real_distance_arms": real_distance_arms,
+    "real_distance_fingers": real_distance_fingers,
 }

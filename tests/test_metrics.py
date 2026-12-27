@@ -412,6 +412,26 @@ def test_a_beat_on_the_frame_grid_is_found_and_other_movement_is_not():
         grid_locked([free[0][:12]])
 
 
+def test_averages_are_near_every_clip_but_far_from_real_motion():
+    from scipy.ndimage import gaussian_filter1d
+
+    from slp.evaluation.metrics import motion_pieces, real_distance
+
+    rng = np.random.default_rng(0)
+    real, more = ([gaussian_filter1d(rng.normal(size=(int(n), 4, 3)), 5, axis=0) for n in rng.integers(60, 120, size=150)] for _ in range(2))
+    floor = real_distance(more, real)
+    assert real_distance(real[::-1], real) == pytest.approx(0, abs=1e-3)  # the same clips for other sentences
+    half, still = [0.5 * x for x in more], [0 * x for x in more]
+    spread = np.sqrt(np.mean([np.square(motion_pieces(x)).sum(1).mean() for x in real]))
+    assert floor < 0.35 * spread and real_distance(half, real) == pytest.approx(0.5 * spread, rel=0.15) and real_distance(still, real) == pytest.approx(spread, rel=0.05)
+    shaking = [x + 0.1 * spread * (-1.0) ** np.arange(len(x))[:, None, None] for x in more]  # to and fro from frame to frame
+    assert real_distance(shaking, real) == pytest.approx(floor, rel=0.02)
+    piece = motion_pieces(real[0] + 1.0) - motion_pieces(real[0])
+    assert np.square(piece).sum(1) == pytest.approx(3)  # moved by (1, 1, 1): squared distance 3 per joint
+    with pytest.raises(ValueError):
+        real_distance([real[0][:20]], real)
+
+
 @pytest.mark.skipif(not _has_smplx(), reason="licensed SMPL-X model / SOKE stats not available")
 def test_companion_metrics_end_to_end():
     from slp.evaluation import evaluate
@@ -428,3 +448,7 @@ def test_companion_metrics_end_to_end():
     assert list(more.values()) == pytest.approx([1, 1])
     long = [np.tile(rng.normal(scale=0.3, size=(16, 133)), (4, 1)).astype(np.float32)] * 2
     assert all(v > 95 for v in evaluate(long, long, ["grid_locked_arms", "grid_locked_palms", "grid_locked_fingers"]).values())
+    free = [np.cumsum(rng.normal(scale=0.03, size=(60, 133)), 0).astype(np.float32) for _ in range(12)]
+    near = evaluate(free, free, ["real_distance_arms", "real_distance_fingers"])
+    calm = evaluate([x.mean(0) + 0.5 * (x - x.mean(0)) for x in free], free, ["real_distance_arms", "real_distance_fingers"])
+    assert max(near.values()) < 0.1 and min(calm.values()) > 0.1
