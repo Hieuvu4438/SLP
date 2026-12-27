@@ -248,17 +248,21 @@ Báo cáo đầy đủ, bảng so với các paper và ảnh: `methods/sign_resi
 
 ## 3.8c Sai số không phụ thuộc độ dài (27/12, validation, 1 seed)
 
-DTW-JPE cộng dồn theo đường nên clip ngắn được lợi. Bảng dưới lấy đúng đường DTW đó nhưng chia cho số cặp khung, ra xăng-ti-mét trên mỗi cặp (`audit/per_pair.py`; How2Sign 600 clip mà mọi hệ đều có đầu ra).
+DTW-JPE cộng dồn theo đường nên clip ngắn được lợi. Bảng dưới lấy đúng đường DTW đó nhưng chia cho số cặp khung, ra xăng-ti-mét trên mỗi cặp (`audit/per_pair.py`; How2Sign: 1.717 clip mà mọi hệ đều có đầu ra; làm lại ngày 28/12, trước đó là 600 clip).
 
 | | PHOENIX: độ dài | Body / Hand, cm | CSL: độ dài | Body / Hand, cm | How2Sign: độ dài | Body / Hand, cm |
 |---|---:|---:|---:|---:|---:|---:|
-| `residual` | 1,015 | 3,94 / 4,72 | 0,969 | 3,69 / 4,40 | 1,012 | 4,02 / 5,15 |
-| V23 | 1,015 | 3,97 / 4,73 | 0,969 | 3,71 / 4,59 | 1,012 | 4,08 / 5,28 |
-| SignNMFlow (nhóm chạy lại) | 0,991 | 4,43 / 5,41 | 0,892 | 4,18 / 5,00 | 0,964 | 4,82 / 6,59 |
-| MaDiS (đầu ra phát hành) | 0,989 | 4,55 / 5,56 | 0,816 | 4,37 / 5,43 | 0,651 | 4,70 / 6,65 |
+| Pilot A (`draft53` + vận chuyển 0,7 Hz) | 1,015 | 3,88 / 5,00 | 0,969 | 3,77 / 4,59 | 0,990 | 3,94 / 5,46 |
+| `residual` | 1,015 | 3,94 / 4,72 | 0,969 | 3,69 / 4,40 | 0,990 | 4,01 / 5,12 |
+| V23 | 1,015 | 3,97 / 4,73 | 0,969 | 3,71 / 4,59 | 0,990 | 4,07 / 5,24 |
+| SignNMFlow (nhóm chạy lại) | 0,991 | 4,43 / 5,41 | 0,892 | 4,18 / 5,00 | 0,943 | 4,85 / 6,58 |
+| MaDiS (đầu ra phát hành) | 0,989 | 4,55 / 5,56 | 0,816 | 4,37 / 5,43 | 0,635 | 4,70 / 6,62 |
+| Đứng yên ở tư thế trung bình, đúng độ dài thật (oracle) | 1,000 | 4,57 / 7,29 | 1,000 | 5,35 / 7,94 | 1,000 | 4,15 / 7,03 |
 
 - So với MaDiS và SignNMFlow, `residual` hơn 0,49–0,80 cm ở Body và 0,59–1,49 cm ở Hand; mọi khoảng tin cậy đều cách xa 0. Trên How2Sign, lợi thế Hand trước MaDiS theo DTW-JPE là 0,68, nhưng clip MaDiS chỉ dài 0,65 lần thật; tính trên mỗi cặp khung là 1,49 cm.
 - So với V23: CSL Hand hơn 0,18, How2Sign Hand hơn 0,13 cm; PHOENIX không khác.
+- Pilot A hơn `residual` ở Body trên PHOENIX và How2Sign, kém ở Hand trên cả ba bộ (0,18–0,35 cm): đó là giá của chuyển động thật hơn (FGD 211 → 46 trên How2Sign). CSL của pilot A là lịch học cũ `draft`.
+- **Đứng yên** kém mọi bản của ta ở cả hai cột khi tính theo cặp khung, dù tổng DTW-JPE Body của nó thấp nhất trên How2Sign. Body của How2Sign cũng chỉ cách ta 0,2 cm: cột này gần như không đo được nội dung.
 - Không có SEEL vì họ chưa công bố đầu ra.
 - Kéo hai hệ kia về đúng độ dài của ta rồi chấm DTW-JPE như thường cho cùng kết luận: SignNMFlow kém 0,52/0,88 (PHOENIX), 0,64/0,85 (CSL), 1,17/2,03 (How2Sign); MaDiS kém 0,56/0,87, 0,89/1,35, 1,22/1,98.
 - Biết trước độ dài thật của từng clip (oracle) giúp `residual` thêm 0,09/0,08 trên PHOENIX, 0/0 trên CSL, 0,16/0,05 trên How2Sign.
