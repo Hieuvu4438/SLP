@@ -2404,3 +2404,40 @@ Cùng pha 1 (`form1_a`), chỉ khác loss của pha 2; z như thường:
 - Thấp hơn `form1_a_s1` ≥ 0,010: làm tiếp pha 2 và chấm. Dưới 0,005: bỏ. Ở giữa: chấm bản phác bằng DTW rồi quyết.
 
 **Phép thử 2 (sau pha 2):** nhận vào công thức nếu trên PHOENIX **và** How2Sign: Body hoặc Hand giảm ≥ 0,05 và cột kia không tăng quá 0,02; nội dung không giảm quá 0,5 điểm (How2Sign: Uni-Sign không giảm quá 0,02); biên độ bên trong clip không giảm quá 0,03. Trên CSL không xấu hơn quá 0,02 ở mỗi cột.
+
+**Vòng 68, bản không phê bình (`form1e_s1`, 13:00).** PHOENIX 4,478 / 6,136 (Body thấp nhất từ trước tới nay), nhưng hình học / bộ đọc 31,6 / 32,0, biên độ bên trong clip 0,48 / 0,47, FGD 273,7. Đây là "thắng nhờ đứng yên", không dùng làm hàng chính. Ghép tần số (`fast_part.py`): lấy phần chậm hơn 1 Hz của thân và tay từ bản này, phần nhanh và ngón tay từ bản phê bình 0,5: 4,529 / 6,382, 36,0 / 36,3, FGD 128,5. Phần *chậm* của tay tốn 0,18 Body mà chỉ thêm 20 điểm FGD và không thêm nội dung.
+
+**Nội dung mất ở tầng nào? (PHOENIX, seed 1, 13:15–13:50; `score.py … forms|bare|own`)**
+
+| Tầng | Body | Hand | Hình học / bộ đọc | Biên độ cả clip |
+|---|---:|---:|---:|---:|
+| Pha 1: dáng ký hiệu trải lên khung giờ | 4,570 | 6,634 | 33,1 / 32,3 | 0,47 / 0,42 |
+| Pha 1: bản phác | 4,495 | 6,485 | 32,2 / 31,7 | 0,53 / 0,51 |
+| Pha 1: sau flow | 5,263 | 7,047 | **20,5 / 21,7** | 0,82 / 0,84 |
+| Pha 2, phê bình 0,5: bản phác | 4,581 | 6,439 | 37,4 / 36,9 | 0,65 / 0,59 |
+| Pha 2, phê bình 0,5: sau flow | 4,705 | 6,469 | 36,7 / 37,4 | 0,78 / 0,76 |
+| *PRR, chưa vận chuyển, không kéo biên độ* | *4,454* | *6,291* | *40,4 / 41,0* | *0,61 / 0,56* |
+
+- Nội dung được quyết định ở *bản phác*. Flow của pha 1 làm mất hơn một phần ba, vì nó được nhìn cả bản phác lẫn trạng thái của Qwen nên học cách *rút một mẫu* cho câu, chứ không vận chuyển bản phác.
+- PRR đã gặp đúng lỗi này (docs/slp_redesign, 3.10) và sửa bằng cách không cho flow biết gì ngoài trạng thái của chính nó. PMRF cũng làm vậy. Bản `split` của vòng 12 chưa phải phép thử đó: flow vẫn được nhìn bản phác.
+- **Hỏi rõ hơn thường lệ** trên PHOENIX rẻ: bản chỉ học sai số, z = 3: 4,504 / 6,151, 34,7 / 34,9 (+3 điểm, giá +0,026 / +0,015). Bản phê bình: `least3` 4,785 / 6,550, 38,9 / 38,7; z = 3 4,781 / 6,546, 38,5 / 38,3; `usual+1.5` 4,775 / 6,544, **40,3 / 40,1**.
+
+**Vòng 69, bản phác sau pha 1 khi mạng được báo ai ký (`form1w_a_s1`, 13:37–13:51).** Loss trên clip để riêng (70 % clip được báo đúng người) 0,929 → 0,871. Bản phác trên validation:
+
+| | Body | Hand | Hình học / bộ đọc |
+|---|---:|---:|---:|
+| Không báo người ký (`form1_a_s1`), z như thường / z = 3 | 4,495 / 4,527 | 6,485 / 6,467 | 32,2 / 31,7; 35,3 / 35,5 |
+| Có báo lúc train, sinh với "không ai" | 4,489 | 6,449 | 33,0 / 33,0 |
+| Có báo lúc train, trung bình chín người, z như thường / z = 3 | 4,472 / 4,495 | 6,451 / 6,447 | 33,0 / 33,1; 36,4 / **37,9** |
+
+Lợi ở mọi cột nhưng nhỏ: Body −0,02…−0,03, Hand −0,02…−0,03, nội dung +1…+2.
+
+## Vòng 70. Flow chỉ được vận chuyển, không được lấy mẫu (viết 27/12, 13:57, trước khi có số)
+
+**Giả thuyết.** Flow thấy bản phác hoặc câu thì học phân bố *có điều kiện*: mỗi lần chạy là một mẫu, sai số bình phương gấp đôi trung bình. Flow chỉ thấy trạng thái của chính nó thì chỉ học được đường ngắn từ phân bố các bản ước lượng tới phân bố chuyển động thật; nội dung đã có trong bản ước lượng được giữ.
+**Phép thử (`audit/carry.py`).** Lấy `form1e_s1` (chỉ học sai số) làm bộ ước lượng, giữ nguyên. Train riêng một flow nhỏ bốn luồng, cửa sổ ±8 token, 4.000 bước, trên cặp (bản ước lượng, latent thật) của các clip train. Đối chứng `told=1`: cùng mạng nhưng được nhìn bản ước lượng. Biến thể: nhiễu 0,1 thay 0,3; hỏi z = như thường + 1,5. Thân và tay lấy cả đường, hoặc chỉ phần nhanh hơn 0,5 / 1 / 2 Hz.
+**Quy tắc.** So với mạng phê bình 0,5 trên cùng bộ ước lượng (4,705 / 6,469; 36,7 / 37,4; FGD 108; biên độ bên trong 0,77 / 0,77):
+- Vận chuyển *thay* phê bình nếu có một mốc tần số mà Body và Hand không cao hơn, FGD ≤ 108 và nội dung ≥ 36. Mốc phải dùng chung cho cả ba bộ.
+- Cơ chế chỉ được nói là đúng nếu bản đối chứng `told=1` mất ít nhất 3 điểm nội dung so với bản không được nhìn, ở cùng cách đọc.
+- Biên độ bên trong clip dưới 0,70 thì chưa đủ để làm hàng chính, dù các cột khác tốt.
+- Đạt trên PHOENIX thì thử trên CSL với `form1`, so với "nửa phần phê bình" (5,276 / 6,905; FGD 25,3) và phê bình 0,5 (5,422 / 7,115; 19,6).

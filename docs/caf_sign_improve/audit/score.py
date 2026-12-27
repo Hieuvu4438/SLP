@@ -23,10 +23,12 @@ path = Path(f"outputs/caf_improve/ckpt/{c}/{run}.pt")
 dev = "cuda" if torch.cuda.is_available() else "cpu"
 g = Generator(path, dev) if path.exists() else Generator(f"outputs/caf_improve/ckpt/all/{run}.pt", dev, corpus=c)  # a network of all corpora
 plans, who = None, {}
-if kind.startswith("crowd"):
-    who = dict(zip(("crowd", "together"), map(int, kind[5:].split("x"))))
-if kind == "bare":
-    who = dict(bare=True)
+if kind.startswith("crowd"):  # "crowd9bare": the mean draft of nine signers, without the flow
+    who = dict(zip(("crowd", "together"), map(int, kind[5:].removesuffix("bare").split("x"))))
+if kind.endswith("bare") or kind == "forms":
+    who["bare"] = True
+if kind == "forms":  # the forms of the signs on the time line, before the language model makes a draft of them
+    g.net.draft = lambda *q: (None, q[-1])
 if g.planned:
     plans = json.load(open(f"outputs/caf_improve/plans/{c}.json"))["val"]
     if kind in ("oracle", "glossplan", "core"):  # the true signs, or those of a planner that learned from glosses, in the names of the network, see oracle_plan.py; diagnosis only
