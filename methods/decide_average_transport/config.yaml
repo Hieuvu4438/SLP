@@ -20,9 +20,9 @@ method:
   again: false                 # with `trained`: learn the transport (again) for the renderer of that run
   debug_limit: null            # first N training clips, for smoke runs
 
-  told:                        # what the sentence cannot say, measured in the training clip
-    evidence: true             # how clearly every sign is signed; a new sentence asks for signs as clear as where they are really signed
-    manner: 8                  # posture (so many principal components), amplitude and speed of the clip; a new sentence asks for the average. 0 = not told
+  told:                        # what the sentence cannot say, told in training
+    evidence: true             # how clearly every sign is signed in the clip; a new sentence asks for signs as clear as where they are really signed
+    signer: true               # who signs
 
   renderer:
     width: 512
@@ -40,7 +40,7 @@ method:
     predicted_plans: 0.5       # share of training clips rendered from the plan of a planner that has not seen them, if there is one
     least: 5                   # signs in fewer training clips have no entry of their own, only their meaning
     hide_name: 0.15            # share of the entries hidden in training, so that the meaning is learned
-    hide_manner: 0.15
+    hide_signer: 0.15
     hide_word: 0.1
     weights: {pose: 1.0, joint: 1.0, choice: 1.0, speed: 1.0, state: 0.1, shape: 0.2, duration: 0.2}
 
@@ -61,8 +61,9 @@ method:
 
   decode:
     clear: true                # clear signs are asked for | false = as clear as they are on average
+    signer: mean               # mean over all training signers, with the amplitude of one of them | draw = one signer for every sentence
     shape: 0.7                 # fingers: this share from one real hand shape, the rest from the rendered mean
-    law: true                  # every shape is chosen as often as real signers show it; false = the likeliest shape in every frame
+    choose: law                # which shape: law = right most often among all choices that show every shape as often as real signers do | top = the likeliest | draw = by the probabilities, one draw per sign
     cut: law                   # probability above which a hand is shown as out of sight: law = so that this is as frequent as in real clips; null = mix by probability
     steps: 25                  # of the transport; 0 = the rendering as it is
     hold: 0.7                  # Hz: slower movement of trunk and arms stays as rendered; null = all is transported

@@ -8,12 +8,12 @@ import pytest
 import torch
 
 from methods.decide_average_transport import method as M
-from methods.decide_average_transport.clips import END, START, Clips, buckets, manner_of
+from methods.decide_average_transport.clips import END, START, Clips, buckets, signers
 from methods.decide_average_transport.hands import HandShapes, prices
 from methods.decide_average_transport.layers import slower
 from methods.decide_average_transport.length import ClipLength
 from methods.decide_average_transport.losses import JOINT, render_losses
-from methods.decide_average_transport.renderer import ARM, LEFT, POSE, RIGHT, Renderer, export, layout, settle
+from methods.decide_average_transport.renderer import ARM, LEFT, POSE, RIGHT, Renderer, export, layout, restore, settle
 from methods.decide_average_transport.transport import PARTS, Transport, carry, levels, meeting, spread, to_time_line
 from methods.decide_average_transport.warping import warping_path
 from slp.data import Split
@@ -34,7 +34,7 @@ def fake_joints(x):
 
 def clips(clear=None, least=1):
     rng, n = np.random.default_rng(0), [44, 60, 52, 48]
-    c = Clips([rng.normal(size=(k, POSE)).astype(np.float32) for k in n], ["a", "b", "c", "d"], fake_joints, lambda x: x, "cpu")
+    c = Clips([rng.normal(size=(k, POSE)).astype(np.float32) for k in n], ["a", "b", "c", "d"], ["Ann", "Bob", "Ann", "Ann"], fake_joints, lambda x: x, "cpu")
     c.set_items([[("A", 5, 20), ("B" if k != 60 else "C", 20, k - 6)] for k in n], clear, least)
     return c
 
@@ -81,38 +81,38 @@ def test_a_batch_keeps_signs_and_how_clear_they_are():
     assert sorted(np.concatenate([q for q, _ in zip(buckets(c, 2, np.random.default_rng(1)), range(2))]).tolist()) == [0, 1, 2, 3]
 
 
-def test_manner_is_the_posture_amplitude_and_speed_of_the_clip():
-    rng, t, x, twice, fast = np.random.default_rng(0), np.arange(80)[:, None], [], [], []
-    lean = rng.normal(size=60)
-    for k in range(60):  # one way of leaning, two amplitudes, two speeds
-        a, w = 1.0 + (k % 2), 0.2 * (1 + (k // 2) % 2)
-        x.append((np.linspace(1, 2, POSE) * lean[k] + a * np.sin(w * t + rng.uniform(0, 6, POSE))).astype(np.float32))
-        twice.append(k % 2), fast.append((k // 2) % 2)
-    c = Clips(x, ["a"] * 60, fake_joints, lambda v: v, "cpu")
-    m, kept = manner_of(c, 3)
-    assert m.shape == (60, 5) and torch.allclose(m.mean(0), torch.zeros(5), atol=1e-4) and torch.allclose(m.std(0), torch.ones(5), atol=1e-4)
-    assert abs(np.corrcoef(m[:, 0], lean)[0, 1]) > 0.99 and kept > 0.95
-    assert np.corrcoef(m[:, 3], twice)[0, 1] > 0.95 and np.corrcoef(m[:, 4], fast)[0, 1] > 0.6
+def test_signers_are_read_from_the_clip_names():
+    assert signers("csl", ["S000020_P0003_T00", "x"], "") == ["3".zfill(4), "?"] and signers("how2sign", ["-abc_12-5-rgb_front"], "") == ["5"]
+    c = clips()
+    assert c.signers == ["Ann", "Bob"] and c.share.tolist() == [0.75, 0.25] and c.batch(np.arange(4), np.random.default_rng(0))["signer"].tolist() == [0, 1, 0, 0]
 
 
-def test_what_is_told_changes_the_rendering_and_hidden_manner_does_not():
-    net = Renderer(5, 16, 4, 32, 2, 4, 0.0, 3)
+def test_what_is_told_changes_the_rendering():
+    net = Renderer(5, 16, 2, 32, 2, 4, 0.0, 3)
     torch.nn.init.normal_(net.item[-1].weight), torch.nn.init.normal_(net.post[-1].weight)
     for b in net.blocks:
         torch.nn.init.normal_(b.b.ad.weight, std=0.1)
     g, item, n = torch.tensor([[0, 1, 2]]), torch.ones(1, 3, dtype=torch.bool), torch.tensor([24])
     memory, meaning = net.read(torch.randn(1, 5, 16), torch.ones(1, 5, dtype=torch.bool), n, torch.rand(1, 1, 5))
-    m1, m2 = torch.randn(1, 4), torch.randn(1, 4)
 
-    def out(clear, manner, told, guess=0.0):
-        s = net.signing(manner, torch.tensor([told]))
+    def out(clear, who, guess=0.0):
+        s = torch.tensor([who])
         h, ld = net.encode(g, torch.full((1, 3), clear), torch.full((1, 3), guess), item, s, meaning)
         return net.split(net(h, *layout(0 * ld, item, n, 24), s, memory))
 
-    y, shape = out(0.5, m1, 1.0)
-    assert y.shape == (1, 24, POSE + 26) and shape.shape == (1, 24, 2, 3)
-    assert not torch.allclose(y, out(0.9, m1, 1.0)[0]) and not torch.allclose(y, out(0.5, m2, 1.0)[0]) and not torch.allclose(y, out(0.5, m1, 1.0, 1.0)[0])
-    assert torch.equal(out(0.5, m1, 0.0)[0], out(0.5, m2, 0.0)[0])
+    y, shape = out(0.5, 0)
+    assert y.shape == (1, 24, POSE + 26) and shape.shape == (1, 24, 2, 3) and net.hidden == 2
+    assert not torch.allclose(y, out(0.9, 0)[0]) and not torch.allclose(y, out(0.5, 1)[0]) and not torch.allclose(y, out(0.5, 0, 1.0)[0])
+
+
+def test_the_mean_over_signers_keeps_the_amplitude_of_one():
+    t, mask = torch.arange(40.0)[None, :, None], torch.arange(40)[None] < 36
+    a, b = torch.sin(t / 3).expand(1, 40, POSE + 26), torch.cos(t / 3).expand(1, 40, POSE + 26) + 1.0
+    y, m = restore([a, b], [0.5, 0.5], mask), 0.5 * a + 0.5 * b
+    sd = lambda x: x[0, :36, 0].std(correction=0)  # noqa: E731
+    assert sd(y) == pytest.approx(float((0.5 * sd(a) ** 2 + 0.5 * sd(b) ** 2).sqrt()), rel=1e-4) and sd(m) < 0.8 * sd(y)
+    assert torch.allclose(y[0, :36].mean(0), m[0, :36].mean(0), atol=1e-5) and torch.equal(y[..., POSE : POSE + 2], m[..., POSE : POSE + 2])
+    assert torch.equal(restore([a], [1.0], mask), a)
 
 
 def test_settle_and_export_follow_the_state():
@@ -192,22 +192,23 @@ def test_hand_shapes_are_found_and_chosen():
     k = h.classes(x)
     for s in (0, 1):
         assert len({(int(a), int(b)) for a, b in zip(true, k[:, s])}) == 3
-    score = torch.zeros(1, 40, 2, 3)
-    score[0, :20, :, 0], score[0, 20:, :, 1] = 2.0, 2.0
-    f = h.fingers(score, torch.ones(1, 40, 2, dtype=torch.bool))[0]
+    shape = (torch.arange(40) >= 20).long()[None, :, None].expand(1, 40, 2)
+    f = h.fingers(shape, torch.ones(1, 40, 2, dtype=torch.bool))[0]
     assert torch.allclose(f[:16], torch.cat((h.pose[0, 0], h.pose[1, 0])).expand(16, -1)) and torch.allclose(f[24:], torch.cat((h.pose[0, 1], h.pose[1, 1])).expand(16, -1))
 
 
-def test_choices_come_up_as_often_as_they_should_and_lose_little():
+def test_choices_come_up_as_often_as_they_should_and_are_right_most_often():
     gen = torch.Generator().manual_seed(0)
     share = torch.tensor([0.5, 0.3, 0.15, 0.05])
     true = torch.multinomial(share, 20000, replacement=True, generator=gen)
-    score = (0.6 * torch.nn.functional.one_hot(true, 4) + share.log() + 0.3 * torch.randn(20000, 4, generator=gen)).log_softmax(-1)
+    p = (0.6 * torch.nn.functional.one_hot(true, 4) + share.log() + 0.3 * torch.randn(20000, 4, generator=gen)).softmax(-1)
     often = lambda k: torch.bincount(k, minlength=4) / len(k)  # noqa: E731
-    first, fair = score.argmax(-1), (score - prices(score, share)).argmax(-1)
-    assert often(first)[0] > 0.7 and torch.allclose(often(fair), share, atol=0.01)  # the likeliest class alone is nearly always the frequent one
-    other = fair[torch.randperm(20000, generator=gen)]  # the same shares without looking
-    assert score.gather(1, fair[:, None]).mean() > score.gather(1, other[:, None]).mean() and (fair == true).float().mean() > (other == true).float().mean() + 0.05
+    first, fair = p.argmax(-1), (p - prices(p, share)).argmax(-1)
+    assert often(first)[0] > 0.7 and torch.allclose(often(fair), share, atol=0.005)  # the likeliest class alone is nearly always the frequent one
+    by_log = (p.log() - prices(p.log(), share)).argmax(-1)  # the same shares with another aim
+    other = fair[torch.randperm(20000, generator=gen)]  # and without looking
+    gain = lambda k: float(p.gather(1, k[:, None]).mean())  # noqa: E731
+    assert gain(first) > gain(fair) >= gain(by_log) - 1e-4 and gain(fair) > gain(other) + 0.02
 
 
 class Words:
@@ -230,18 +231,18 @@ class Words:
         return t, torch.ones(len(texts), 5, dtype=torch.bool), own
 
 
-HP = dict(device="cpu", language_model="", plans=".", trained=None, again=False, debug_limit=None, told=dict(evidence=True, manner=2),
-          renderer=dict(width=32, layers=1, heads=4, dropout=0.0, shapes=3, read=True, steps=4, passes=0, batch=2, lr=1e-3, warmup=1, average=0.5, predicted_plans=0.5, least=1, hide_name=0.1, hide_manner=0.1, hide_word=0.1,
+HP = dict(device="cpu", language_model="", plans=".", trained=None, again=False, debug_limit=None, told=dict(evidence=True, signer=True),
+          renderer=dict(width=32, layers=1, heads=4, dropout=0.0, shapes=3, read=True, steps=4, passes=0, batch=2, lr=1e-3, warmup=1, average=0.5, predicted_plans=0.5, least=1, hide_name=0.1, hide_signer=0.1, hide_word=0.1,
                         weights=dict(pose=1.0, joint=1.0, choice=1.0, speed=1.0, state=0.1, shape=0.2, duration=0.2)),
           transport=dict(folds=2, steady=0.24, start=0.2, width=32, heads=4, window=8, layers=1, steps=3, batch=2, lr=1e-3, warmup=1, second=0.25, weights=dict(pose=1.0, joint=1.0, speed=1.0)),
-          decode=dict(clear=True, shape=0.7, law=True, cut="law", steps=3, hold=0.7, meet=[0.12, 0.22], seed=0, batch=2))
+          decode=dict(clear=True, signer="mean", shape=0.7, choose="law", cut="law", steps=3, hold=0.7, meet=[0.12, 0.22], seed=0, batch=2))
 
 
 @pytest.fixture
 def run(tmp_path, monkeypatch):
     """the whole method on six clips, with stand-ins for the kinematics and the language model"""
     rng = np.random.default_rng(0)
-    names, texts = [f"c{k}" for k in range(6)], ["a", "b", "c", "d", "a", "b"]
+    names, texts = [f"c{k}-{k % 2}-rgb" for k in range(6)], ["a", "b", "c", "d", "a", "b"]
     plan = {n: [["A", 0.1, 0.5], ["B", 0.5, 0.9]] for n in names}
     (tmp_path / "plans.json").write_text(json.dumps(dict(train=plan, unseen=dict(a=["B", "A"]), val=[["A"], ["Z", "B"], []])))
     (tmp_path / "evidence.json").write_text(json.dumps({n: [3.0, -1.0] if k % 2 else [2.5, 4.0] for k, n in enumerate(names)}))
@@ -254,7 +255,7 @@ def run(tmp_path, monkeypatch):
         d = tmp_path / f"run{len(list(tmp_path.glob('run*')))}"
         (d / "checkpoints").mkdir(parents=True)
         m = object.__new__(M.Method)
-        cfg = dict(data=dict(source="toy"), method=HP | kw)
+        cfg = dict(data=dict(source="toy", root="."), method=HP | kw)
         m.cfg, m.hparams, m.ctx = cfg, cfg["method"], SimpleNamespace(seed=0, logger=SimpleNamespace(info=lambda s: None), log_metrics=lambda *a, **k: None, run_dir=d, ckpt_dir=d / "checkpoints")
         return m
 
@@ -276,11 +277,11 @@ def test_the_whole_method_runs_and_a_checkpoint_repeats_it(run):
     again.fit(train, val)
     for a, b in zip(out, again.predict(val.inputs)):
         assert np.allclose(a, b, atol=1e-5)
-    more = make(trained=str(m.ctx.run_dir.relative_to(M.PROJECT_ROOT)), again=True)
+    more = make(trained=str(m.ctx.run_dir.relative_to(M.PROJECT_ROOT)), again=True, transport=HP["transport"] | dict(start=0.4))
     more.fit(train, val)
-    a, b = (next(v.renderer.post[-1].parameters()) for v in (m, more))
-    c, d = (next(v.transport.streams[0].out[-1].parameters()) for v in (m, more))
-    assert torch.equal(a, b) and not torch.equal(c, d) and more.vocab == m.vocab
+    same = lambda a, b: all(torch.equal(p, q) for p, q in zip(a.parameters(), b.parameters(), strict=True))  # noqa: E731
+    assert same(m.renderer, more.renderer) and more.vocab == m.vocab  # only the transport is learned again, with the same folds
+    assert len(m.folds) == len(more.folds) == 2 and all(same(a, b) for a, b in zip(m.folds, more.folds)) and not same(m.transport, more.transport)
     none = make(trained=str(m.ctx.run_dir.relative_to(M.PROJECT_ROOT)), decode=HP["decode"] | dict(steps=0))
     none.fit(train, val)
     assert [len(y) for y in none.predict(val.inputs)] == [len(y) for y in out]
@@ -288,8 +289,8 @@ def test_the_whole_method_runs_and_a_checkpoint_repeats_it(run):
 
 def test_the_ablations_run(run):
     make, train, val = run
-    plain = HP["decode"] | dict(shape=0.0, law=False, clear=False, cut=None, meet=None, hold=None)
-    for kw in (dict(told=dict(evidence=False, manner=0), transport=None), dict(renderer=HP["renderer"] | dict(read=False), transport=None, decode=plain)):
+    plain = HP["decode"] | dict(shape=0.0, choose="draw", signer="draw", clear=False, cut=None, meet=None, hold=None)
+    for kw in (dict(told=dict(evidence=False, signer=False), transport=None), dict(renderer=HP["renderer"] | dict(read=False), transport=None, decode=plain)):
         m = make(**kw)
         m.fit(train, val)
         assert len(m.predict(val.inputs)) == 3 and m.transport is None

@@ -10,8 +10,8 @@ Text → SMPL-X sign motion, gloss-free. A sentence leaves much of its signing o
 | What the sentence does not say | Treatment |
 |---|---|
 | how clearly every word is signed | told in training (cross-fitted evidence), asked for when generating |
-| posture, amplitude and speed of the signer | told in training (measured in the clip), the average is asked for |
-| hand shape, arm raised or at rest | decided |
+| who signs: posture, amplitude, speed | told in training (name of the signer), the mean over all training signers is shown, with the amplitude of one |
+| hand shape, arm raised or at rest | decided, every choice as often as in real signing |
 | fast movement | given back by a flow that is told nothing about the sentence |
 | where the hands are held (slow part) | kept from the rendering |
 
@@ -31,9 +31,9 @@ python scripts/run.py --method decide_average_transport --data phoenix_smplx --n
 
 | File | What |
 |---|---|
-| `clips.py` | training clips as flat tensors, batches, the manner of signing of a clip |
-| `renderer.py` | planned signs → motion on a frame-aligned time line; decisions about the arms |
-| `hands.py` | 64 real hand shapes per hand, and the choice among them |
+| `clips.py` | training clips as flat tensors, batches, signers |
+| `renderer.py` | planned signs → motion on a frame-aligned time line; mean over signers; decisions about the arms |
+| `hands.py` | 64 real hand shapes per hand, and the choice among them (`prices`: every shape as often as real signers show it) |
 | `transport.py` | blind flow from renderings to real motion, slow part held |
 | `losses.py`, `warping.py` | errors along the warping path of the benchmark |
 | `length.py` | clip length from the sentence |

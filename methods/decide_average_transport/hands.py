@@ -3,10 +3,11 @@
 The mean of two hand shapes is a half-open hand that nobody signs with. So the renderer also gives, for every frame and
 hand, the probability of each class of a code book of real hands, and one class is shown.
 
-If this is always the likeliest class, frequent shapes come up too often, and the hands are not those of real signing. The choice
-here has the largest total log-probability among all that show every shape as often as real signers do: an optimal transport from
-frames to shapes. Its dual is one price per shape, `prices`, found once on renderings of training sentences; afterwards every
-frame takes the best shape after its price.
+Always the likeliest class is right most often, but frequent shapes then come up too often, and the hands are not those of real
+signing. The choice here is right most often among all that show every shape as often as real signers do: an optimal transport from
+frames to shapes with the probability as gain, which is for a class what the transport of the mean is for a movement. Its dual is
+one price per shape, `prices`, found once on renderings of training sentences; afterwards every frame takes the shape whose
+probability is best after its price.
 """
 
 from __future__ import annotations
@@ -18,14 +19,17 @@ from .layers import smooth
 from .renderer import LEFT, RIGHT
 
 
-def prices(score: Tensor, share: Tensor, rounds: int = 400) -> Tensor:
-    """score [N,K] log-probabilities, share [K] how often every class has to be chosen -> price [K] with which argmax(score - price)
-    does so"""
-    price, own = torch.zeros_like(share), score.float()
+def prices(gain: Tensor, share: Tensor, rounds: int = 600) -> Tensor:
+    """gain [N,K] of every class in every frame, share [K] how often each has to be chosen -> price [K]: argmax(gain - price) chooses them
+    so often, and no other choice with these shares has a larger total gain"""
+    top = gain.topk(2).values
+    rate, price, best, off = (top[:, 0] - top[:, 1]).mean(), torch.zeros_like(share), None, 9.0
     for it in range(rounds):
-        now = torch.bincount((own - price).argmax(-1), minlength=len(share)) / len(own)
-        price += 0.5 / (1 + it / 40) * ((now + 1e-4) / (share + 1e-4)).log()
-    return price - price.mean()
+        now = torch.bincount((gain - price).argmax(-1), minlength=len(share)) / len(gain)
+        if (d := float((now - share).abs().sum())) < off:
+            best, off = price.clone(), d
+        price += rate / (1 + it / 40) * ((now + 1e-4) / (share + 1e-4)).log()
+    return best - best.mean()
 
 
 class HandShapes:
@@ -78,11 +82,9 @@ class HandShapes:
         """[N,133] -> [N,2]"""
         return torch.cat([self.fit_score(q).argmax(-1) for q in x.split(8192)])
 
-    def fingers(self, score: Tensor, seen: Tensor, price: Tensor | None = None) -> Tensor:
-        """score [B,T,2,K], price [2,K] -> finger channels [B,T,90] of the best class in every frame where the hand is seen [B,T,2],
-        else 0
+    def fingers(self, k: Tensor, seen: Tensor) -> Tensor:
+        """class of every frame and hand k [B,T,2] -> its finger channels [B,T,90] where the hand is seen [B,T,2], else 0
 
         The fingers move from shape to shape in about 5 frames.
         """
-        k = (score if price is None else score - price).argmax(-1)
         return torch.cat([smooth(smooth(self.pose[s][k[..., s]], seen[..., s], 5), seen[..., s], 3) for s in (0, 1)], -1)

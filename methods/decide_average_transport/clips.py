@@ -3,17 +3,30 @@
 from __future__ import annotations
 
 import copy
+import gzip
+import pickle
+import re
 from collections import Counter
+from pathlib import Path
 
 import numpy as np
 import torch
 from scipy.signal import butter, sosfiltfilt
 from torch import Tensor
 
-from .renderer import ARM
-
 START, END = "<s>", "</s>"
 FINGERS = (slice(30, 75), slice(75, 120))  # left, right
+
+
+def signers(corpus: str, names: list[str], root: str | Path) -> list[str]:
+    """signer of every TRAIN clip: from the training annotations (PHOENIX) or the clip name (CSL-Daily, How2Sign)"""
+    if corpus == "phoenix":
+        f = Path(root) / "phoenix14t.train"
+        with (gzip.open if f.read_bytes()[:2] == b"\x1f\x8b" else open)(f, "rb") as h:
+            who = {r["name"]: r["signer"] for r in pickle.load(h)}
+        return [who[n] for n in names]
+    found = [re.search(r"_P(\d+)_" if corpus == "csl" else r"-(\d+)-rgb", n) for n in names]
+    return [m.group(1) if m else "?" for m in found]
 
 
 def steady(x: np.ndarray, seen: np.ndarray, cut: float) -> np.ndarray:
@@ -35,9 +48,9 @@ def steady(x: np.ndarray, seen: np.ndarray, cut: float) -> np.ndarray:
 
 
 class Clips:
-    """x [N,133] normalised SOKE vectors, ok [N,2] hand found by the tracker, items = signs with their frames"""
+    """x [N,133] normalised SOKE vectors, ok [N,2] hand found by the tracker, items = signs with their frames, signer = who signs"""
 
-    def __init__(self, targets, texts: list[str], joints, unnormalise, device: str):
+    def __init__(self, targets, texts: list[str], who: list[str], joints, unnormalise, device: str):
         seqs = [np.asarray(t, np.float32) for t in targets]
         self.len = np.array([len(s) for s in seqs])
         self.off = np.r_[0, np.cumsum(self.len)]
@@ -45,7 +58,9 @@ class Clips:
         self.x = x.to(device)
         self.ok = torch.cat([unnormalise(self.x[s : s + 65536])[:, 30:120].reshape(-1, 2, 45).abs().amax(-1) >= 1e-5 for s in range(0, len(x), 65536)])
         self.texts, self.device, self.joints = texts, device, joints
-        self.manner = torch.zeros(len(seqs), 0, device=device)  # how every clip is signed, see `manner_of`
+        self.signers = sorted(set(who))
+        self.share = np.array([who.count(q) for q in self.signers], float) / len(who)
+        self.signer = torch.tensor([self.signers.index(q) for q in who], device=device)
         self.more: dict[str, Tensor] = {}  # further values per frame
         self.shape: Tensor | None = None  # class of the shape of both hands per frame [N,2]
 
@@ -58,7 +73,7 @@ class Clips:
     def moved(self, ids, x: list[Tensor], ok: list[Tensor], **more: list[Tensor]) -> Clips:
         """the sentences `ids` with other motion and further values per frame; no signs are kept"""
         c, join = copy.copy(self), lambda v: torch.cat(v).to(self.device)
-        c.texts, c.len, c.manner = [self.texts[i] for i in ids], np.array([len(v) for v in x]), self.manner[torch.as_tensor(np.asarray(ids), device=self.device)]
+        c.texts, c.len, c.signer = [self.texts[i] for i in ids], np.array([len(v) for v in x]), self.signer[torch.as_tensor(np.asarray(ids), device=self.device)]
         c.off, c.x, c.ok, c.shape = np.r_[0, np.cumsum(c.len)], join(x), join(ok), None
         c.more = {k: join(v) for k, v in more.items()}
         c.set_items([[("", 0, int(k))] for k in c.len], vocab=self.vocab)
@@ -104,39 +119,8 @@ class Clips:
         with torch.no_grad():
             body, hands = self.joints(x)
         return dict(g=self.g[i, :k], clear=self.clear[i, :k], item=item, a=(a * item).long(), e=(e * item).long(), own=own, mask=mask,
-                    frames=n, manner=self.manner[i], x=x, body=body, hands=hands, ok=self.ok[src], **dict(zip(self.more, more)),
+                    frames=n, signer=self.signer[i], x=x, body=body, hands=hands, ok=self.ok[src], **dict(zip(self.more, more)),
                     **({} if self.shape is None else dict(shape=self.shape[src])))
-
-
-@torch.no_grad()
-def manner_of(clips: Clips, parts: int = 8) -> tuple[Tensor, float]:
-    """how every training clip is signed, whatever it says [clips, parts + 2], mean 0 and variance 1, and the share of the mean
-    postures that `parts` numbers keep
-
-    The numbers: principal components of the mean pose of trunk and arms, an arm only while its hand is seen, without the first and
-    the last tenth of the clip; then log amplitude and log speed of the arms.
-    """
-    dev, x, arms = clips.x.device, clips.x[:, :30], [*ARM[0], *ARM[1]]
-    n, start = torch.as_tensor(clips.len, device=dev), torch.as_tensor(clips.off[:-1], device=dev)
-    own = torch.repeat_interleave(torch.arange(len(n), device=dev), n)  # the clip of every frame
-    t, edge = torch.arange(len(own), device=dev) - start[own], torch.where(n > 6, (n // 10).clamp_min(1), 0)
-    w = ((t >= edge[own]) & (t < (n - edge)[own])).float()[:, None].repeat(1, 30)
-    for side, ch in enumerate(ARM):
-        w[:, ch] *= clips.ok[:, side, None]
-
-    def total(v: Tensor, clip: Tensor = own) -> Tensor:
-        return torch.zeros(len(n), v.shape[1], device=dev).index_add_(0, clip, v)
-
-    frames = total(w)
-    posture = total(x * w) / frames.clamp_min(1)
-    far = (total((x - posture[own]) ** 2 * w) / frames.clamp_min(1))[:, arms].sum(1) / (frames[:, arms] >= 5).sum(1).clamp_min(1)
-    v = (w[1:] * w[:-1] * (own[1:] == own[:-1])[:, None])[:, arms]
-    fast = total((x[1:] - x[:-1])[:, arms].abs() * v, own[1:]).sum(1) / total(v, own[1:]).sum(1).clamp_min(1)
-    posture = torch.where(frames >= 5, posture, torch.nan)
-    posture = torch.where(posture.isnan(), posture.nanmean(0), posture)
-    u, s, _ = torch.linalg.svd(posture - posture.mean(0), full_matrices=False)
-    out = torch.cat((u[:, :parts], torch.stack((far.sqrt(), fast), 1).clamp_min(1e-3).log()), 1)
-    return (out - out.mean(0)) / out.std(0).clamp_min(1e-6), float((s[:parts] ** 2).sum() / (s**2).sum())
 
 
 def buckets(clips: Clips, size: int, rng: np.random.Generator, ids: np.ndarray | None = None):

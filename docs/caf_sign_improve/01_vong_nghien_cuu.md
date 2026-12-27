@@ -3122,3 +3122,33 @@ Hai phần ba khoảng cách nằm ở **ngón tay**. Đo tỉ lệ của 64 hì
 - FGD giảm 10,5 ở cả hai máy (cần 1,5), Hand −0,023, nội dung +1,9 / +1,3. Trước khi sửa, 27 % số khung chọn sai tỉ lệ ở mỗi tay (CSL 21–23 %).
 - **Quyết định: giữ đúng tỉ lệ là cách chọn mặc định của method mới.** Vẫn một hạt giống, giá tìm trên chính câu val (không nhìn clip thật); bản trong thư mục mới tìm giá trên câu train mà bộ vẽ chưa thấy.
 - Ý nghĩa cho luận điểm: quyết định rời rạc cũng là một phép vận chuyển. Chọn hình dễ nhất làm lệch phân bố giống như lấy trung bình làm co biên độ; trả lại phân bố không tốn sai số và không đổi nội dung.
+- Hình tay đúng (`parts.py`, P / T): 20,3 / 19,5 → 19,5 / 19,1 %, trong mức cho phép; sai số vị trí ngón 2,81 / 2,84 → 2,77 / 2,81 cm.
+
+**Phép thử 4b: trừ giá trên xác suất thay vì log xác suất (viết 27/12, 23:55, chưa thấy điểm).** Với ràng buộc "tỉ lệ đúng", lựa chọn *đúng nhiều nhất* là argmax(p − giá), vì tổng xác suất là số lần đúng kỳ vọng; argmax(log p − giá) tối ưu một thứ khác. Kiểm trên xác suất dự đoán của PHOENIX: xác suất trung bình của hình được chọn ,1218 / ,1500 (log) và ,1225 / ,1512 (xác suất), chênh rất nhỏ như dự đoán. *Quy tắc:* dùng bản xác suất trong method nếu trên PHOENIX và CSL không cột nào kém bản log quá 0,01 (Hand), 0,5 điểm (nội dung), 1 (FGD). Lý do chọn khi hoà: nó đúng là nghiệm tối ưu của bài toán đã phát biểu.
+
+**Kết quả phép thử 4b (28/12, 00:08).** Hoà ở mọi cột: PHOENIX 6,335 / 6,335 Hand, 46,4 / 45,8 và 46,0 / 46,1 % dấu, FGD 45,8 / 57,4 và 45,7 / 57,3; CSL 6,959 / 6,959, 42,5 / 42,9 và 43,0 / 42,9, FGD 19,0 / 22,3 và 19,0 / 22,2 (log / xác suất). Theo quy tắc, method dùng bản trừ giá trên xác suất. Code: `methods/decide_average_transport/hands.py::prices`.
+
+**Kết quả phép thử 3 (28/12, 00:04, `compact_phoenix_told_stats`, `exit 0`): trượt.** PHOENIX, một mạng, chưa vận chuyển, cùng hạt giống, cùng 4.000 bước.
+
+| | Body | Hand | Hình học / bộ đọc % | Biên độ T/P |
+|---|---:|---:|---:|---:|
+| Báo tên người ký, trung bình mọi người ký, trả lại biên độ | **4,548** | **6,247** | **45,4 / 45,0** | ,83 / ,72 |
+| Báo số đo của clip, hỏi mức trung bình | 4,667 | 6,402 | 43,1 / 43,7 | ,73 / ,70 |
+| … không báo gì lúc sinh (`_u`) | 4,603 | 6,296 | 44,6 / 44,1 | ,75 / ,71 |
+
+- Đúng giải thích cạnh tranh (i): tư thế trung bình của clip có phần do nội dung. Mạng dựa vào số được báo, nên lúc hỏi mức trung bình nó bỏ luôn phần đó: tay ký nhạt đi, sai số tăng. Dòng `_u` tốt hơn dòng "hỏi mức trung bình" xác nhận điều này.
+- Loss lúc học của bản này thấp hơn hẳn (tư thế 0,62 so với 0,71). Loss học thấp nhờ được báo thêm **không** có nghĩa là bản vẽ của câu mới tốt hơn.
+- **Quyết định:** nhãn người ký, trung bình trên mọi người ký và trả lại biên độ quay lại method mới.
+
+**Đọc thêm: mốc không có checkpoint học chung ba bộ (vòng 78a, `alone_s1`, PHOENIX, ước lượng, hỏi rõ + `calm`):** 4,588 / 6,527, 40,5 / 40,8 %, biên độ ,59 / ,54; bản dùng checkpoint học chung 4,469 / 6,202, 37,6 / 37,2 %. Điểm xuất phát học chung đáng 0,12 Body và 0,33 Hand cho mốc. Bộ vẽ gọn học từ đầu chỉ trên PHOENIX (4,548 / 6,247, 45,4 %) hơn hẳn mốc khi mốc cũng phải học một mình.
+
+**Bản "phần dư" không chạy, khác với quy tắc viết trước (28/12, 00:12).** Quy tắc cho phép thử một lần bản báo *số đo trừ phần đoán được từ câu*. Đo trên CPU (`ridge`, 5 phần theo câu, PHOENIX): câu chỉ đoán được 4–19 % phương sai của 8 thành phần tư thế, 14 % của biên độ, 10 % của tốc độ. Vậy phần dư gần như chính số đo cũ. Mức tốt nhất bản đó có thể mong là cỡ dòng `_u` (mạng tự đoán cách ký từ câu: 4,603 / 6,296), vẫn thua dòng dùng tên người ký 0,06 / 0,05. Không đáng 45 phút GPU; đây là suy luận, không phải kết quả chạy.
+
+
+**Phép thử 4c: ngưỡng "tay khuất" cũng giữ tần suất thật (viết 28/12, 00:14, trước khi có số).**
+
+- *Quan sát.* Tỉ lệ khung có tay khuất, trái / phải %: người thật PHOENIX 18,4 / 5,9, CSL 31,5 / 0,4, How2Sign 5,1 / 1,2; bộ gọn (ngưỡng 0,2) 14,8 / 1,3, 36,5 / 0,0, 0,0 / 0,0. Ngưỡng 0,2 do tôi chọn tay theo Hand của PHOENIX.
+- *Ý.* Mỗi tay một ngưỡng, là phân vị của xác suất dự đoán sao cho tỉ lệ khuất bằng của clip train. Cùng nguyên tắc với giá của hình tay, và bỏ được một số chọn tay.
+- *Giải thích cạnh tranh.* Tỉ lệ đúng nhưng đặt sai chỗ: Hand tăng, FGD không đổi.
+- *Phép thử.* CPU, mạng PRR đã lưu, cùng `hold` 0,7 Hz và giá hình tay trừ trên xác suất; ngưỡng tìm trên xác suất dự đoán của câu val. PHOENIX và CSL.
+- *Quy tắc.* Giữ `cut: law` trong method mới nếu trên cả hai bộ Hand không tăng quá 0,02, nội dung không giảm quá 0,5 điểm, và FGD không tăng; nếu trượt thì về ngưỡng 0,2.
