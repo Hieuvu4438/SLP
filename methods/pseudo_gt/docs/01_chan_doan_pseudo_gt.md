@@ -27,6 +27,8 @@ Mỗi clip được tha một phép quay, tỉ lệ và độ dời, nên bảng
 | How2Sign-MV3D (có dùng camera bên) | 0,97 | 0,99 | **0,23** | −0,22 | 6,16 cm |
 | Hình học: tính từ độ ngắn đi trong ảnh | – | – | **0,44** | −0,73 | 5,58 cm |
 
+Nguồn thứ ba, SignSparK (NLF + WiLoR, tối ưu lại), đo trên 20 clip căn được thời gian: cổ tay sâu **0,63**, giải thích được 0,03; NSA trên cùng clip: 0,14 và −1,72. Vậy lỗi nặng là của tham chiếu mà nhánh SOKE dùng cho How2Sign, còn pipeline mới nhất thì mới chỉ ngang mức giữ chiều sâu đứng yên.
+
 Khuỷu tay của pose NSA: sâu 0,54, so với 0,81 khi chỉ dùng hình học. Vậy góc trước **có** thông tin chiều sâu, pipeline hiện tại làm mất.
 
 MV3D là bản duy nhất từng dùng camera bên. Bài của họ dò độ trễ trong ±8 khung và báo 40,4 % cặp chạm biên. Nhiều video có độ trễ thật lớn hơn 8 khung, nên một phần dữ liệu của họ có thể ghép sai thời điểm [suy luận, chưa kiểm trên mã của họ].
@@ -58,6 +60,8 @@ Thước này không cần mocap, gloss hay mạng nào. CSL-Daily có cùng câ
 | Khuỷu và cổ tay, bỏ nền của clip: chỉ trục sâu | 7,2 |
 | Khuỷu và cổ tay, bỏ nền của clip: **mặt phẳng ảnh** | **47,8** |
 | Khuỷu và cổ tay, bỏ nền của clip: **cả ba trục** | **32,0** |
+
+Lặp lại trên CSL validation, 276 câu: pose SOKE 58,0 (mặt phẳng ảnh) → **40,9** (cả ba trục); pose SignSparK 51,4 → 50,0.
 
 ## Điều đã bị bác, không dùng làm luận điểm
 

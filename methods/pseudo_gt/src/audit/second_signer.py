@@ -65,8 +65,8 @@ def pack(seqs):
     return np.concatenate(seqs).astype(np.float32), np.r_[0, np.cumsum([len(s) for s in seqs])].astype(np.int64)
 
 
-def pairs(n, seed=0):
-    rows, by = pickle.load(gzip.open(D / "CSL-Daily/csl_clean.train", "rb")), {}
+def pairs(n, seed=0, split="train"):
+    rows, by = pickle.load(gzip.open(D / f"CSL-Daily/csl_clean.{split}", "rb")), {}
     for r in rows:
         by.setdefault(r["text"], []).append(r)
     rng, out = np.random.default_rng(seed), []

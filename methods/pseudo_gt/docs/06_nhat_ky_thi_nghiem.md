@@ -145,3 +145,26 @@ Xóa chiều sâu làm điểm xấu đi, chỉ 17,6 % cặp khá lên. Vậy ch
 | Xa camera nghiêng | 2.038 | 13,6°; 4,3 % | 0,98 / 0,98 / 0,68 | 2,5 cm |
 
 **Bàn tay không phải chỗ hỏng chính** khi cả hai camera thấy rõ. Đây là các khung dễ (tay hiện rõ ở cả hai góc), nên con số này lạc quan. Lỗi lớn nằm ở chiều sâu của cánh tay, và ở các khung tay bị bỏ mất (1c).
+
+### 3a. Nguồn pose thứ ba: SignSparK (NLF + WiLoR, tối ưu lại; bản phát hành công khai)
+
+**So với hai camera** (`signspark.py`). Bản này cắt clip ở chỗ khác, nên chỉ 20 clip căn được chắc chắn (34 vệt cổ tay). Hai nguồn đo trên **cùng clip**:
+
+| Nguồn | Cổ tay, sâu: tương quan / giải thích được | Sai số sâu | Khuỷu, sâu: tương quan / giải thích được |
+|---|---:|---:|---:|
+| NSA (tham chiếu của nhánh SOKE) | 0,14 / −1,72 | 6,87 cm | 0,70 / 0,10 |
+| SignSparK | **0,63 / 0,03** | 4,02 cm | 0,83 / 0,44 |
+
+Lỗi nặng là của NSA, không phải của mọi pipeline. Pipeline mới hơn khá hơn nhiều nhưng ở cổ tay vẫn chưa hơn giữ chiều sâu đứng yên. **Mốc phải vượt là 0,63 / 0,03, không phải NSA.** Mẫu nhỏ, sẽ đo NLF-L trực tiếp trên mọi clip.
+
+**Người ký thứ hai, CSL validation** (276 câu có ở cả hai nguồn, ngẫu nhiên 0,36 %):
+
+| R@1, khuỷu và cổ tay | SOKE | SignSparK |
+|---|---:|---:|
+| Chỉ sâu | 9,8 | 14,1 |
+| Mặt phẳng ảnh | **58,0** | 51,4 |
+| Cả ba trục | 40,9 | **50,0** |
+| Thêm chiều sâu làm thay đổi | **−17,1** | −1,4 |
+| Biên độ sâu (cm) | 8,73 | 4,90 |
+
+Kết quả 1f lặp lại trên validation. Chiều sâu tốt hơn thì bớt hại hơn, đúng chiều với giả thuyết. Mặt phẳng ảnh của SOKE tốt hơn SignSparK trên CSL, nên không có nguồn nào hơn hẳn.

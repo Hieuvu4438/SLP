@@ -3,7 +3,7 @@
 1. Sentence identification from a single axis of elbows and wrists relative to the shoulders (each clip's mean removed).
 2. Agreement: the two renditions are aligned in time with the two axes of the image only; then the correlation of every axis along that path.
    Real depth must agree between signers although it had no say in the alignment. Pairs of different sentences give the chance level.
-usage: second_signer_axes.py <n sentences> [stride 2] [source: soke | name of a folder under observations/csl/train]
+usage: second_signer_axes.py <n sentences> [stride 2] [source: soke | signspark (validation only) | a folder under observations/csl/<split>] [split]
 """
 
 import pickle
@@ -44,29 +44,41 @@ def path(a, b):
     return np.array(I), np.array(J)
 
 
-def arms(source, fk, name):
+def arms(source, fk, name, split="train"):
     """[T,4,3] elbows and wrists relative to the middle of the shoulders, metres, axes across / up / depth"""
     if source == "soke":
         from place_in_image import body
 
         x = body(fk, pickle.load(open(D / "CSL-Daily/poses_video_level" / f"{name}.pkl", "rb")))[0][:, SMPLX]
         return x[:, 2:6] - x[:, :2].mean(1, keepdims=True)
-    z = np.load(OUT / "observations/csl/train" / source / f"{name}.npz")["points"]
+    if source == "signspark":
+        from place_in_image import body
+        from signspark import Clips, released
+
+        arms.files = getattr(arms, "files", None) or Clips("csl_dev")
+        x = body(fk, released(arms.files.get(name)))[0][:, SMPLX]
+        return x[:, 2:6] - x[:, :2].mean(1, keepdims=True)
+    z = np.load(OUT / "observations/csl" / split / source / f"{name}.npz")["points"]
     return z[:, 7:11]  # predicted relative to the shoulders already
 
 
-def main(n, stride=2, source="soke"):
+def main(n, stride=2, source="soke", split="train"):
     import torch
 
     from slp.evaluation.smplx_fk import SMPLXJoints
 
     torch.set_num_threads(8)
     fk = SMPLXJoints("cpu", load_stats=False)
-    P = pairs(n)
-    if source != "soke":
-        have = lambda r: (OUT / "observations/csl/train" / source / f"{r['name']}.npz").exists()  # noqa: E731
+    P = pairs(n, split=split)
+    if source == "signspark" or split == "val":  # the same clips for every source
+        from signspark import Clips
+
+        there = set(Clips("csl_dev").names())
+        P = [p for p in P if p[0]["name"] in there and p[1]["name"] in there]
+    if source not in ("soke", "signspark"):
+        have = lambda r: (OUT / "observations/csl" / split / source / f"{r['name']}.npz").exists()  # noqa: E731
         P = [p for p in P if have(p[0]) and have(p[1])]
-    A, B = ([arms(source, fk, p[k]["name"])[::stride] for p in P] for k in (0, 1))
+    A, B = ([arms(source, fk, p[k]["name"], split)[::stride] for p in P] for k in (0, 1))
     A, B = ([x - x.mean(0) for x in V] for V in (A, B))
     print(f"{source}: {len(P)} sentences, two signers each; chance R@1 {100 / len(P):.2f} %")
     print("  movement (sd, cm) across/up/depth", (100 * np.std(np.concatenate(A), (0, 1))).round(2))
@@ -87,4 +99,4 @@ def main(n, stride=2, source="soke"):
 
 
 if __name__ == "__main__":
-    main(int(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 else 2, sys.argv[3] if len(sys.argv) > 3 else "soke")
+    main(int(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 else 2, *sys.argv[3:5])
