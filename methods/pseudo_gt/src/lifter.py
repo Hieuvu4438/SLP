@@ -3,6 +3,7 @@
 Input: the detector's 2D points of a clip (any corpus). Output: every body and hand point relative to the middle of the shoulders in 3D, and for each axis
 the error the network expects (a Laplace scale), so that a later fit knows what to trust.
 The teacher is seen through virtual cameras (other heights, distances and turns), because CSL-Daily and PHOENIX were not filmed like How2Sign.
+A name with "unseen" leaves out signers 1, 2 and 3 of the training split; they are the test persons in the validation split.
 usage: lifter.py train [name] [steps] ; lifter.py apply <name> <corpus> <split>
 """
 
@@ -17,7 +18,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from clips import OUT  # noqa: E402
+from clips import OUT, how2sign_signer  # noqa: E402
 
 BODY, FACE, HAND = list(range(11)), [23 + i for i in (0, 4, 8, 12, 16, 30, 48, 54, 51, 57)], list(range(91, 133))
 SEE = np.array(BODY + FACE + HAND)  # what the network reads
@@ -123,7 +124,8 @@ def loss_of(net, b):
 
 def train(name="lifter", steps=12000, T=96, B=64):
     torch.manual_seed(0)
-    data, val = load("train"), load("val")
+    data = [r for r in load("train") if "unseen" not in name or how2sign_signer(r["name"]) not in (1, 2, 3)]
+    val = load("val")
     print(len(data), "training clips", sum(len(r["p"]) for r in data), "frames;", len(val), "validation clips", flush=True)
     rng = np.random.default_rng(0)
     w = np.array([len(r["p"]) for r in data], float)

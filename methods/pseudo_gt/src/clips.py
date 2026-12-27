@@ -43,6 +43,11 @@ def every(name, split):
     raise KeyError(name)
 
 
+def how2sign_signer(name):
+    """the number before "-rgb_front" is the person (checked by eye on seven clips of each); signers 5 and 8 make 86 % of the training split"""
+    return int(name.split("-rgb_")[0].rsplit("-", 1)[1])
+
+
 def frames(path, step=1):
     """BGR frames of a video file or of a folder of images"""
     import cv2

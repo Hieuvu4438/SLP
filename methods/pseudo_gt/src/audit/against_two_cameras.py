@@ -12,7 +12,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent)]
-from clips import OUT, corpus  # noqa: E402
+from clips import OUT, corpus, how2sign_signer  # noqa: E402
 
 REF = OUT / "observations/how2sign/val/two_camera"
 # order of the joints a source has to give: shoulders, elbows, wrists (left, right), nose
@@ -118,6 +118,20 @@ def main():
                 r, sh = lag(rel(A), rel(Z), src, ok)
                 if r > 0.9:
                     add("How2Sign-MV3D (2611.07811, used both cameras)", tracks(c["name"], Z, src + sh, ok))
+    for f in sorted(p for p in (OUT / "observations/how2sign/val").glob("*") if p.name.startswith("lifter")):  # our reader of depth
+        for c in names():
+            q = f / f"{c['name']}.npz"
+            if q.exists():
+                p = np.load(q)["points"][:, COCO].astype(float)
+                new = how2sign_signer(c["name"]) in (1, 2, 3)
+                add(f"{f.name}, all persons", tracks(c["name"], p, np.arange(len(p))))
+                add(f"{f.name}, " + ("signers 1-3" if new else "signers 5 and 8"), tracks(c["name"], p, np.arange(len(p))))
+    for f in [OUT / "observations/how2sign/val/body"]:  # NLF-L, free joints; found by name because its joint list is longer
+        for c in names():
+            q = f / f"{c['name']}.npz"
+            if q.exists():
+                p = np.load(q)["joints"][:, SMPLX].astype(float)
+                add("NLF-L (front view)", tracks(c["name"], p, np.arange(len(p))))
     for k, v in rows.items():
         score(v, k)
 
