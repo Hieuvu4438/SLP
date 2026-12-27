@@ -2071,3 +2071,23 @@ Người viết dáng khá hơn đúng như dự đoán trên CPU (0,718 → 0,6
 
 → **Trượt** (Hand +0,055, cho phép 0,03). Mức z là một núm chỉnh thật sự: đi một chiều ở cả nội dung lẫn DTW. Từ z = 2 lên mức thường gặp, nội dung +4,4 mà Hand chỉ +0,017; từ mức thường gặp lên thêm 1, nội dung +1,6 mà Hand +0,055. Mức thường gặp nằm ở khuỷu của đường này nên giữ làm mặc định trên CSL. Tứ phân vị trên không cài.
 Dùng cho bài báo: một hình "núm độ rõ", trục ngang Hand, trục dọc nội dung, một đường cho mỗi bộ.
+
+## Vòng 61. Cỡ của động tác ở mọi thang thời gian (viết 27/12, 07:25, trước khi train)
+
+**Nhìn hình** (`review/csl_form1_usual_vs_residual/traces.png`): đường cổ tay của `form1` lên cao, đi khá phẳng, rồi hạ. **Đo** (`scales.py csl 300`): quãng đường một bộ phận đi được trong k khung, chia cho người thật (trung vị theo clip):
+
+| Bộ phận, hệ | 1 | 2 | 4 | 8 | 16 | 32 khung | cả clip |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| cổ tay phải, `residual` | 0,75 | 0,81 | 0,77 | 0,76 | 0,76 | 0,74 | 0,80 |
+| cổ tay phải, `form1` | 0,81 | 0,88 | 0,84 | **0,85** | 0,87 | 0,89 | 0,92 |
+| cổ tay trái, `residual` | 0,76 | 0,92 | 0,99 | 1,04 | 1,06 | 1,00 | 1,01 |
+| cổ tay trái, `form1` | 0,57 | 0,67 | **0,72** | 0,83 | 0,92 | 0,94 | 0,93 |
+| ngón phải, `residual` | 0,61 | 0,74 | 0,82 | 0,88 | 0,91 | 0,90 | 0,90 |
+| ngón phải, `form1` | 0,48 | 0,58 | **0,72** | 0,85 | 0,94 | 0,95 | 0,92 |
+| cổ tay phải, MaDiS | 0,51 | 0,58 | 0,61 | 0,67 | 0,70 | 0,71 | 0,68 |
+| cổ tay phải, SignNMFlow | 0,83 | 0,84 | 0,85 | 0,87 | 0,89 | 0,90 | 0,89 |
+
+Tay phải của `form1` rộng hơn `residual` ở mọi thang, không chỉ lúc nhấc và hạ tay (tôi đã nghi sai chỗ này). Nhưng ngón tay và tay trái **thiếu cử động ngắn**, từ 1 đến 4 khung. Số hạng cỡ hiện tại chỉ đo độ trải trên cả clip, chủ yếu là việc nhấc và hạ tay, nên không thấy phần thiếu này. (Ở 1–2 khung người thật còn có cả nhiễu ước lượng tư thế, không nên đuổi theo.)
+**Ý.** Đo cỡ ở từng thang thời gian: ngoài độ trải cả clip, thêm quãng đường đi được trong 4, 8, 16, 32 khung; trung bình của bình phương log tỉ số trên mọi thang (`--size-lags 4 8 16 32`), vẫn một hệ số 1. Tiền lệ trong tổng hợp tiếng nói: "global variance" chữa giọng bị làm mượt quá, rồi được mở rộng thành "modulation spectrum" theo từng thang thời gian.
+**Phép thử.** `form1_scales`: cùng pha 1 (`form1_a`), cùng mọi thứ, chỉ đổi số hạng cỡ.
+**Quy tắc.** Nhận nếu (a) ngón tay hai bên và cổ tay trái ở thang 4 khung đạt ≥ 0,82; (b) Body và Hand không kém `form1` quá 0,03; (c) hình học, bộ đọc và SiCLIP không giảm quá 0,5 điểm. Tốt hơn nếu thêm một trong ba thước nội dung tăng ≥ 1 điểm. Dự đoán: (a) đạt, Hand +0,02, nội dung +1.
