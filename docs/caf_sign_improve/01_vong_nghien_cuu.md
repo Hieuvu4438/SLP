@@ -2895,3 +2895,16 @@ Tay và bàn tay đều mang nội dung, không phần nào thay được phần
 **Vì sao.** SEEL học riêng từng bộ, không học trước trên dữ liệu ký hiệu nào. Nếu bộ ước lượng của ta cũng tự đứng được như vậy thì công thức ngắn đi một chặng, và phép so công bằng nhất. PHOENIX nhỏ nhất (7.096 clip) nên là bộ cần học trước nhất; CSL và How2Sign lớn hơn thì càng ít cần.
 **Phép thử, chỉ pha 1, PHOENIX, hạt giống 1.** `--init none`: chỉ có trọng số ngôn ngữ của Qwen3-0.6B, mọi phần khác từ ngẫu nhiên. Học tới khi clip để riêng không xuống nữa (`--passes 14 0 --cuts 2`), vì bắt đầu từ xa hơn thì 5 lượt có thể chưa đủ. Tốc độ học của Qwen theo kết quả vòng 76.
 **Quy tắc.** So với bản bắt đầu từ (b) cùng tốc độ học, trên cùng các clip để riêng. Kém không quá 0,003: bỏ (b) và bỏ luôn chặng học chung, mỗi bộ học riêng từ Qwen gốc như SEEL. Kém hơn: chạy học chung ba bộ từ Qwen gốc (vòng 78), và dòng này thành một hàng ablation.
+
+## Vòng 76 và 76b, kết quả (27/12, 21:25; PHOENIX, hạt giống 1, bắt đầu từ (b), loss bản phác trên 256 clip để riêng) → **tốc độ học của Qwen: 1e-5**
+
+| Tốc độ học của Qwen | Thấp nhất | Ở bước | Bước 1.108 |
+|---|---:|---:|---:|
+| 9e-5 (đang dùng) | 0,9315 | 777 | – |
+| 3e-5 | 0,9270 | 444 | – |
+| **1e-5** | **0,9225** | 444 | 0,9325 |
+
+Đạt quy tắc (thấp hơn 3e-5 ít nhất 0,002). Không thử thêm mức nào. Cả ba bản đều học thuộc sau 2–3 lượt dữ liệu; học chậm chỉ làm đáy sâu thêm 1 %.
+**Quy mô của việc này:** 0,009 trong đơn vị loss ứng với khoảng 0,02 Body theo cách quy đổi của vòng 57. Đây là chỉnh, không phải cơ chế. Không xếp thêm vòng nào cùng loại.
+
+**Hàng đợi (21:30).** Gỡ `adapt_s1`, `how2sign_slowlm_a`, `csl_draft53` và các lượt chấm đi kèm: chúng dùng tốc độ học cũ hoặc phụ thuộc kết quả 78a. Lượt đang chạy (`alone_s1`, vòng 78a) giữ nguyên.
