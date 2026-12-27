@@ -2663,3 +2663,11 @@ Phần đắt là *cử động chậm* (đưa tay từ vùng này sang vùng kh
 **Phản chứng có thể xảy ra.** Dáng ngón riêng của từng ký hiệu đã mất ở bước một thì không lấy lại được: nội dung thấp hơn (vòng 48: bộ đọc −5 điểm).
 **Phép thử.** PHOENIX, hạt giống 1, mọi thứ như `draft53_s1`, chỉ đổi loss pha 2; rồi vận chuyển và chấm như nhau. Đo thêm độ duỗi ngón (`audit/curl.py`) trước và sau vận chuyển.
 **Quy tắc.** Đổi sang `protocol` nếu cả hệ ở 0,7 Hz có Body + Hand thấp hơn ít nhất 0,05 so với `draft53_s1` cùng cách vận chuyển, nội dung không thấp hơn quá 1 điểm, FGD không cao hơn quá 3, và độ duỗi ngón sau vận chuyển trong khoảng 97–103 % người thật. Đạt thì lặp lại trên CSL từ cùng pha 1.
+
+## Vòng 75. Lịch học tự tìm độ dài (viết 27/12, 18:30, trước khi chạy)
+
+**Quan sát trên How2Sign (`draft53`, pha 1, 256 clip để riêng).** Suốt 3 lượt đầu, loss của bản ước lượng bằng đúng loss của dáng ký hiệu đã trải (0,9106 và 0,9106 ở bước 2.160): mô hình ngôn ngữ chưa thêm được gì. Nó chỉ bắt đầu học khi tốc độ học đã giảm (0,9063 ở bước 3.360, 0,9000 ở bước 4.560, dáng 0,9080), và loss để riêng còn đang giảm lúc pha 1 kết thúc. PHOENIX thì thuộc lòng sau 3,5 lượt, CSL sau 4. "5 + 3 lượt cho mọi bộ" vì vậy ngắn với How2Sign và dài với PHOENIX.
+**Lỗi nhỏ đã sửa cùng lúc.** Ở pha 1, bước tốt nhất được chọn bằng tổng mọi loss, trong đó loss độ dài clip dao động ±0,01, lớn hơn mức chênh cần nhìn (0,002). PHOENIX vì vậy chọn bước 555 thay vì 777. Từ nay cả hai pha chỉ so loss của chuyển động.
+**Đề xuất: một luật thay cho hai con số.** Khi cả một lượt qua dữ liệu không cho loss để riêng thấp hơn, quay về trọng số tốt nhất và giảm tốc độ học còn một phần ba; sau hai lần như vậy mà vẫn không khá hơn thì dừng pha (`--cuts 2`, `--passes` chỉ còn là mức trần). Kỹ thuật cũ, không phải đóng góp; cái được là một công thức thật sự chung cho ba bộ có cỡ chênh nhau 4,4 lần.
+**Phép thử.** PHOENIX, hạt giống 1, mọi thứ khác như `draft53_s1`, nhìn clip để riêng mỗi phần tư lượt.
+**Quy tắc.** Dùng nếu trên PHOENIX không kém `draft53_s1` quá 0,02 ở tổng Body + Hand và quá 1 điểm nội dung, *và* trên How2Sign sai số để riêng của pha 2 thấp hơn bản 5 + 3 lượt ít nhất 0,3 %. Nếu PHOENIX kém hơn thì bỏ, giữ 5 + 3 lượt và chịu phần thiệt trên How2Sign.
