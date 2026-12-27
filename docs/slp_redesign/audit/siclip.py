@@ -4,6 +4,8 @@ release    the released scorer as it is, batches of 45 in the order of the split
            Its length mask is taken from the wrong axis (methods/motion_alignment/.../01_evaluator.md), so that most of the
            score on How2Sign does not depend on the text; real motion does not reach the top either.
 corrected  the mask on the right axis, motion -> sentence, a sentence with the same text counts as right. Chance is 2.2 %.
+frechet    Frechet distance between the features this scorer gives to generated and to real motion (one per token of four frames, all
+           clips together): how far the motions of a system as a whole are from those of people, by an evaluator that is not ours.
 usage: siclip.py <corpus> <system>[::label] [...] [--gpu]      systems as in parts.outputs; needs third_party/MaDiS/.venv
 Results are also kept in outputs/slp_redesign/siclip_<corpus>.json.
 """
@@ -25,6 +27,8 @@ def export(c, *names):
 
     sp, tag = split(c), {a.split("::")[0]: a.split("::")[-1] for a in names}
     Z = {a: outputs(c, a, sp) for a in tag}
+    Z = {"GT": outputs(c, "GT", sp), **{a: z for a, z in Z.items() if a != "GT"}}  # real motion comes first: the others are held against it
+    tag = {a: tag.get(a, a) for a in Z}
     ids = [i for i in range(len(sp.inputs)) if all(i in z for z in Z.values())]
     d = TMP / c
     d.mkdir(parents=True, exist_ok=True)
@@ -32,6 +36,14 @@ def export(c, *names):
         np.savez(d / f"{list(tag).index(a)}.npz", **{str(i): np.asarray(z[i], np.float32) for i in ids})
     (d / "manifest.json").write_text(json.dumps(dict(corpus=c, ids=ids, texts=[sp.inputs[i]["text"] for i in ids], names=list(tag.values()))))
     return d
+
+
+def frechet(a, b):
+    from scipy.linalg import sqrtm
+
+    a, b = np.asarray(a, np.float64), np.asarray(b, np.float64)
+    ca, cb = np.cov(a.T), np.cov(b.T)
+    return float(((a.mean(0) - b.mean(0)) ** 2).sum() + np.trace(ca + cb - 2 * np.real(sqrtm(ca @ cb))))
 
 
 def score(d, gpu):
@@ -59,10 +71,12 @@ def score(d, gpu):
 
     class Right:  # keeps the corrected similarity [sentence, motion] of every batch
         def __init__(self):
-            self.keep = []
+            self.keep, self.seen = [], []
 
         def val_clip_forward(self, data):
+            h = model.pose_proj.register_forward_hook(lambda m, i, o: self.seen.extend(torch.nn.functional.normalize(v[: n // 4], dim=-1).float().cpu().numpy() for v, n in zip(o, data["length"])))
             self.keep.append(ns["get_clip_logits"](model, data)[1])
+            h.remove()
             return self.keep[-1]
 
     print(f"{m['corpus']}: {len(text)} clips, batches of {size}", flush=True)
@@ -77,9 +91,11 @@ def score(d, gpu):
             hit += (t[s.argmax(0).cpu().numpy()] == t).tolist()
         f = root / f"outputs/slp_redesign/siclip_{m['corpus']}.json"
         T = json.loads(f.read_text()) if f.exists() else {}
-        T[name] = dict(release=float(r["R@1"]), release5=float(r["R@5"]), corrected=100 * float(np.mean(hit)), n=len(text))
+        seen = np.concatenate(right.seen)
+        real = seen if k == 0 else real
+        T[name] = dict(release=float(r["R@1"]), release5=float(r["R@5"]), corrected=100 * float(np.mean(hit)), frechet=1000 * frechet(seen, real), n=len(text))
         f.write_text(json.dumps(T, indent=1, ensure_ascii=False))
-        print(f"   {name:34s} release R@1 {r['R@1']:5.1f} R@5 {r['R@5']:5.1f} | corrected R@1 {100 * np.mean(hit):5.1f}", flush=True)
+        print(f"   {name:34s} release R@1 {r['R@1']:5.1f} R@5 {r['R@5']:5.1f} | corrected R@1 {100 * np.mean(hit):5.1f} | Frechet x 1000 {T[name]['frechet']:6.2f}", flush=True)
 
 
 if __name__ == "__main__":

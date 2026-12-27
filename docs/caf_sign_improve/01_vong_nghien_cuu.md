@@ -2242,3 +2242,30 @@ Cùng pha 1 (`form1_a`), chỉ khác loss của pha 2; z như thường:
 - `form1_more`: không phê bình, có số hạng cỡ (đối chứng). Mạng phê bình chỉ được tính công nếu ở cùng Hand (nội suy theo mức trộn) nó cho FGD thấp hơn đối chứng ≥ 5.
 - `form1_critic2`: lực 2. Câu hỏi: có điểm nào của ta *hơn SignNMFlow ở cả hai trục* (Hand < 7,38 và FGD < 13,4) không?
 - **Chọn lực cho công thức chung:** mức lớn nhất mà Body và Hand trên CSL xấu đi ≤ 0,05 so với đối chứng; sau đó dùng nguyên lực ấy cho PHOENIX và How2Sign, không chỉnh theo bộ.
+
+**Vòng 65, kết quả (27/12, 09:38): NHẬN `--speed 0`.** Bản tốt nhất ở bước 3.000: flow 0,3645, bản phác 0,6442 (đích nhoè: 0,3711–0,3714 và 0,6487 ở bước 3.500). Đích đúng học nhanh hơn 500 bước, flow tốt hơn 0,007, bản phác ngang.
+
+### Khoảng cách tới người thật đến từ đâu? (27/12, 09:30–09:50; CPU)
+
+1. **Không phải do đoán sai ký hiệu.** Cho mạng dãy ký hiệu đúng, FGD không giảm: CSL `residual` 46,0 → 43,2; PHOENIX 170,2 → 177,6. Mạng luôn vẽ *dáng trung bình* của mỗi ký hiệu, dù đã biết đúng ký hiệu nào.
+2. **Không phải do rung hay codec.** Lọc 3 Hz hai phía không đổi gì; clip thật qua codec 1,1 (PHOENIX). Chia đều cho vị trí tay, lòng bàn tay, ngón (`frechet_parts.py`).
+3. **Dáng trung bình trong bảng làm nặng thêm** trên PHOENIX: `anchor` (không bảng) 136,6; `residual` 170,2.
+4. Hàng "người thật thứ hai" không dùng được cho FGD: tập đó là một hoán vị của chính tập thật (2,3 chỉ là do lấy tập con). Sàn đúng là "clip train thật".
+
+**Lời giải dạng đóng làm đối chứng** (`transport.py`): nếu chuyển động là Gauss, đường tối ưu giữa sai số và độ giống thật là đoạn thẳng từ bản trung bình tới ảnh của nó qua một phép kéo giãn tuyến tính ([Freirich và cộng sự](https://arxiv.org/abs/2107.02555)). Áp dụng lên từng token latent của `form1`, ước lượng trên nửa số câu, dùng cho nửa kia:
+
+| CSL | Body | Hand | Hình học / bộ đọc % | FGD |
+|---|---:|---:|---:|---:|
+| `form1` | 5,274 | 6,830 | 43,5 / 43,4 | 38,9 |
+| Kéo giãn 25 % | 5,377 | 6,913 | 44,1 / 43,8 | 32,3 |
+| Kéo giãn 50 % | 5,556 | 7,035 | 44,4 / 44,2 | 26,3 |
+| Kéo giãn 100 % | 6,108 | 7,403 | 44,7 / 44,7 | 19,5 |
+| **Mạng phê bình, trộn 0,25** | 5,258 | 6,846 | 44,2 / 44,0 | 30,9 |
+| **Mạng phê bình, trộn 0,5** | 5,276 | 6,905 | 44,6 / 44,1 | 25,3 |
+| **Mạng phê bình, đủ** | 5,422 | 7,115 | 44,3 / 44,3 | 19,6 |
+
+- Cùng FGD ≈ 26, phép kéo giãn tốn Body +0,28, Hand +0,19; mạng phê bình tốn +0,00 và +0,08. Cùng FGD ≈ 19,5: +0,83 / +0,57 so với +0,15 / +0,29. **Mạng phê bình rẻ hơn 2–5 lần**; nó biết kéo giãn chỗ nào, không kéo giãn mọi hướng.
+- Chuyển động rõ nét hơn thì bộ đọc đọc được nhiều hơn, ở cả hai cách.
+
+**Thước ngoài: SiCLIP** (bộ chấm của nhóm MaDiS/SEEL). R@1 bản phát hành trên cả 1.077 clip: `form1` 49,7; trộn 0,25 → 49,2; 0,5 → 48,9; đủ 48,6. FGD trong đặc trưng SiCLIP (× 1000, 560 câu có hai clip): SignNMFlow **30,3**, MaDiS 46,6, V23 55,7, `residual` 53,3, `form1` 46,2, trộn 0,5 → 42,5, đủ 41,9.
+- Theo thước ngoài, phần được về FGD nhỏ hơn (−8 % thay vì −35 %) và R@1 giảm 0,8–1,1 điểm. **Không nói "nội dung tăng"**: hai thước trong tăng, thước ngoài giảm nhẹ.
