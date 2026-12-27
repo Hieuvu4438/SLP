@@ -19,9 +19,10 @@ def corpus(name, split):
         rows = pickle.load(gzip.open(PACK / f"CSL-Daily/csl_clean.{split}", "rb"))
         return [dict(name=r["name"], video=SHARED / f"CSLDaily/videos/videos/{r['name']}.mp4", fit=PACK / f"CSL-Daily/poses_video_level/{r['name']}.pkl",
                      text=r["text"], signer=str(r["signer"]), gloss=r["gloss"]) for r in rows]
-    if name == "how2sign_side":  # the second camera of the same recordings (validation only on disk); no published pose uses it except How2Sign-MV3D
-        assert split == "val"
-        return [dict(c, video=OUT / f"h2s_side/clips/{c['name'].replace('rgb_front', 'rgb_side')}.mp4") for c in corpus("how2sign", "val")]
+    if name in ("how2sign_side", "how2sign_pair"):  # the second camera of the same recordings, and the front clips that have one on disk
+        folder = OUT / "h2s_side" / {"val": "clips", "train": "clips_train"}[split]
+        both = [(c, folder / f"{c['name'].replace('rgb_front', 'rgb_side')}.mp4") for c in corpus("how2sign", split)]
+        return [dict(c, video=v if name == "how2sign_side" else c["video"]) for c, v in both if v.exists()]
     if name == "how2sign":
         folder = {"train": "train", "val": "eval"}[split]
         rows = csv.DictReader(open(PACK / f"How2Sign/{split}/re_aligned/how2sign_realigned_{split}_preprocessed_fps.csv", newline=""))

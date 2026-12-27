@@ -76,3 +76,32 @@ Giới hạn cần nhớ:
 - Camera của mỗi clip được khớp bằng chính pose đang xét. Cần kiểm lại bằng camera dựng từ hai góc nhìn mà không dùng pose 3D nào (vòng 3).
 - Điểm dò ở góc nghiêng cũng có nhiễu, nhất là tay bị che phía xa. Trục cao cho thấy nhiễu này nhỏ (0,98).
 - Mẫu nhỏ: 85 clip.
+
+## Vòng 3. Thước 3D từ hai camera, và hai cách sửa chiều sâu (28/12/2026)
+
+**Khung xương hai camera** (`two_camera.py`). Không dùng mô hình cơ thể, không dùng pose 3D nào. Chỉ dựa vào hai điều: tia nhìn của cùng một khớp phải gặp nhau, và xương của một người không đổi độ dài. Mỗi video nguồn có một độ trễ, một cặp camera, một bộ xương. Trên 70 video validation, 123 clip, 17.758 khung:
+
+- Hai tia cách nhau trung vị **4,6 mm**.
+- Độ dài xương dao động trong một video (khoảng tứ phân vị): cánh tay trên gần camera 5 mm, cẳng tay gần 9 mm; phía xa 16 mm.
+- Lòng bàn tay 8,3 cm ± 0,9. Camera nghiêng lệch 15° (9–24°) so với góc vuông, ổn định giữa các video.
+
+**2a kiểm lại bằng thước này** (`against_two_cameras.py`; cổ tay so với điểm giữa hai vai; mỗi clip tha một phép quay, tỉ lệ, dời):
+
+| Nguồn pose | Ngang: tương quan | Cao: tương quan | **Sâu: tương quan / giải thích được** | Sai số sâu | Sai số 3D |
+|---|---:|---:|---:|---:|---:|
+| NSA đã phát hành | 0,96 | 0,98 | **0,08 / −1,79** | 6,97 cm | 6,25 cm |
+| Dạng 133 số để học và chấm | 0,89 | 0,95 | **0,12 / −1,19** | 6,18 cm | 6,24 cm |
+| How2Sign-MV3D (67 vệt) | 0,97 | 0,99 | **0,23 / −0,22** | 5,59 cm | 6,16 cm |
+
+Hai cách đo độc lập cho cùng kết luận. **2a đạt chắc chắn.**
+
+**2c. Biết đúng xương của từng người có sửa được chiều sâu không? TRƯỢT.** Tính chiều sâu từ độ ngắn đi trong ảnh (`foreshorten.py`): xương riêng 5,49 cm, xương chung 5,80 cm, giảm 5 % so với ngưỡng 15 %. Xương giữa các video chỉ khác nhau 1,0 cm (cánh tay trên) và 0,5 cm (cẳng tay). Bỏ luận điểm này. Dù vậy, hình học đơn giản đó đạt tương quan sâu 0,44 (cổ tay) và 0,81 (khuỷu), hơn pose NSA (0,08 và 0,54): góc trước **có** thông tin chiều sâu mà pipeline hiện tại làm mất.
+
+### Phiếu 3: dạy chiều sâu bằng kho hai camera, dùng cho kho một camera
+
+- **Giả thuyết.** Chiều sâu khi ký có quy luật và đọc được từ góc trước nếu được dạy bằng chuyển động ký thật. Người dạy: khung xương hai camera của How2Sign train. Người học: mạng đọc chuỗi điểm 2D góc trước, trả vị trí 3D và độ không chắc của từng điểm, từng trục (`lifter.py`). Camera ảo (đổi góc, khoảng cách) để dùng được cho CSL và PHOENIX.
+- **Đối chứng.** (i) giữ chiều sâu đứng yên; (ii) hình học độ ngắn đi; (iii) NSA, MV3D; (iv) NLF-L, bộ ước lượng cơ thể mạnh có sẵn.
+- **Giữ nếu:** phần phương sai sâu của cổ tay giải thích được ≥ 0,5 trên validation, và hơn mọi đối chứng ít nhất 0,2.
+- **Bỏ nếu:** < 0,3, hoặc NLF-L đạt ngang (khi đó chỉ cần dùng NLF-L).
+- **Phải kiểm thêm:** người ký chưa gặp trong train (How2Sign lặp người ký giữa train và validation), và chuyển sang kho khác: SGNify mocap (người khác, ngôn ngữ khác, camera khác).
+- **Ngân sách:** 3.500 clip train × 2 góc, khoảng 2 giờ GPU trích điểm, dưới 1 giờ huấn luyện.

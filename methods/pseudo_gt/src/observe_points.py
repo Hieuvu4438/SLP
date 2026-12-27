@@ -65,7 +65,7 @@ class Net:
 
 
 def main(name, split, lo=0, hi=10**9, every=1):
-    out = OUT / "observations" / name / split / "points"
+    out = OUT / "observations" / name.replace("_pair", "") / split / "points"
     out.mkdir(parents=True, exist_ok=True)
     todo = [c for c in corpus(name, split)[lo:hi:every] if not (out / f"{c['name']}.npz").exists() and c["video"].exists()]
     print(len(todo), "clips to do", flush=True)
