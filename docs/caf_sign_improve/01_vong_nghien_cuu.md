@@ -2808,3 +2808,18 @@ Chỗ nào chuyển động thật lớn hơn mức m thì giữ bản ước l�
 - **Đọc ra.** Phần vận chuyển không phải chỗ nghẽn: loss của nó và độ giống người của kết quả không còn đi cùng nhau. Cái quyết định FGD sau vận chuyển là phần chậm được giữ, tức bản ước lượng. Hai lựa chọn `--settle`, `--again` đã xóa khỏi mã.
 
 **Một lỗi của `score.py` tìm ra trong lúc này.** Khi chấm với `sure=signed`, script ghi mức "ở nơi được ký" đè lên mức "thường gặp", nên thêm `calm` (thân như thường) không có tác dụng gì. Đã sửa: hai mức nằm ở hai chỗ. Mọi số `signed` không kèm `calm` trước đây vẫn đúng.
+
+## Vòng 80. Thân như thường, chỉ tay xin ký rõ, cho cả ba bộ (viết 27/12, 20:08, trước khi có số của cả hệ)
+
+**Quan sát (`draft53`, How2Sign, 2.341 câu validation).** Xin ký rõ (`signed`) làm Body tăng 6,039 → 6,556, còn Hand gần như đứng yên (8,980 → 8,995). Đổi tư thế trung bình của clip về bản "như thường" thì lấy lại 0,31 trong 0,47 Body chỉ nhờ thân, cổ, xương đòn (`posture_swap.py`, 600 câu). Xin rõ kéo thân lệch khỏi tư thế thường gặp khoảng 0,3 độ lệch chuẩn ở mỗi khớp, và lệch theo từng clip (độ tản giữa các clip 0,21 → 0,27).
+**Đọc ra.** Độ rõ z được đo từ *tay*. Trên How2Sign mỗi clip rõ thường thuộc một vài người ký, nên mạng học luôn dáng đứng của người đó. Thân không mang ký hiệu nên không có lý do gì đổi theo z.
+**Phép thử.** Luồng thân (32 số: thân, cổ, đầu, xương đòn, mặt) lấy từ lượt hỏi "như thường", ba luồng tay lấy từ lượt hỏi `signed`. Cùng một cách cho cả ba bộ, không số nào chọn riêng.
+
+| Bản ước lượng, chưa vận chuyển | `signed` | `signed` + thân như thường |
+|---|---:|---:|
+| How2Sign, Body / Hand | 6,556 / 8,995 | **6,157** / 8,999 |
+| PHOENIX, Body / Hand; hình học / bộ đọc | 4,480 / 6,202; 37,3 / 37,0 | 4,469 / 6,202; 37,6 / 37,2 |
+| CSL (`draft`), Body / Hand; hình học / bộ đọc | 5,265 / 6,884; 44,1 / 44,2 | 5,263 / 6,885; 44,2 / 44,1 |
+
+**Quy tắc cho cả hệ (phần vận chuyển học lại từ bản ước lượng này, mốc 0,7 Hz).** Dùng cho cả ba bộ nếu: How2Sign giảm Body ≥ 0,2 mà Hand không tăng quá 0,02; PHOENIX không xấu quá 0,02 ở Body và Hand, nội dung không thấp hơn quá 1 điểm, FGD không cao hơn quá 3. Nếu PHOENIX trượt: xem lại, không đặt riêng cho từng bộ.
+**Nói trước.** Đây là một lượt Qwen nữa lúc sinh (hai lượt ước lượng thay vì một), và là một lựa chọn có sẵn từ vòng 30, không phải ý mới.
