@@ -2274,3 +2274,11 @@ Cùng pha 1 (`form1_a`), chỉ khác loss của pha 2; z như thường:
 - Nội dung không tăng, vậy +0,7 / +0,6 điểm theo hai thước trong là của mạng phê bình (thước ngoài SiCLIP không thấy).
 - FGD ở cùng Hand: 30,9 (trộn 0,25, Hand 6,846) so với 35,5: thấp hơn **4,6, dưới ngưỡng 5 đã đặt: trượt sát.** Một phần cải thiện FGD (3,4) đến từ việc train thêm. Trộn 0,5: thấp hơn 10,2 với giá +0,061 Hand, +0,014 Body.
 - Chấm lại đúng quy tắc này trên lượt lực 2 khi có số.
+
+**Vòng 64b, lực 2 (27/12, 10:09; CSL, 1 seed): KHÔNG.** 5,700 / 7,455; hình học / bộ đọc 43,7 / 44,4; biên độ 0,98 / 0,97; FGD 21,7.
+- Đẩy mạnh gấp bốn chỉ làm sai số tăng (Hand +0,63), FGD không thấp hơn lực 0,5 (19,6). **Chưa có điểm nào của ta hơn SignNMFlow (Hand 7,38; FGD 13,4) ở cả hai trục.**
+- Một mạng phê bình học mới từ đầu vẫn bắt được 65 % (lực 0,5) và 67 % (lực 2) số thời điểm: hai bản xa người thật như nhau, chỉ khác hướng.
+- *Giả thuyết "nó chỉ đòi rung như máy đo": chỉ đúng một phần* (`/dev/shm/critic_band.py`, số ở đây). Phần lực đẩy nhanh hơn 3 Hz chỉ chiếm 14–25 % ở cánh tay, 7–15 % ở bàn tay. Nhưng rung giúp nó bắt được 85 % thay vì 76 %, và tốc độ thô ở lực 2 lên 1,07 / 1,02 lần người thật trong khi dưới 3 Hz là 1,02 / 0,98. Rung là sai số của máy đo pose, không phải thứ cần bắt chước.
+- **Sửa:** mạng phê bình nhìn chuyển động đã làm mượt (bộ lọc nhị thức trên các trạng thái cách nhau 80 ms).
+
+**Vòng 64c (viết 27/12, 10:14, trước khi có số).** Hai lượt cuối cho mạng phê bình trên CSL, cùng 500 bước từ `form1`, lực 0,5: (i) `criticx`: học 5 bước cho mỗi bước của mạng sinh, trên các lô cũ; (ii) `criticxs`: như (i) và nhìn chuyển động đã làm mượt. So trên đường trộn: ở cùng Hand = 6,905, FGD thấp hơn 25,3 bao nhiêu? Chọn bản thấp nhất; chênh < 2 thì chọn bản đơn giản hơn (không học thêm). Sau đó **không chỉnh mạng phê bình nữa**: lực cho công thức chung theo quy tắc vòng 64b, và quy tắc "≥ 5 FGD ở cùng Hand so với đối chứng" được chấm một lần cuối trên bản được chọn. Không đạt thì mạng phê bình ở lại phần phân tích, không vào công thức.
