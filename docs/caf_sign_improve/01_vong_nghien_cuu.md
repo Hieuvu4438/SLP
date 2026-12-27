@@ -2305,3 +2305,48 @@ Cùng pha 1 (`form1_a`), chỉ khác loss của pha 2; z như thường:
 - Ba thước cùng xếp họ V23 xa nhất và SignNMFlow gần nhất. Theo hình học, train thêm không giúp gì (106,7), còn mạng phê bình giảm một nửa khoảng cách.
 - Hướng PRR (thêm phần nhanh bằng phép vận chuyển) và mạng phê bình tới gần như cùng một đường theo bộ đọc: có vẻ đây là biên với lượng thông tin hiện có.
 - PHOENIX: PRR bản cuối 58,2 (hình học 124,9) ở 4,641 / 6,393; `told` 143,8 (235,1) ở 4,697 / 6,158; `residual` 170,2 (231,8); MaDiS 101,5 (133,9); SignNMFlow 51,2 (73,8).
+
+**Vòng 64c, (ii) `critics`, nhìn chuyển động đã làm mượt (10:46): như bản đầu.** 5,412 / 7,077; hình học / bộ đọc 44,8 / 44,5; FGD 22,0 / 18,1. Trộn một nửa: 5,280 / 6,896; 45,1 / 44,1; FGD 26,5 (bản đầu, trộn một nửa: 5,276 / 6,905; 44,6 / 44,1; 25,3).
+- *Theo quy tắc:* chênh 1,2 < 2, nên giữ bản đơn giản nhất: không làm mượt, không học thêm. Hai phần thêm đã gỡ khỏi mã (dựng lại được từ commit 99a3850 và a9a8ab4). **Không chỉnh mạng phê bình nữa.**
+
+**Thước chính thức mới** (`real_distance_arms`, `real_distance_fingers` trong `src/slp/evaluation/metrics.py`, có test): khoảng cách giữa mọi đoạn 1 giây của bản sinh và mọi đoạn 1 giây của người thật, xấp xỉ Gauss, cm trên mỗi khớp. Không dùng mạng, không cần cặp câu. Cánh tay đo quanh vị trí trung bình của clip; đầu ngón tay đo trong hệ của lòng bàn tay.
+
+| Validation | CSL cánh tay / ngón | PHOENIX | How2Sign (600 clip) |
+|---|---:|---:|---:|
+| Clip train thật (tốt nhất có thể) | 0,42 / 0,21 | 0,51 / 0,28 | 1,11 / 0,31 |
+| SignNMFlow (chạy lại) | 1,87 / **0,47** | 2,63 / **0,69** | 2,61 / 1,27 |
+| MaDiS | 3,03 / 0,68 | 3,06 / 0,80 | **2,21 / 0,88** |
+| V23 | 3,68 / 1,00 | 3,75 / 1,50 | 5,02 / 2,75 |
+| `plain` | – | 3,79 / 1,45 | 5,77 / 3,52 |
+| `anchor` | – | 3,29 / 1,26 | – |
+| `residual` (đã báo cáo) | 3,34 / 0,83 | 3,72 / 1,46 | 4,46 / 2,48 |
+| `told`, z = 2 | – | 3,56 / 1,44 | 3,49 / 1,52 |
+| PRR bản cuối | 2,52 / 0,52 | **2,43** / 0,86 | – |
+| `form1` | 3,13 / 0,79 | | |
+| `form1_more` (đối chứng) | 3,08 / 0,73 | | |
+| Phê bình, trộn 0,25 | 2,76 / 0,62 | | |
+| Phê bình, trộn 0,5 | 2,35 / 0,51 | | |
+| **Phê bình, lực 0,5** | **1,54** / 0,50 | | |
+| Lực 2 | 1,16 / 0,54 | | |
+| Học thêm 5 bước (`criticx`) | 2,00 / 0,73 | | |
+| Làm mượt (`critics`), và trộn 0,5 | 1,65 / 0,49; 2,38 / 0,54 | | |
+
+- Bản có phê bình lực 0,5 gần chuyển động thật ngang SignNMFlow (cánh tay gần hơn, ngón tay xa hơn một chút), với DTW thấp hơn (5,42 / 7,12 so với 5,72 / 7,38).
+- Theo bộ đọc (FGD) thì vẫn xa hơn SignNMFlow: 19,6 so với 13,4. Hai thước không thay nhau được, phải in cả hai.
+
+**Phê bình không làm mất phần đúng câu** (`companions.py`, 300 clip CSL):
+
+| | Độ gần câu của mình: thân / cánh tay / bàn tay (thấp là tốt) | Sai số từng bộ phận | Động tác trong ký hiệu: cổ tay / ngón (thật = 1) | Nhịp giả % |
+|---|---:|---:|---:|---:|
+| Đối chứng | 71,9 / 74,8 / 68,2 | 0,658 | 0,87 / 0,87 | ≤ 0,10 |
+| Trộn 0,5 | **70,7 / 73,2 / 67,9** | 0,664 | 0,88 / 0,92 | ≤ 0,09 |
+| Lực 0,5 | 70,8 / 73,4 / 68,3 | 0,686 | **0,92 / 0,99** | ≤ 0,10 |
+| `residual` | 73,4 / 76,2 / 69,5 | **0,651** | 0,93 / 0,90 | ≤ 0,73 |
+| SignNMFlow | 75,6 / 77,6 / 72,6 | 0,723 | 0,92 / 0,97 | ≤ 0,04 |
+
+- Hình học, bộ đọc và độ gần câu đều không giảm khi có phê bình. DTW tăng vì mạng thôi đứng giữa các khả năng, không vì ký sai câu hơn.
+
+**Vòng 66 (viết 27/12, 11:02, trước khi có số).** Pha 2 trên PHOENIX, 1 seed, cùng pha 1 (`form1_a_s1`), cùng số bước: (A) sai số + loss biên độ (`--size 1`, đã xếp); (B) sai số + phê bình lực 0,5, **không** có loss biên độ. Hỏi hai điều.
+1. *Phê bình có thay được loss biên độ không?* Có, nếu biên độ và động tác trong ký hiệu của (B) ở trong 0,85–1,1 và không thấp hơn (A) quá 0,03, nhịp giả ≤ 0,5 %.
+2. *Trên PHOENIX, chỗ ta xa người thật nhất, nó có tác dụng như trên CSL không?* Có, nếu trộn (A) và (B) mỗi bên một nửa thì Body tăng ≤ 0,05, Hand tăng ≤ 0,07, và cả FGD lẫn hai khoảng cách không dùng mạng giảm ít nhất 15 %.
+- Cả hai đúng: công thức chung là một pha 2 duy nhất với phê bình thay loss biên độ. Bản "chính xác" và bản "giống người" là hai điểm trên cùng một đường, chọn bằng một con số.
