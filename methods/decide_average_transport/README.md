@@ -41,4 +41,13 @@ python scripts/run.py --method decide_average_transport --data phoenix_smplx --n
 
 ## Results
 
-None yet. Nothing here has been run on more than a few clips.
+Validation, predicted lengths, **one seed: a pilot, not a confirmed result**. DTW-JPE Body / Hand; signs of the sentence found by two readers (people: 61 %); FGD of two feature extractors. All tables, what is worse and the videos: [docs/03_ket_qua.md](docs/03_ket_qua.md).
+
+| PHOENIX-2014T | Body | Hand | Signs (%) | FGD | Length ratio |
+|---|---:|---:|---:|---:|---:|
+| MaDiS (rerun) | 5.186 | 6.942 | 18.0 / 17.3 | 101.5 / 82.7 | 0.989 |
+| SignNMFlow (rerun) | 5.173 | 6.980 | 23.4 / 24.6 | 51.2 / 40.3 | 0.991 |
+| `sign_residual_flow` | 4.680 | 6.134 | 39.4 / 39.2 | 170.2 / 140.2 | 1.015 |
+| this method (`dat_v1`) | 4.662 | 6.416 | 47.4 / 47.2 | 54.3 / 43.5 | 1.024 |
+
+CSL-Daily and How2Sign: running.

@@ -30,6 +30,8 @@ Các phép thử dẫn tới thiết kế này (vòng 81) nằm trong [nhật k�
 
 *Sửa phiếu 1, 28/12 00:29, trước khi lượt chạy bắt đầu (01:28):* `decode.cut` về 0,2 theo quy tắc của phép thử 4c.
 
+**Sau chạy, PHOENIX (28/12, 03:08).** `exit 0`, 1 giờ 39 phút. 4,662 / 6,416, nội dung 47,4 / 47,2, FGD 54,3 / 43,5. Cả ba tiêu chí đạt trên PHOENIX (Body + Hand +0,039 so với pilot A). Bảng, điểm thua và nhận xét video: [03_ket_qua.md](03_ket_qua.md) mục 1. Kết luận của phiếu chờ CSL.
+
 ## Phiếu 2. Ngón tay: quyết định hay vận chuyển? `dat_v1_fingers` (viết 28/12, 01:42, trước khi có số nào của `dat_v1`)
 
 - **Trạng thái:** khám phá, một hạt giống, validation.
