@@ -2721,13 +2721,6 @@ Giữ phần chậm của cả ba nhóm đều rẻ hơn 4–14 lần so với n
 
 **Nhìn tận mắt** (`look.py`, 3 clip PHOENIX theo phân vị 10 / 50 / 90 của mức hơn MaDiS, `draft53_s1` + 0,7 Hz): bàn tay sau vận chuyển có dáng dứt khoát (trỏ ở MORGEN, bàn tay phẳng ở BIS), bản ước lượng thì nửa nắm nửa mở. Cái giá cũng thấy được: vì flow không biết câu, khi bản ước lượng nằm giữa hai dáng nó có thể chọn sai dáng (clip 88: ABEND thành bàn tay chụm, GUT thành dấu OK thay vì bàn tay phẳng). Trung bình thì không mất nội dung (37,3 → 38,4), nhưng phải ghi vào phần hạn chế.
 
-## Vòng 78. Bỏ hẳn V22/V23 khỏi điểm bắt đầu: học chung ba bộ ngay từ Qwen gốc (viết 27/12, 18:55, trước khi chạy)
-
-**Vì sao.** Công thức hiện nay còn bắt đầu từ checkpoint (b): 16.000 bước flow matching chung ba bộ của V22, một mục tiêu mà method mới không dùng nữa. Người đọc sẽ hỏi phần nào là của method, phần nào là của chặng đó. Mạng ước lượng giờ chỉ đọc câu một lượt và học bằng sai số bình phương, nên có thể không cần chặng ấy.
-**Cách làm.** Pha 1 học chung ba bộ (`train.py all --init none`): chỉ trọng số ngôn ngữ của Qwen3-0.6B là có sẵn. MaDiS và SOKE cũng học chung ba bộ; SEEL học riêng từng bộ, sẽ có thêm dòng ablation học riêng từ Qwen gốc. Pha 2 và phần vận chuyển vẫn riêng từng bộ, từ mạng chung. Lịch học và tốc độ học theo kết quả vòng 75 và 76.
-**Quy tắc.** So loss của bản ước lượng trên cùng các clip để riêng: PHOENIX 0,9315, CSL 0,646, How2Sign 0,8994 (học riêng từng bộ, từ (b)). Thay điểm bắt đầu nếu không bộ nào kém quá 0,003. Kém từ 0,003 tới 0,010 ở một bộ thì chạy tiếp pha 2 rồi mới quyết bằng DTW và nội dung (không kém quá 0,03 và 1 điểm): một method tự đứng đáng giá hơn một chênh lệch nhỏ như vậy. Kém hơn nữa thì giữ (b) và ghi rõ.
-**Đã thử chạy** 3 + 2 bước trên CPU: chạy được cả ba bộ, mỗi bộ có clip để riêng của mình.
-
 **CSL cho cùng kết quả** (`draft`, 1.077 clip, 19:30; hình `docs/figures/moc_hz_so_voi_tron_deu.png` của method):
 
 | Bản | Body | Hand | Hình học / bộ đọc | FGD |
@@ -2737,6 +2730,13 @@ Giữ phần chậm của cả ba nhóm đều rẻ hơn 4–14 lần so với n
 | không giữ gì | 6,128 | 7,592 | 44,9 | 6,6 |
 
 Ở FGD 12,5–12,7, giữ dưới 0,7 Hz thấp hơn trộn thẳng 0,37 Body và 0,18 Hand. Trên cả hai bộ, đường gập khúc ở khoảng 0,7 Hz: đi xa hơn thì Body tăng nhanh, dừng sớm hơn thì độ giống người giảm nhanh.
+
+## Vòng 78. Bỏ hẳn V22/V23 khỏi điểm bắt đầu: học chung ba bộ ngay từ Qwen gốc (viết 27/12, 18:55, trước khi chạy)
+
+**Vì sao.** Công thức hiện nay còn bắt đầu từ checkpoint (b): 16.000 bước flow matching chung ba bộ của V22, một mục tiêu mà method mới không dùng nữa. Người đọc sẽ hỏi phần nào là của method, phần nào là của chặng đó. Mạng ước lượng giờ chỉ đọc câu một lượt và học bằng sai số bình phương, nên có thể không cần chặng ấy.
+**Cách làm.** Pha 1 học chung ba bộ (`train.py all --init none`): chỉ trọng số ngôn ngữ của Qwen3-0.6B là có sẵn. MaDiS và SOKE cũng học chung ba bộ; SEEL học riêng từng bộ, sẽ có thêm dòng ablation học riêng từ Qwen gốc. Pha 2 và phần vận chuyển vẫn riêng từng bộ, từ mạng chung. Lịch học và tốc độ học theo kết quả vòng 75 và 76.
+**Quy tắc.** So loss của bản ước lượng trên cùng các clip để riêng: PHOENIX 0,9315, CSL 0,646, How2Sign 0,8994 (học riêng từng bộ, từ (b)). Thay điểm bắt đầu nếu không bộ nào kém quá 0,003. Kém từ 0,003 tới 0,010 ở một bộ thì chạy tiếp pha 2 rồi mới quyết bằng DTW và nội dung (không kém quá 0,03 và 1 điểm): một method tự đứng đáng giá hơn một chênh lệch nhỏ như vậy. Kém hơn nữa thì giữ (b) và ghi rõ.
+**Đã thử chạy** 3 + 2 bước trên CPU: chạy được cả ba bộ, mỗi bộ có clip để riêng của mình.
 
 ## Vòng 79. Chạy lại bốn phép đo bị lỗi góc quay, và lý thuyết cho cách chia (CPU, 27/12 19:00–19:20)
 
