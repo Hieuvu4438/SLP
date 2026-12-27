@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 import torch
+import torch.nn.functional as F
 
 from methods.articulator_flow.model import SignAnchorFlow, layout, loosen, owners
 from methods.chereme_anchor_flow.flow_llm import CheremeAnchorFlowLLM
@@ -510,3 +511,65 @@ def test_time_scales_tell_a_flat_way_with_large_ends_from_signing():
     assert size_loss(later, way(0.0, 1.0), torch.ones_like(mask), units, lags=lags) < 1e-3
     short = {k: v[:, :3] for k, v in real.items()}  # a clip shorter than a time scale is judged by the others
     assert size_loss(short, short, mask[:, :3], units, lags=lags) == 0
+
+
+def _moving(clips: int, states: int, size: float, seed: int) -> tuple[dict, torch.Tensor]:
+    """smooth random 3D states with movements of a given size, and their mask; the last clip is shorter"""
+    g = torch.Generator().manual_seed(seed)
+    wave = lambda *shape: F.avg_pool1d(torch.randn(clips, int(np.prod(shape)), states + 6, generator=g), 7, 1).transpose(1, 2).unflatten(2, shape) * size
+    turn = torch.linalg.qr(torch.eye(3) + 0.5 * wave(2, 3, 3))[0]
+    mask = torch.ones(clips, states, dtype=torch.bool)
+    mask[-1, states * 3 // 4 :] = False
+    return dict(body=0.2 * wave(12, 3), palm_rot=turn, lhand_c=0.05 * wave(21, 3), rhand_c=0.05 * wave(21, 3)), mask
+
+
+def test_the_critic_sees_movement_but_not_where_somebody_sits_nor_padding():
+    from methods.articulator_flow.critic import Critic
+
+    st, m = _moving(3, 40, 1.0, 0)
+    c = Critic.of([(st, m)], width=16)
+    seen = c.scores(c.look(st, m), m)
+    assert seen.shape == (4, 3, 40)
+    away = {**st, "body": st["body"] + torch.tensor([0.3, -0.1, 0.2])}
+    assert torch.allclose(c.scores(c.look(away, m), m)[:, m], seen[:, m], atol=1e-4)
+    junk = {k: torch.where(m.view(*m.shape, *[1] * (v.ndim - 2)), v, v + 5) for k, v in st.items()}
+    assert torch.allclose(c.scores(c.look(junk, m), m)[:, m], seen[:, m], atol=1e-4)
+    slow = {**st, "body": st["body"] * 0.5}
+    assert not torch.allclose(c.scores(c.look(slow, m), m)[0][m], seen[0][m], atol=1e-2)
+
+
+def test_what_the_critic_holds_against_small_movements_makes_them_larger():
+    from methods.articulator_flow.critic import Critic
+
+    torch.manual_seed(0)
+    c = Critic.of([_moving(8, 40, 1.0, 0)], width=24, lr=2e-3)
+    small, m = _moving(8, 40, 0.4, 1)
+    small = {k: v.clone().requires_grad_() for k, v in small.items() if k != "palm_rot"} | {"palm_rot": small["palm_rot"]}
+    before = {k: float(small[k].detach().std()) for k in ("body", "lhand_c", "rhand_c")}
+    opt = torch.optim.Adam([dict(params=[small["body"]], lr=4e-3), dict(params=[small["lhand_c"], small["rhand_c"]], lr=1e-3)])
+    for k in range(120):
+        real, _ = _moving(8, 40, 1.0, 100 + k)
+        c.learn(small, real, m)
+        if k == 30:
+            assert min(c.caught(small, real, m)[i] for i in (0, 3)) > 60
+        if k >= 30:
+            opt.zero_grad()
+            c.objection(small, real, m).backward()
+            opt.step()
+    assert all(q.grad is None or not q.grad.isnan().any() for q in c.judges.parameters())
+    after = {k: float(small[k].detach()[:, :, 3:7].std() if k == "body" else small[k].detach().std()) for k in before}
+    assert all(after[k] > 1.2 * before[k] for k in before), (before, after)
+
+
+def test_the_objection_pushes_by_its_share_of_the_error():
+    from methods.articulator_flow.critic import with_objection
+
+    z = torch.randn(2, 5, 3, requires_grad=True)
+    y = z * 1.0
+    error, other = (3 * y).square().mean(), (y - 7).abs().mean()
+    a = torch.autograd.grad(error, y, retain_graph=True)[0]
+    b = torch.autograd.grad(other, y, retain_graph=True)[0]
+    value, w = with_objection(error, other, y, 0.5)
+    assert float(value.detach()) == pytest.approx(float(error.detach()))
+    value.backward()
+    assert torch.allclose(z.grad, a + w * b) and float((w * b).norm() / a.norm()) == pytest.approx(0.5, rel=1e-4)

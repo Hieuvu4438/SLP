@@ -21,6 +21,7 @@ from slp.utils.seed import set_seed
 
 from .cascade import ORDER, TOGETHER, CascadeFlow, spread_times
 from .codec import KinemaCheremeCodec, LatentStandardizer
+from .critic import Critic, with_objection
 from .data import CORPORA, _collate_cache, _sample_bucket_indices, atomic_save, cosine_warmup
 from .geometry import KinemaSMPLX, extract_chereme_state, unpack_chereme_state
 from .language import (
@@ -102,6 +103,9 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--contrast", type=float, default=0.0, help="not with --loss v23: this share of the same error to the clip of another sentence of the batch is taken off (0 to 1)")
     p.add_argument("--size", type=float, default=0.0, help="not with --loss v23: weight of the squared log ratio of how large the movements of a clip are and should be")
     p.add_argument("--size-lags", type=int, nargs="*", default=(), help="--size: look at the size of the movements at these time scales too, in frames (even numbers), not only over the whole clip")
+    p.add_argument("--critic", type=float, default=0.0, help="> 0: in the rollout phase a small network learns to tell the generated motion from real motion, without the sentence, and what it holds against it pushes this many times as hard as the error")
+    p.add_argument("--critic-alone", type=int, default=100, help="--critic: first steps, in which it only learns")
+    p.add_argument("--speed", type=float, default=0.08, help="training clips are made up to this much faster or slower by interpolating their latents, which also blurs them (docs/03, 3.12); 0 = as they are")
     p.add_argument("--clip-length", choices=("v23", "poisson"), default="v23", help="how the clip length is learned: V23's loss with five constants, or the Poisson likelihood of the number of tokens; its best answer is the mean, so all clips together come out as long as real ones")
     p.add_argument("--unseen", type=float, default=0.5, help="share of clips shown the plan of a planner that has not seen the sentence")
     p.add_argument("--direct", type=float, default=0.0, help="weight of the frame by frame loss; it replaces the DTW loss where a clip stands on its own time line")
@@ -142,6 +146,8 @@ def train_network(a: argparse.Namespace) -> Path:
         raise SystemExit("--size-lags: even numbers of frames, and only with --size")
     if a.hide_words and a.clip_length != "poisson":
         raise SystemExit("--hide-words: the clip length is learned from whole sentences only, which V23's loss cannot do (--clip-length poisson)")
+    if a.critic and (a.loss == "v23" or a.direct or a.split or a.draft_dtw or a.keep_best):
+        raise SystemExit("--critic: with --loss protocol, shape or chain on the result; it takes the last weights of the phase, not those with the lowest error")
     if (a.contrast or a.size) and a.loss == "v23":
         raise SystemExit("--contrast and --size belong to --loss protocol or chain")
     if a.writes and a.evidence and not a.tell_evidence:
@@ -225,6 +231,7 @@ def train_network(a: argparse.Namespace) -> Path:
         apart = {k: float(np.mean([u[k] for u in each])) for k in each[0]}  # nearly the same in all corpora
         print("two sentences are apart by " + ", ".join(f"{k} {v:.4f}" for k, v in apart.items()), flush=True)
     amp = dict(device_type=dev.type, dtype=torch.bfloat16, enabled=dev.type == "cuda")
+    critic, notes = None, {}
 
     @contextmanager
     def averaged():
@@ -267,7 +274,7 @@ def train_network(a: argparse.Namespace) -> Path:
         watching: clips that are not trained on. In the rollout phase they are treated as at inference: the plan of a planner
         that has not seen the sentence, no evidence, the time line of the network"""
         test = watching and roll
-        y, s3, tm, half, text, text_mask, lang, units, _ = _collate_cache(train, ids, tok, dev, speed_aug=0.0 if watching else 0.08, rng=rng)
+        y, s3, tm, half, text, text_mask, lang, units, _ = _collate_cache(train, ids, tok, dev, speed_aug=0.0 if watching or roll and critic else a.speed, rng=rng)
         text_mask, whole = hide_words(text_mask.bool(), a.hide_words) if a.hide_words and not watching else (text_mask, None)
         long = tm.shape[1] + text.shape[1] > a.long[roll]
         (net.qwen.gradient_checkpointing_enable if long else net.qwen.gradient_checkpointing_disable)(**(dict(gradient_checkpointing_kwargs={"use_reentrant": False}) if long else {}))
@@ -343,6 +350,17 @@ def train_network(a: argparse.Namespace) -> Path:
                     L["dtw"] = (o["soft_dtw"] + 0.25 * o["dynamics"]) * free.float().mean()
                 if (~free).any():
                     L["direct"] = a.direct * direct_loss(part_of(st, ~free), part_of(gt, ~free), half[~free]) * (~free).float().mean()
+                if critic:
+                    with torch.no_grad():
+                        true = decode_state(codec, scale, fk, y, tm, half)  # as the codec draws it
+                    if watching:
+                        L["caught"] = torch.tensor(critic.caught(st, true, half)).mean()
+                    else:
+                        notes["critic"] = critic.learn(st, true, half)
+                        if critic.steps > a.critic_alone:
+                            against = critic.objection(st, true, half)
+                            notes["objection"] = float(against.detach())
+                            L["dtw"], notes["push"] = with_objection(sum(L.pop(n) for n in ("dtw", "size") if n in L), against, z, a.critic)
                 if a.loss == "v23":
                     L["envelope"] = a.envelope * full_orientation_envelope_loss(st, gt, half, under_weight=0.22)["total"]
                 if first is not None:
@@ -372,6 +390,13 @@ def train_network(a: argparse.Namespace) -> Path:
     t0, log, step = time.monotonic(), {}, 0
     for roll, total in enumerate((a.aligned, a.rollout)):
         best, roll = None, bool(roll)
+        if roll and total and a.critic:
+            some = [train["state3d"][i][None].to(dev) for i in np.random.default_rng(0).choice(kept, min(512, len(kept)), replace=False)]
+            with torch.random.fork_rng(devices=[dev] if dev.type == "cuda" else []):
+                critic = Critic.of([(unpack_chereme_state(v.float()), torch.ones(v.shape[:2], dtype=torch.bool, device=dev)) for v in some])
+            for q in net.modules():  # the critic would learn to see the dropout, which is not there at inference
+                if isinstance(q, torch.nn.Dropout):
+                    q.p = 0.0
         for k in range(total):
             for g, lr in zip(opt.param_groups, a.lr):
                 g["lr"] = lr * cosine_warmup(k, 150, total, 0.1)
@@ -387,6 +412,8 @@ def train_network(a: argparse.Namespace) -> Path:
                     ema[n].lerp_(q.detach(), 1 - m)
             for n, v in L.items():
                 log.setdefault(n, []).append(v.detach())
+            for n, v in notes.items():
+                log.setdefault(n, []).append(torch.tensor(v))
             if step % 100 == 0:
                 print(f"step {step} " + " ".join(f"{n} {torch.stack(v).float().mean():.4f}" for n, v in log.items()) + f" ({time.monotonic() - t0:.0f} s, {torch.cuda.max_memory_allocated() / 1e9:.0f} GB)", flush=True)
                 log = {}
@@ -396,7 +423,7 @@ def train_network(a: argparse.Namespace) -> Path:
                 for c, q in zip(corpora, left):
                     seen = watch(roll, q)
                     print(f"watch {step} " + " ".join(f"{n} {v:.4f}" for n, v in seen.items()) + f" ({c}, {time.monotonic() - t0:.0f} s)", flush=True)
-                    now += sum(v for n, v in seen.items() if n != "error") / len(left)
+                    now += sum(v for n, v in seen.items() if n not in ("error", "caught")) / len(left)
                 if a.keep_best and (best is None or now < best[0]):
                     best = now, step, {n: q.cpu().clone() for n, q in ema.items()}
                 last = last or bool(a.patience and step - best[1] >= a.patience * a.watch_every)
