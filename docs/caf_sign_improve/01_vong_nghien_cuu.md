@@ -3110,3 +3110,15 @@ Hai phần ba khoảng cách nằm ở **ngón tay**. Đo tỉ lệ của 64 hì
 - **Trượt quy tắc** ở FGD: giảm 2,5 / 2,6, cần 3. Các cột khác không xấu đi, Hand còn giảm 0,014. Vậy tỉ lệ sai chỉ giải thích khoảng một phần ba phần kém của ngón (21,6 → 19,0, thay hẳn ngón của mốc thì 13,9).
 - Phần còn lại hợp với giải thích cạnh tranh: ngón của bộ gọn quá sát 64 hình mẫu. Phép thử đúng cho ý đó là đưa **trung bình của ngón** (không quyết định) qua phép vận chuyển mù, như mốc đang làm. Cần học lại phần ngón, nên để vào ma trận ablation của thư mục mới (`decode.shape=0` lúc học).
 - **Kiểm lại trên dữ liệu độc lập, quy tắc viết lúc 23:38, trước khi có số PHOENIX.** Giữ "đúng tỉ lệ" làm cách quyết định mặc định nếu trên PHOENIX FGD của cả hai máy giảm ≥ 1,5, Hand tăng ≤ 0,01, nội dung không giảm quá 0,5 điểm. Lý do bỏ ngưỡng 3: cách này không thêm mạng, không thêm số phải chọn, và thay được ngưỡng 0,2 chọn tay cho tay khuất. Trượt thì quay về chọn hình dễ nhất.
+
+**Kiểm độc lập trên PHOENIX: đạt, mọi cột đều tốt lên (27/12, 23:47).** Cùng mạng PRR đã lưu, `hold` 0,7 Hz, chỉ đổi cách chọn hình tay.
+
+| PHOENIX | Body | Hand | Hình học / bộ đọc % | FGD bộ đọc / bộ chấm |
+|---|---:|---:|---:|---:|
+| chọn hình dễ nhất | 4,591 | 6,358 | 44,5 / 44,6 | 56,3 / 68,0 |
+| **chọn giữ đúng tỉ lệ thật** | 4,591 | **6,335** | **46,4 / 45,8** | **45,8 / 57,4** |
+| *Mốc `draft53`, 0,7 Hz* | 4,566 | 6,473 | 38,5 / 38,6 | 43,0 / 53,8 |
+
+- FGD giảm 10,5 ở cả hai máy (cần 1,5), Hand −0,023, nội dung +1,9 / +1,3. Trước khi sửa, 27 % số khung chọn sai tỉ lệ ở mỗi tay (CSL 21–23 %).
+- **Quyết định: giữ đúng tỉ lệ là cách chọn mặc định của method mới.** Vẫn một hạt giống, giá tìm trên chính câu val (không nhìn clip thật); bản trong thư mục mới tìm giá trên câu train mà bộ vẽ chưa thấy.
+- Ý nghĩa cho luận điểm: quyết định rời rạc cũng là một phép vận chuyển. Chọn hình dễ nhất làm lệch phân bố giống như lấy trung bình làm co biên độ; trả lại phân bố không tốn sai số và không đổi nội dung.
