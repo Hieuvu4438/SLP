@@ -165,3 +165,14 @@ Ba lượt tìm hôm nay không thấy bài sinh ký hiệu nào vừa ước l�
 | [Blau và Michaeli, 2018](https://arxiv.org/abs/1711.06077) | Độ méo và độ tự nhiên đánh đổi nhau với mọi thước độ méo | Khung để đọc bảng: DTW-JPE là độ méo; biên độ và nội dung là độ tự nhiên |
 
 Hai lượt tìm không thấy bài sinh ký hiệu nào dùng số hạng giữ độ trải của chuyển động cùng loss DTW, hay so các hệ sau khi đưa về cùng biên độ và cùng độ dài. Tìm có giới hạn, không phải bằng chứng là chưa ai làm.
+
+## 4.12 Cỡ động tác theo thang thời gian, và dáng ký hiệu theo ngữ cảnh (tra ngày 27/12, 06:19 và 07:25; mới đọc tóm tắt, trừ GARD đã đọc các đoạn liên quan)
+
+| Nguồn | Nói gì | Khác ở đây |
+|---|---|---|
+| [Toda và Tokuda, Interspeech 2005](https://www.isca-archive.org/interspeech_2005/toda05b_interspeech.html) | Giọng tổng hợp bằng HMM bị làm mượt quá; thêm một số hạng phạt khi phương sai của đường tham số nhỏ hơn thật ("global variance") | Số hạng cỡ trên cả clip (`--size 1`) là cùng ý, cho chuyển động ký hiệu và cho từng bộ phận |
+| [Takamichi và cs., Interspeech 2015](https://www.isca-archive.org/interspeech_2015/takamichi15_interspeech.pdf) | Phương sai toàn cục chưa đủ; ràng buộc "modulation spectrum", tức độ mạnh của dao động ở từng nhịp, ngay trong lúc học | `--size-lags`: quãng đường đi được trong 4, 8, 16, 32 khung. Loss DTW lo *đi đâu*, số hạng này chỉ lo *đi bao xa* ở từng nhịp |
+| [Free-T2M, arXiv 2501.18232](https://arxiv.org/abs/2501.18232), [Frequency-Aware T2M, arXiv 2611.35805](https://arxiv.org/abs/2611.35805) | Phạt sai lệch của các thành phần tần số thấp (DCT) giữa chuyển động sinh và thật | Họ so từng thành phần kể cả pha, nên khi không chắc vẫn thưởng cho cử động nhỏ; ở đây chỉ so độ lớn |
+| [GARD, arXiv 2606.21234](https://arxiv.org/abs/2606.21234) | Sinh từng gloss, điều kiện là gloss trước và chuyển động trước; WER PHOENIX 76,2 → 73,9 nhờ gloss trước (Bảng 2 của họ) | Cần gloss. Ở đây dáng theo hai hàng xóm giúp người viết dáng nhưng không giúp cả mạng (vòng 58), nên không dùng |
+
+Không được nhận là mới: ý "giữ phương sai" và "theo thang thời gian" có từ tổng hợp tiếng nói. Có thể nói: chưa tìm thấy bài nào dùng nó cho sinh ngôn ngữ ký hiệu, nơi thước đo DTW thưởng cho động tác co lại (3.8h); câu này cần tìm thêm trước khi viết vào bài.
