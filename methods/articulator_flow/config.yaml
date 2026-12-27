@@ -15,7 +15,7 @@ method:
   evidence: outputs/caf_improve/plans/{corpus}_winx_evidence.json   # how surely every sign of a training clip is signed; taken from the folder if `plans` is one
   more_plans: null         # signs of further sentences, {name: [sign, ...]}; made beforehand from the sentences alone
   clear: signed            # how clearly to sign: signed = as each sign is where it is really signed | usual = as it is on average | a number z
-  calm: false              # true: only the arms sign as clearly as that, the trunk as usual
+  calm: true               # only the arms and hands sign as clearly as that, the trunk as usual: evidence is read off the hands, and clear clips come from a few signers
   batch_size: 32           # at prediction
   stretch: 1.0             # factor on the clip lengths that the network tells; 1 = natural length, never tuned on a DTW error
   train:                   # the estimator; options of train.py, with "_" for "-"
