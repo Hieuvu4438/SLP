@@ -2389,3 +2389,18 @@ Cùng pha 1 (`form1_a`), chỉ khác loss của pha 2; z như thường:
 - Chọn lực lớn nhất mà Body tăng ≤ 0,05 **và** Hand tăng ≤ 0,10 so với lực 0, trên PHOENIX; rồi phải đúng như vậy trên CSL thì mới là lực chung.
 - Lực được chọn phải làm chuyển động gần người thật hơn lực 0: cả FGD lẫn hai khoảng cách không dùng mạng đều giảm. Nếu lực 0,25 không đạt điều này thì phê bình không đáng có trong công thức.
 - So với đường trộn trọng số giữa lực 0 và lực 0,5: nếu ở cùng Hand, bản học thẳng với lực 0,25 không gần người thật hơn bản trộn quá 5 %, thì "núm chỉnh" có thể làm bằng cách trộn hai mạng, không cần train lại cho từng lực.
+
+**Vòng 66, câu 2 (12:43): KHÔNG.** Trộn trọng số một nửa (A) và (B) trên PHOENIX: 4,800 / 6,422, hình học / bộ đọc 38,5 / 38,0. Body kém hơn *cả hai* đầu (4,641 và 4,705). Hai mạng được train riêng từ cùng một điểm, nên đường thẳng giữa chúng không đi qua các mạng tốt; trên CSL bản phê bình được train tiếp *từ chính* bản kia nên trộn được. Đúng như cách [ESRGAN](https://arxiv.org/abs/1809.00219) (mục 3.4) làm. Hệ quả: trộn trọng số chỉ dùng được giữa một mạng và bản tinh chỉnh của nó. (B) có FGD 108,2 / 89,0 so với (A) 158,6 / 128,9: phê bình có tác dụng trên PHOENIX.
+
+## Vòng 69. Người ký là thứ câu văn không nói: báo cho mạng lúc train, lấy trung bình bản phác lúc sinh (viết 27/12, 12:50, trước khi có số)
+
+**Vì sao mở lại (vòng 3 đã loại).** Vòng 3 loại vì trung bình 8 người ký làm biên độ nhỏ lại và CSL không khá hơn. Có hai điều mới:
+1. Kiến trúc nay tách *bản phác* (trung bình có điều kiện) khỏi *flow và phê bình* (đưa về dáng người thật). Trung bình qua người ký đúng là việc của bản phác, theo luật kỳ vọng toàn phần: phác của câu = tổng theo người ký của (tỉ lệ người đó) × (phác nếu người đó ký). Biên độ là việc của phê bình.
+2. Trên PHOENIX hướng PRR, với *cùng* dãy ký hiệu, có nội dung 45 % và FGD 58 ở cùng DTW, còn ta 36–38 % và 108–159. Ở PRR, biết người ký rồi lấy trung bình hạ Body 4,80 → 4,49 mà không mất ký hiệu nào.
+
+**Kiểm nhãn (CPU):** người ký giải thích 40 / 44 / 33 % phương sai tư thế nền giữa các clip train của PHOENIX (9 người) / CSL (10) / How2Sign (8); nhãn xáo trộn 0 %. Nhãn chỉ dùng lúc train; lúc sinh không ai được chỉ định và không dùng người ký của clip test. MaDiS, SEEL, SignNMFlow không dùng nhãn này, nên bài phải nói rõ.
+
+**Phép thử 1 (PHOENIX, pha 1, seed 1):** `form1w_a_s1` = `form1_a_s1` + `--signers` (30 % clip không báo). Đo loss bản phác trên 256 clip để riêng (`audit/signer_use.py`): "không ai" và "trung bình mọi người ký".
+- Thấp hơn `form1_a_s1` ≥ 0,010: làm tiếp pha 2 và chấm. Dưới 0,005: bỏ. Ở giữa: chấm bản phác bằng DTW rồi quyết.
+
+**Phép thử 2 (sau pha 2):** nhận vào công thức nếu trên PHOENIX **và** How2Sign: Body hoặc Hand giảm ≥ 0,05 và cột kia không tăng quá 0,02; nội dung không giảm quá 0,5 điểm (How2Sign: Uni-Sign không giảm quá 0,02); biên độ bên trong clip không giảm quá 0,03. Trên CSL không xấu hơn quá 0,02 ở mỗi cột.

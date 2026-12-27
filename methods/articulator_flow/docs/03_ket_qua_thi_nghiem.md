@@ -549,6 +549,31 @@ Mạng tích chập nhỏ, học mới cho từng hệ, nhìn 32 khung cổ tay,
 - *Đã thử và bỏ:* cho mạng phê bình học 5 bước mỗi bước (kém hơn ở cả ba thước); cho nó nhìn chuyển động đã làm mượt (như cũ); phép vận chuyển dạng đóng (tốn 2–5 lần DTW cho cùng FGD).
 - *Chưa biết:* PHOENIX và How2Sign, nơi khoảng cách lớn nhất (vòng 66, đang chạy). Người chấm ngoài (SiCLIP) thấy mức lợi nhỏ hơn và R@1 giảm nhẹ (49,7 → 48,9 ở mức trộn nửa), nên không nói "nội dung tăng".
 
+### d3) Biên độ tính trên cả clip bị hai đầu clip đánh lừa (27/12, 12:13)
+
+Nhìn đường cổ tay của `form1` trên PHOENIX thì thấy clip nào cũng bắt đầu với tay buông thõng rồi giật lên trong vài khung. Hạ tay ở vài khung đầu và cuối làm "biên độ cả clip" lớn lên gần như miễn phí. `audit/ends.py`, mọi clip dài ≥ 48 khung (CSL: 500 clip); độ cao cổ tay phải so với cổ, cm; "bên trong" = bỏ nửa giây ở mỗi đầu:
+
+| | Khung đầu | Khung cuối | Tay phải buông lúc bắt đầu | Biên độ cả clip, trái / phải | **Bên trong, trái / phải** |
+|---|---:|---:|---:|---:|---:|
+| PHOENIX, người thật | −17,0 | −17,3 | 2 % | 1 / 1 | 1 / 1 |
+| MaDiS | −16,0 | −12,1 | 0 % | 0,72 / 0,67 | 0,69 / 0,65 |
+| SignNMFlow | −18,5 | −16,9 | 0 % | 0,82 / 0,82 | 0,78 / 0,79 |
+| V23 | −30,5 | −23,2 | 3 % | 0,94 / 0,76 | 0,83 / 0,70 |
+| `residual` (đã báo cáo) | −31,8 | −24,4 | 2 % | 0,96 / 0,76 | 0,89 / 0,71 |
+| `form1`, có số hạng cỡ | **−49,8** | −22,9 | **92 %** | 0,94 / 0,91 | 0,79 / **0,73** |
+| `form1`, phê bình 0,5 thay số hạng cỡ | −18,5 | −20,1 | 7 % | 0,77 / 0,76 | 0,74 / 0,75 |
+| CSL, người thật | −17,0 | −25,6 | 0 % | 1 / 1 | 1 / 1 |
+| MaDiS | −17,5 | −11,3 | 0 % | 0,99 / 0,69 | 0,99 / 0,70 |
+| SignNMFlow | −19,7 | −26,9 | 0 % | 0,95 / 0,88 | 0,97 / 0,83 |
+| `residual` (đã báo cáo) | −26,3 | −36,1 | 0 % | 1,01 / 0,79 | 1,00 / 0,66 |
+| `form1`, có số hạng cỡ | −27,0 | −40,7 | 0 % | 0,92 / 0,93 | 0,91 / 0,76 |
+| trộn một nửa phê bình | −23,4 | −31,9 | 0 % | 0,93 / 0,89 | 0,92 / 0,82 |
+| `form1`, phê bình 0,5 | **−18,9** | **−24,1** | 0 % | 0,94 / 0,89 | 0,93 / **0,90** |
+
+- **Mọi biên độ in ở các mục trên là của cả clip, nên quá đẹp cho họ của ta.** Tay phải của `residual` là 0,66–0,71 chứ không phải 0,76–0,80; của `form1` là 0,73–0,76 chứ không phải 0,91–0,93.
+- Số hạng cỡ (`--size 1`) bị lách, nên **bỏ khỏi công thức**. Mạng phê bình làm đúng việc đó trên CSL: hai đầu clip như người thật, tay phải bên trong clip cử động 0,90 lần người thật, hơn SignNMFlow.
+- Bộ chấm chính thức thêm `wrist_range_inside_left/right`; `movement_*` nay cũng bỏ hai đầu. Bài chỉ in biên độ bên trong clip.
+
 ### đ) Đích học của pha 1 bị nhoè
 
 V23 làm clip train nhanh chậm ±8 % bằng cách nội suy latent giữa các token kề nhau. Khoảng 3/4 số clip bị đổi; độ trải trong clip chỉ còn 87–91 % (CSL) và 82–87 % (PHOENIX); mạng nhỏ phân biệt được đích nhoè với đích thật (AUC 74 và 79; `audit/blur.py`). `--speed 0` tắt việc này. **Nhận** (vòng 65): trên clip để riêng của CSL, loss flow 0,371 → 0,3645, bản phác 0,646 → 0,644.
