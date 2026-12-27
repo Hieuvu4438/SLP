@@ -15,7 +15,7 @@ from common import load, split
 
 from methods.articulator_flow.infer import Generator
 
-ask = [a[5:] for a in sys.argv[1:] if a.startswith("sure=")]  # how clear the signs should be, for networks that know evidence: 3 | usual | none
+ask = [a[5:] for a in sys.argv[1:] if a.startswith("sure=")]  # how clear the signs should be, for networks that know evidence: 3 | usual | least2 | none
 c, run, kind = ([a for a in sys.argv[1:] if not a.startswith("sure=") and a not in ("calm", "ownlength")] + ["own"])[:3]
 va = split(c)
 free = load(f"{c}_free")
@@ -34,7 +34,7 @@ if g.planned:
     if kind == "shuffled":  # the plan of another sentence: what does the text alone still carry?
         plans = [plans[i] for i in np.random.default_rng(0).permutation(len(plans))]
 if ask:
-    who["sure"] = None if ask[0] == "none" else ask[0] if ask[0].startswith("usual") else float(ask[0])
+    who["sure"] = None if ask[0] == "none" else ask[0] if ask[0].startswith(("usual", "least")) else float(ask[0])
 if "calm" in sys.argv:
     who["calm"] = True
     ask[0] += "calm"

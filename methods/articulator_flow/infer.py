@@ -24,6 +24,16 @@ from .prototypes import bridge
 from .train import CORPORA, ROOT
 
 
+def clearness(ask: float | str, usual: torch.Tensor) -> torch.Tensor:
+    """evidence to ask for, given the average evidence of each sign in the training clips: a number for all signs; "usual"; "usual+1.3" =
+    so much clearer than usual; "least2" = as usual, but no sign less clear than 2"""
+    if str(ask).startswith("usual"):
+        return usual + float(ask[5:] or 0)
+    if str(ask).startswith("least"):
+        return usual.clamp_min(float(ask[5:]))
+    return torch.full_like(usual, float(ask))
+
+
 class Generator:
     def __init__(self, path: str | Path, device: str = "cuda", corpus: str | None = None):
         """corpus: only for a network of all corpora"""
@@ -62,8 +72,7 @@ class Generator:
         crowd: show the mean of the so many signers with most training clips (0 = nobody in particular);
         together: they share only so many first steps, the others are those of nobody in particular;
         stretch: factor on the clip lengths that the network tells, not on given `frames`;
-        sure (networks that know evidence): ask for signs as clear as this z; "usual" = as clear as each is in the training clips on
-        average, "usual+1.3" = clearer than that; None = say nothing; calm: trunk, neck and head are asked for the usual evidence, only the arms for `sure`;
+        sure (networks that know evidence): ask for signs as clear as this, see `clearness`; None = say nothing; calm: trunk, neck and head are asked for the usual evidence, only the arms for `sure`;
         bare (cascade: the draft of the language model): show the prototypes themselves, without the flow"""
         out: list = [None] * len(inputs)
         most = [k + 1 for k in sorted(range(len(self.share)), key=lambda k: -self.share[k])[:crowd]]
@@ -95,9 +104,7 @@ class Generator:
                         """evidence of every sign to ask for"""
                         if not knows or ask is None:
                             return None
-                        usual = str(ask).startswith("usual")
-                        z = self.net.usual[P["sign"]] + float(ask[5:] or 0) if usual else torch.full(P["sign"].shape, float(ask), device=self.dev)
-                        return z.masked_fill((P["sign"] == START) | (P["sign"] == END) | (P["sign"] == self.book.index.get(GAP, -1)), float("nan"))
+                        return clearness(ask, self.net.usual[P["sign"]]).masked_fill((P["sign"] == START) | (P["sign"] == END) | (P["sign"] == self.book.index.get(GAP, -1)), float("nan"))
 
                     def told(ask, R=R, P=P, a=a, e=e, tm=tm):
                         """anchors and start of the flow for signs as clear as that"""

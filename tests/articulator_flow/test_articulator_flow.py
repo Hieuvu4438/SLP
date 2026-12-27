@@ -596,3 +596,12 @@ def test_more_steps_of_the_critic_per_step_make_it_learn_faster_and_change_nothi
 
     (one, slow), (same, fast) = after(0), after(5)
     assert one == same and fast > slow + 5
+
+
+def test_how_clear_a_sign_is_asked_to_be():
+    from methods.articulator_flow.infer import clearness
+
+    usual = torch.tensor([[0.4, 3.5], [2.0, -1.0]])
+    assert torch.equal(clearness(2, usual), torch.full((2, 2), 2.0)) and torch.equal(clearness("usual", usual), usual)
+    assert torch.allclose(clearness("usual+1.5", usual), usual + 1.5)
+    assert torch.equal(clearness("least2", usual), torch.tensor([[2.0, 3.5], [2.0, 2.0]]))
