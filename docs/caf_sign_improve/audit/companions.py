@@ -1,9 +1,11 @@
 """DTW-JPE and its companions from the official module (src/slp/evaluation/metrics.py) on stored validation outputs. (CPU)
 usage: companions.py <corpus> <clips or 0> [--movement | --real] <output> ...   (names as in parts.outputs)
 --real: only the distance to real motion; "train" = as many real training clips, the best that a perfect generator can expect
+Everything is also kept in outputs/caf_improve/companions.jsonl, from which main_table.py reads
 All outputs are scored on the clips that they have in common. "other signer" = the clip of another person who signs the same sentence:
 what a human gets on these measures, on the sentences that two people signed."""
 
+import json
 import sys
 
 import numpy as np
@@ -34,3 +36,5 @@ if "train" in names:
 for n in names:
     r = evaluate([np.asarray(Z[n][i], np.float32) for i in ids], real, NAMES)
     print(f"{c} {n:28s} {len(ids)} clips  " + "  ".join(f"{k} {v:.3f}" for k, v in r.items()), flush=True)
+    with open("outputs/caf_improve/companions.jsonl", "a") as f:
+        f.write(json.dumps(dict(corpus=c, name=n, clips=len(ids), **{k: round(float(v), 5) for k, v in r.items()})) + "\n")
