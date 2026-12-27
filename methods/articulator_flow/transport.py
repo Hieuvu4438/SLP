@@ -3,7 +3,7 @@
 A network that learns by its error shows the mean of all motions a sentence may have: the right signs, but small and smooth. A flow
 that is told the sentence, the plan or the estimate learns to draw one of those motions. The squared error of a draw is twice that of
 the mean, and half of the signs are lost. The flow here starts from the estimate plus a little noise, ends at the real clip on the same
-time line, and sees nothing but its own state over a second and the times. So all it can learn is the short way from the distribution
+time line, and sees nothing but its own state (every layer a second to both sides) and the times. So all it can learn is the short way from the distribution
 of the estimates to that of real motion (posterior-mean rectified flow, Ohayon et al. 2025; Freirich et al. 2021), and the signs that
 the estimate shows stay.
 

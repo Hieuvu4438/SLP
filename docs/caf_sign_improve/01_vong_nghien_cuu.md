@@ -2641,6 +2641,19 @@ So theo cặp với dòng đầu (khoảng tin 95 % theo clip): lịch mới Bod
 
 Không nhóm nào rẻ hơn hẳn việc dời mốc, nên một mốc chung cho thân và tay là đủ; không tách mốc riêng. Mặt không ảnh hưởng thước nào ở đây (không thước nào chấm mặt), nhưng vẫn vận chuyển vì người xem nhìn thấy.
 
+**Có cần giữ cả phần chậm, hay chỉ giữ tư thế trung bình của clip?** (`draft_s1`, PHOENIX, ghép ở mức tư thế, 18:02)
+
+| Giữ ở thân + tay | Body | Hand | Hình học / bộ đọc | Biên độ cả clip T/P | FGD |
+|---|---:|---:|---:|---:|---:|
+| dưới 1 Hz | 4,650 | 6,568 | 39,6 / 39,7 | 0,69 / 0,71 | 47,2 / 37,7 |
+| dưới 0,5 Hz | 4,78 | 6,68 | – | – | 37,8 / 29,6 |
+| chỉ trung bình của clip | 5,290 | 7,032 | 37,6 / 37,9 | 0,94 / 0,96 | 27,7 / 21,2 |
+| không giữ gì | 5,5 | 7,2 | – | – | 23,6 / 18,1 |
+
+Phần đắt là *cử động chậm* (đưa tay từ vùng này sang vùng khác), không phải chỗ đứng trung bình: 0,64 trong 0,85 của Body. Giữ cả phần chậm là đúng. Mặt khác, ngay ở điểm 5,29 / 7,03 (ngang DTW của SignNMFlow, 5,17 / 6,98) FGD chỉ bằng nửa của nó (27,7 so với 51,2), nên cả đường cong của ta nằm dưới điểm của SignNMFlow theo hai bộ chấm của ta.
+**Độ dài do chính mạng nói ra** (không mượn độ dài của V23): `draft53_s1` + 0,7 Hz 4,577 / 6,454, nội dung 39,0 / 38,7, tỉ lệ độ dài 1,014; như khi mượn (4,581 / 6,465).
+**SiCLIP-Fréchet trên PHOENIX (thêm):** `draft_s1` 0,5 Hz 26,7, 0,7 Hz 29,8; `draft53_s1` 0,7 Hz 32,8; `draft53f_s1` 29,3; MaDiS 50,7; SignNMFlow 20,9.
+
 ## Vòng 74. Khi đã có vận chuyển, bộ ước lượng có nên học đúng sai số của bài toán không? (viết 27/12, 17:55, trước khi chạy)
 
 **Vì sao xem lại.** Vòng 48: học thẳng bằng DTW-JPE Body + Hand (`--loss protocol`) cho DTW tốt nhất từ trước tới nay trên CSL (5,156 / 6,633, so với 5,265 / 6,774), nhưng bị loại vì tay nhỏ đi (0,65) và ngón co lại 7 %. Đó là hai sai lệch *có hệ thống, nhìn thấy ngay trong chuyển động*, đúng loại mà flow vận chuyển sửa được mà không cần biết câu. Lý thuyết ước lượng rồi vận chuyển cũng nói vậy: bước một chỉ nên lo sai số.

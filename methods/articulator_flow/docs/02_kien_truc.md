@@ -215,7 +215,7 @@ Câu văn ──► dãy ký hiệu
 ③ Qwen, MỘT lần ─────────► BẢN ƯỚC LƯỢNG = dáng đã trải + phần sửa cho câu này
                                                               │ + nhiễu 0,3
                                                               ▼
-④ FLOW VẬN CHUYỂN (bốn luồng, 16 bước): chỉ thấy trạng thái của chính nó trong ±8 token
+④ FLOW VẬN CHUYỂN (bốn luồng, 16 bước): chỉ thấy trạng thái của chính nó
      ▲   không thấy: câu, dãy ký hiệu, bản ước lượng          │
      └── sau mỗi bước, phần chậm hơn 0,7 Hz của thân + tay ◄──┤
          được đặt lại theo bản ước lượng                      ▼
@@ -231,10 +231,10 @@ Câu văn ──► dãy ký hiệu
 | ① Người viết dáng | Ký hiệu trông thế nào. Hỏi ở mức `signed`: độ chắc trung bình của chính tên đó ở những chỗ nó thật sự được ký (z > 2), tên hiếm dựa vào trung bình chung | Hỏi "như thường": nội dung thấp hơn 2–5 điểm (vòng 71) |
 | ③ Ước lượng một lần | Một lượt Qwen, không ODE, không phản hồi 3D, không mạng phê bình | Bản có flow bên trong: cả hệ như nhau, nội dung bằng hoặc thấp hơn (vòng 71) |
 | ④ Vận chuyển mù | Trả lại độ lớn, nhịp và hình tay của người thật | Cùng flow nhưng được thấy bản ước lượng: nội dung 37,5 → 22,2 % (vòng 70) |
-| Mốc Hz | Phần chậm của tay là *tư thế và chỗ đứng của người ký*, câu không nói tới, nên giữ ở trung bình. Phần nhanh và ngón tay thì vận chuyển | Vận chuyển hết: Body +1,0 (vòng 70) |
+| Mốc Hz | Phần chậm của tay là *tư thế và chỗ đứng của người ký*, câu không nói tới, nên giữ ở trung bình. Phần nhanh và ngón tay thì vận chuyển | Vận chuyển hết: Body +1,0 (vòng 70). Chỉ giữ tư thế trung bình của clip, vận chuyển mọi cử động nhanh lẫn chậm: biên độ gần bằng người thật (0,94 / 0,96) nhưng Body 5,29 thay vì 4,65 (vòng 73) |
 | Giữ phần chậm trên cả đường | Phần nhanh và bàn tay đi cùng phần chậm thật sự được dùng | Chỉ trộn ở cuối: đắt hơn 0,01–0,04 ở cùng độ giống người (vòng 71) |
 
-**Mạng của ④** (`transport.Carrier`): bốn luồng 32 số, rộng 384, sáu khối, mỗi khối có attention theo thời gian trong ±8 token (khoảng 1,3 giây mỗi bên), attention giữa bốn luồng cùng thời điểm, mạng truyền thẳng; điều khiển bằng thời điểm của flow. Đầu ra là vận tốc, khởi tạo bằng 0, nên lúc chưa học thì bản ước lượng giữ nguyên.
+**Mạng của ④** (`transport.Carrier`): bốn luồng 32 số, rộng 384, sáu khối, mỗi khối có attention theo thời gian trong ±8 token (khoảng 1,3 giây mỗi bên; sáu khối chồng lên nhau nên cả mạng nhìn xa hơn thế), attention giữa bốn luồng cùng thời điểm, mạng truyền thẳng; điều khiển bằng thời điểm của flow. Đầu ra là vận tốc, khởi tạo bằng 0, nên lúc chưa học thì bản ước lượng giữ nguyên.
 
 **Train, ba chặng nối tiếp, cùng một lịch cho cả ba bộ** (cấu hình mặc định, `config.yaml`)
 
