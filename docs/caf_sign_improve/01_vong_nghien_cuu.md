@@ -2494,3 +2494,51 @@ Lợi ở mọi cột nhưng nhỏ: Body −0,02…−0,03, Hand −0,02…−0,
 2. *Mức `signed`* dùng cho cả ba bộ nếu so với "như thường" Body và Hand tăng ≤ 0,05 và nội dung không giảm (How2Sign: Uni-Sign tăng).
 3. *Hàng chính* (sau vận chuyển, mốc 1 Hz) phải thấp hơn MaDiS và SignNMFlow ở Body, Hand và có nội dung cao hơn trên cả ba bộ; FGD thấp hơn trên PHOENIX và CSL. Mức cần có trên validation để ngang SEEL sau độ dời validation → test thường thấy: PHOENIX 4,68 / 6,54, CSL 5,23 / 7,00, How2Sign 5,50 / 8,88.
 
+**Một lỗi của chính tôi (15:04–15:06).** Bộ đệm `signed` có 3 chỗ ít hơn bảng ký hiệu, nên mọi lượt chạy vừa xếp hàng đều dừng sau vài giây. Bài thử đơn vị dùng bảng tự bịa nên không thấy. Đã sửa, bài thử nay dùng `SignBook` thật, và từ nay chạy thử trên dữ liệu thật trước khi xếp hàng. Không có số nào bị ảnh hưởng.
+
+**Kiểm tra bản đóng băng (15:15).** `methods/sign_residual_flow` chạy qua `scripts/run.py` trên validation PHOENIX: 4,6604 / 6,1080, đúng như lúc đóng băng.
+
+**Vận chuyển gắn vào `residual` đã báo cáo, không train lại mạng (PHOENIX, 15:09).** Flow vận chuyển học từ bản ước lượng của chính `residual`:
+
+| Phần của thân + tay được vận chuyển | Body | Hand | Hình học / bộ đọc | Biên độ T / P | FGD hai bộ chấm |
+|---|---:|---:|---:|---:|---:|
+| không (bản đã báo cáo) | 4,680 | 6,134 | 39,4 / 39,2 | 0,99 / 0,76 | 170,2 / 140,2 |
+| trên 2 Hz | 4,679 | 6,373 | 40,4 / 40,4 | 0,95 / 0,73 | 62,6 / 50,3 |
+| trên 1 Hz | 4,730 | 6,468 | 39,1 / 39,6 | 0,91 / 0,74 | 48,7 / 38,9 |
+| trên 0,5 Hz | 4,851 | 6,595 | 38,6 / 38,2 | 0,91 / 0,80 | 40,3 / 31,9 |
+| hết | – | – | – | – | 25,0 / 19,6 |
+
+Vậy bước này không phụ thuộc vào `form1e`: gắn vào bộ ước lượng nào cũng được, nội dung giữ nguyên. Tật cũ của `residual` thì còn: tay trái buông ở khung đầu và cuối (−44 cm, người thật −31), vì phần chậm không được vận chuyển.
+
+**CSL, mốc 2 Hz của `form1`:** 5,312 / 7,017, 44,2 / 44,2, FGD 17,8 / 14,9.
+
+**Mạng viết dáng ký hiệu còn học chưa tới (PHOENIX, `audit/forms_first.py`, chỉ dáng ký hiệu trên dòng thời gian, không có mô hình ngôn ngữ).**
+
+| Mạng viết | Hỏi ở mức | Body | Hand | Hình học / bộ đọc | Loss để riêng |
+|---|---|---:|---:|---:|---:|
+| của `form1_a_s1` | như thường | 4,570 | 6,634 | 33,1 / 32,3 | 0,9473 |
+| như trên | `signed` | 4,584 | 6,550 | 38,7 / 38,4 | |
+| như trên, học riêng thêm 600 bước (CPU, 37 s) | `signed` | 4,625 | 6,529 | 40,9 / 41,1 | |
+| học riêng từ đầu, 3.000 bước (130 s) | `signed` | 4,692 | 6,561 | 42,7 / 42,4 | 0,9644 (thấp nhất 0,9460 ở bước 1.000) |
+| bảng trung bình có trọng số | – | 4,653 | 6,565 | 41,5 / 41,1 | 0,9671 |
+
+Hỏi ở mức `signed` đáng 6 điểm nội dung. Loss để riêng thấp nhất **không** đi với nội dung cao nhất: bản có nội dung cao nhất đã qua điểm đó. Lại đúng một điều đã thấy nhiều lần: sai số bình phương thưởng cho dáng mờ.
+
+**`draft_s1`, PHOENIX (15:46).** Học 605 bước, lấy bản ở bước 330; vận chuyển 4.000 bước.
+
+| | Body | Hand | Hình học / bộ đọc | Biên độ T / P | FGD hai bộ chấm |
+|---|---:|---:|---:|---:|---:|
+| `form1e_s1` (có flow bên trong), như thường | 4,478 | 6,136 | 31,6 / 32,0 | 0,52 / 0,50 | 273,7 / 249,9 |
+| `draft_s1` (một lượt Qwen), như thường | 4,496 | 6,276 | 34,0 / 33,6 | 0,55 / 0,53 | |
+| `draft_s1`, `signed` | 4,516 | 6,284 | 38,8 / 38,7 | 0,59 / 0,57 | 190,9 / 159,4 |
+| **`draft_s1` + vận chuyển 1 Hz** | **4,644** | **6,566** | **39,6 / 40,1** | 0,67 / 0,71 | **46,0 / 36,9** |
+| `form1e_s1` (như thường + 1,5) + vận chuyển 1 Hz | 4,625 | 6,541 | 38,7 / 40,3 | 0,68 / 0,70 | 49,4 / 40,2 |
+| `draft_s1` + vận chuyển 0,5 Hz | 4,782 | 6,675 | 39,3 / 39,3 | 0,75 / 0,79 | 37,0 / 29,3 |
+
+- **Quy tắc 1, đúng từng chữ, là không đạt:** Body kém 0,018 (được), nội dung hơn 2 điểm (được), nhưng Hand kém 0,14 (quá 0,03). Flow bên trong mạng ước lượng, với phản hồi 3D, thật sự làm ngón tay đúng hơn.
+- **Nhưng phần hơn đó không tới được đầu ra**, vì ngón tay được vận chuyển trọn: sau vận chuyển hai bản chỉ khác nhau 0,02 ở cả Body lẫn Hand, còn FGD và nội dung nghiêng về bản không có flow. Quy tắc viết cho bộ ước lượng trong khi thứ cần chọn là cả hệ; đó là chỗ tôi viết chưa đúng. Chưa quyết từ một bộ: chờ CSL, so cả hệ với cả hệ (`form1` + vận chuyển 5,392 / 7,102; 44,5 / 44,6; 12,5).
+- Quy tắc 2 đạt trên PHOENIX: `signed` tăng Body 0,020, Hand 0,008, nội dung +4,9.
+- Lợi 0,14 của flow ở Hand không phải do ngón tay "nhấp nháy" theo nhịp token cho DTW chọn: làm mượt ngón tay qua 5 khung, Hand 6,136 → 6,141 (`audit/pulse.py`).
+
+**Tay trái chiếm hơn một phần tư Body** (`left_arm.py`): 1,33–1,42 cm trong 4,5–5,3. Trong đó 0,42–0,55 là *sai trạng thái* (giơ khi phải nghỉ, hoặc nghỉ khi phải giơ); ở CSL các trạng thái này chiếm 14 % khung nhưng 30 % giá của tay trái. Vận chuyển trên 1 Hz không đổi trạng thái (+0,02 tới 0,04), vận chuyển hết thì làm sai thêm (+0,25).
+
