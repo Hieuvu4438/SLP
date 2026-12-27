@@ -2588,3 +2588,16 @@ Giả thuyết: phần thừa do nhiễu 0,3 ở điểm đầu. Thử nhiễu 0
 **Các lượt chạy (PHOENIX, hạt giống 1, học từ đầu không có flow):** `draft53_s1` và `draft53f_s1` (thêm pha 0), hỏi ở mức `signed`.
 **Quy tắc.** Lịch mới dùng cho cả ba bộ nếu `draft53_s1` không kém `draft_s1` (4,516 / 6,284; 38,8 / 38,7) quá 0,02 ở cột nào và nội dung không thấp hơn quá 1 điểm. Pha 0 vào method nếu so với `draft53_s1` nội dung cao hơn ≥ 1 điểm theo cả hai cách đo và Body, Hand không tăng quá 0,02. Không thì bỏ.
 
+
+**Kết quả của bộ ước lượng (17:20, mức `signed`, 1 hạt giống):**
+
+| PHOENIX | Body | Hand | Hình học / bộ đọc | Biên độ trong clip T/P | Sai số để riêng | Dáng để riêng (sau pha 1) |
+|---|---:|---:|---:|---:|---:|---:|
+| `draft_s1` (pha 1 cũ, có flow bên trong) | 4,516 | 6,284 | 38,8 / 38,7 | 0,59 / 0,57 | 1,0145 | – |
+| `draft53_s1` (5 + 3 lượt, từ đầu) | **4,480** | **6,202** | 37,3 / 37,0 | 0,57 / 0,55 | 1,0069 | 0,947 |
+| `draft53f_s1` (thêm pha 0) | 4,627 | 6,279 | **41,9 / 41,5** | 0,61 / 0,60 | 1,0097 | 0,965 |
+
+- **Pha 0 trượt quy tắc**: nội dung +4,6 / +4,5 nhưng Body +0,147, Hand +0,077. Body tăng đều ở mọi khớp (cổ tay 9,72 → 9,99 cm, khuỷu 6,12 → 6,31, vai 1,28 → 1,33), tức là cả chuyển động rộng hơn chứ không hỏng một khớp nào. Dáng để riêng lại *kém* hơn khi có pha 0 (0,965 so với 0,947): 3.000 bước làm mạng viết thuộc dáng của clip train, dáng sắc hơn dáng trung bình. Vậy nhiều khả năng pha 0 chỉ là một cách khác để "xin rõ hơn", không phải học tốt hơn; kiểm bằng đường cong mức rõ. **Bỏ khỏi How2Sign và CSL.**
+- **Lịch mới trượt điều kiện nội dung 0,5–0,7 điểm** (−1,5 / −1,7, cho phép −1), DTW thì tốt hơn ở cả hai cột.
+
+**Quy tắc bổ sung (17:24, trước khi có số), so cả hệ sau vận chuyển 0,7 Hz với `draft_s1` (4,632 / 6,533; 39,8 / 39,6; FGD 46,0):** lịch mới được dùng nếu Body, Hand không kém quá 0,02, nội dung không thấp hơn quá 1 điểm, FGD không cao hơn quá 3. Nếu trượt thì chạy hạt giống thứ hai của cả hai lịch rồi mới kết luận.
