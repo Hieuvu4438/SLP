@@ -3063,6 +3063,23 @@ Quy tắc mới cho PHOENIX: *không làm hại* là đủ để thử How2Sign,
 |---|---:|---:|
 | như đã dùng | 6,042 | 9,325 |
 | không ép về hình tay dễ nhất | 6,042 | 9,180 |
+| không quyết định tay khuất | 6,042 | 9,325 |
+| giấu tên người ký thay vì lấy trung bình mọi người | 6,326 | 9,411 |
 | *Bản ước lượng của mốc* | 6,157 | 8,999 |
 
 Gần một nửa là giá của việc *quyết định hình tay* khi mạng chưa biết chắc: trên How2Sign hình tay đoán đúng chỉ khoảng một phần mười.
+
+**Giữ phần chậm trong bộ vẽ gọn, CSL (23:15).**
+
+| CSL | Body | Hand | Hình học / bộ đọc % | FGD bộ đọc / bộ chấm | Biên độ T/P |
+|---|---:|---:|---:|---:|---:|
+| chưa vận chuyển | 5,279 | 6,863 | 41,7 / 41,6 | 39 / 46 | ,91 / ,72 |
+| bản cũ, ghép lại 1 Hz | 5,416 | 7,016 | 43,3 / 43,6 | 18 / 21 | ,95 / ,82 |
+| `hold` 0,7 Hz | 5,343 | 6,973 | 42,5 / 42,6 | 22 / 25 | ,93 / ,78 |
+| `hold` 1 Hz | 5,303 | 6,927 | 42,3 / 42,3 | 27 / 31 | ,92 / ,75 |
+| *Mốc, 0,7 Hz* | 5,355 | 7,067 | 45,7 / 45,8 | **10 / 13** | ,90 / ,79 |
+
+- Trên CSL mốc **giống người hơn ở cùng sai số**: FGD thấp bằng nửa bộ gọn, nội dung hơn 3 điểm. Bộ gọn hơn ở PHOENIX, thua ở CSL. Hai mạng vận chuyển khác nhau ở: 4 luồng so với 2, nhiễu đầu 0,3 so với 0,2, bản vẽ gọn chỉ cho mạng thấy ±16 bước.
+- Vì vậy chưa thể nói hướng mới hơn mốc. Câu hỏi phải trả lời trên CSL: phần kém nằm ở bản vẽ hay ở phép vận chuyển.
+
+**Động học thuận nhanh hơn (23:15, `src/slp/skeleton_fk.py`).** Mỗi bước học trước đây tính 1.484 đỉnh lưới cho mỗi khung rồi mới cộng lại thành 54 điểm. Phép trộn xương là tuyến tính theo đỉnh, nên lấy tổng trước: 525 cặp (điểm, xương). Kết quả lệch tối đa 2,5·10⁻⁷ m, gradient lệch 4·10⁻⁷ lần; trên CPU nhanh hơn 13 lần. Phép thử 3 được chạy lại từ đầu với bản này (bản cũ dừng ở bước khoảng 570, chưa có số).

@@ -9,10 +9,12 @@
          posed mesh, plus one fingertip vertex per finger).
 
 Skeleton joints depend only on the rest joints and the kinematic chain; the regressed points
-depend on ~1.5k vertices (the support of the regressor rows). This module runs the exact SMPL-X
-linear blend skinning (shape + expression blend shapes, pose blend shapes, skinning) on those
-vertices only, so its output equals the full model's up to float rounding, at a fraction of the
-cost, and it is differentiable w.r.t. the joint rotations and the expression.
+depend on ~1.5k vertices (the support of the regressor rows). Every point is a fixed weighted sum
+of vertices, and linear blend skinning is linear in the vertices once the bones are posed, so the
+sum over the vertices is taken in advance, once per (point, bone) pair: about 500 pairs instead of
+1.5k vertices x 55 bones. The output equals the full model's up to float rounding (blend shapes,
+pose blend shapes and skinning included), and it is differentiable w.r.t. the joint rotations and
+the expression.
 
 Input layout follows the SOKE 133-D feature: 41 joint rotations = upper body (SMPL-X joints
 12..21) | left hand (25..39) | right hand (40..54) | jaw (22); expression 10-D. Root, lower body
@@ -104,6 +106,32 @@ class SkeletonFK(nn.Module):
         self.register_buffer("feat_mean", torch.from_numpy(mean))
         self.register_buffer("feat_std", torch.from_numpy(std))
         self.n_support = len(S)
+        self._contract()
+
+    def _contract(self) -> None:
+        """the sums over the vertices for every (point, bone) pair; points = left hand, right hand, extra body points"""
+        S = self.n_support
+        reg = torch.cat((self.lreg, self.rreg, torch.eye(S)[self.body_vert_idx])).double()       # [O,S]
+        c = torch.einsum("os,sj->ojs", reg, self.lbs_weights.double())
+        point, bone = torch.nonzero(c.abs().sum(-1) > 0, as_tuple=True)
+        c = c[point, bone]                                                                       # [P,S]
+        dims = [9 * (j - 1) + q for j in FEAT_TO_SMPLX for q in range(9)]  # the other joints stay at identity
+        dirs = self.posedirs.double()[dims].view(len(dims), S, 3)
+        depth = [0] * N_SMPLX_JOINTS
+        for j in range(1, N_SMPLX_JOINTS):
+            depth[j] = depth[self.parents[j]] + 1
+        rows = [[j for j in range(N_SMPLX_JOINTS) if depth[j] == d] for d in range(max(depth) + 1)]
+        self.depth, order = len(rows), [j for r in rows for j in r]
+        for name, v in dict(
+            pair_point=point, pair_bone=bone, pair_weight=c.sum(-1).float()[:, None],
+            pair_base=(c @ self.v_base.double()).float(),                                        # [P,3]
+            pair_exprdirs=torch.einsum("ps,sce->pce", c, self.v_exprdirs.double()).float(),      # [P,3,10]
+            pair_posedirs=torch.einsum("ps,dsc->dpc", c, dirs).flatten(1).float(),               # [369,3P]
+            place=torch.tensor([order.index(j) for j in range(N_SMPLX_JOINTS)]),
+            # joints of one depth are posed at once: the joints, their parents, the places of the parents in the row above
+            **{f"row{d}": torch.tensor([r, [self.parents[j] for j in r], [rows[d - 1].index(self.parents[j]) for j in r]]) for d, r in enumerate(rows) if d},
+        ).items():
+            self.register_buffer(name, v, persistent=False)  # follows from the other buffers
 
     # ------------------------------------------------------------------ core
     def forward(self, rotmats: torch.Tensor, expr: torch.Tensor | None = None, *,
@@ -114,33 +142,29 @@ class SkeletonFK(nn.Module):
         N, dev, dt = R.shape[0], R.device, R.dtype
         rot = torch.eye(3, device=dev, dtype=dt).expand(N, N_SMPLX_JOINTS, 3, 3).clone()
         rot[:, self.feat_to_smplx] = R
+        eye = torch.eye(3, device=dev, dtype=dt)
+        v = self.pair_base + ((R - eye).reshape(N, -1) @ self.pair_posedirs).view(N, -1, 3)       # [N,P,3]
         if expr is None:
             J = self.J_base.expand(N, -1, -1)
-            v = self.v_base.expand(N, -1, -1)
         else:
             e = expr.reshape(N, -1).to(dt)
             J = self.J_base + torch.einsum("jcd,nd->njc", self.J_exprdirs, e)
-            v = self.v_base + torch.einsum("scd,nd->nsc", self.v_exprdirs, e)
-        eye = torch.eye(3, device=dev, dtype=dt)
-        pose_feat = (rot[:, 1:] - eye).reshape(N, -1)
-        v = v + (pose_feat @ self.posedirs).reshape(N, -1, 3)
-        # kinematic chain (parents[i] < i)
-        Rg, tg = [rot[:, 0]], [J[:, 0]]
-        for i in range(1, N_SMPLX_JOINTS):
-            p = self.parents[i]
-            Rg.append(Rg[p] @ rot[:, i])
-            tg.append(tg[p] + (Rg[p] @ (J[:, i] - J[:, p])[..., None])[..., 0])
-        Rg, tg = torch.stack(Rg, 1), torch.stack(tg, 1)                 # [N,55,3,3], [N,55,3]
+            v = v + torch.einsum("pcd,nd->npc", self.pair_exprdirs, e)
+        # kinematic chain, one depth after the other
+        Rg, tg = [rot[:, :1]], [J[:, :1]]
+        for d in range(1, self.depth):
+            joints, parents, up = getattr(self, f"row{d}")
+            above = Rg[-1][:, up]
+            tg.append(tg[-1][:, up] + (above @ (J[:, joints] - J[:, parents])[..., None])[..., 0])
+            Rg.append(above @ rot[:, joints])
+        Rg, tg = torch.cat(Rg, 1)[:, self.place], torch.cat(tg, 1)[:, self.place]                 # [N,55,3,3], [N,55,3]
         trans = tg - (Rg @ J[..., None])[..., 0]                         # rest-relative translation
-        Rv = torch.einsum("sj,njab->nsab", self.lbs_weights, Rg)
-        tv = torch.einsum("sj,nja->nsa", self.lbs_weights, trans)
-        verts = (Rv @ v[..., None])[..., 0] + tv                         # [N,S,3]
+        v = (Rg[:, self.pair_bone] @ v[..., None])[..., 0] + self.pair_weight * trans[:, self.pair_bone]
+        points = torch.zeros(N, 42 + len(self.body_vert_idx), 3, device=dev, dtype=v.dtype).index_add(1, self.pair_point, v)
         body = torch.empty(N, len(UPPER_BODY_IDX), 3, device=dev, dtype=dt)
         body[:, self.body_joint_pos] = tg[:, self.body_joint_idx]
-        body[:, self.body_vert_pos] = verts[:, self.body_vert_idx]
-        out = {"pelvis": tg[:, 0], "body": body,
-               "lhand": torch.einsum("ks,nsc->nkc", self.lreg, verts),
-               "rhand": torch.einsum("ks,nsc->nkc", self.rreg, verts)}
+        body[:, self.body_vert_pos] = points[:, 42:]
+        out = {"pelvis": tg[:, 0], "body": body, "lhand": points[:, :21], "rhand": points[:, 21:42]}
         if return_transforms:
             out.update(joint_positions=tg, joint_rotations=Rg)
         return {k: o.reshape(*lead, *o.shape[1:]) for k, o in out.items()}

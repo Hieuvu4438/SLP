@@ -54,7 +54,8 @@ def paths(cost: Tensor, n: list[int], m: list[int]) -> tuple[Tensor, Tensor, Ten
 
 def distances(a: Tensor, b: Tensor) -> Tensor:
     """[B,T,J,3], [B,S,J,3] -> frame-to-frame distances of every joint [J,B,T,S]"""
-    return torch.stack([torch.cdist(a[:, :, k].float(), b[:, :, k].float()) for k in range(a.shape[2])])
+    a, b = (z.float().permute(2, 0, 1, 3) for z in (a, b))
+    return torch.cdist(a.flatten(0, 1), b.flatten(0, 1)).unflatten(0, a.shape[:2])
 
 
 def monotone_map(i: Tensor, j: Tensor, w: Tensor, mask: Tensor, width: int = 9) -> Tensor:
