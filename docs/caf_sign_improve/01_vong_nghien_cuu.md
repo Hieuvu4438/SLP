@@ -2601,3 +2601,21 @@ Giả thuyết: phần thừa do nhiễu 0,3 ở điểm đầu. Thử nhiễu 0
 - **Lịch mới trượt điều kiện nội dung 0,5–0,7 điểm** (−1,5 / −1,7, cho phép −1), DTW thì tốt hơn ở cả hai cột.
 
 **Quy tắc bổ sung (17:24, trước khi có số), so cả hệ sau vận chuyển 0,7 Hz với `draft_s1` (4,632 / 6,533; 39,8 / 39,6; FGD 46,0):** lịch mới được dùng nếu Body, Hand không kém quá 0,02, nội dung không thấp hơn quá 1 điểm, FGD không cao hơn quá 3. Nếu trượt thì chạy hạt giống thứ hai của cả hai lịch rồi mới kết luận.
+
+**Kết quả cả hệ (17:33, PHOENIX, hạt giống 1, mức `signed`, flow 9.000 clip, giữ phần chậm):**
+
+| | Body | Hand | Hình học / bộ đọc | FGD hai bộ chấm |
+|---|---:|---:|---:|---:|
+| `draft_s1` + vận chuyển 0,7 Hz (lịch cũ) | 4,632 | 6,533 | **39,8 / 39,6** | 46,0 / 36,5 |
+| `draft_s1` + vận chuyển 1 Hz | 4,570 | 6,452 | 38,9 / 38,9 | 57,3 / 46,5 |
+| **`draft53_s1` + vận chuyển 0,7 Hz (lịch mới)** | **4,581** | **6,465** | 38,4 / 38,4 | 53,2 / 43,0 |
+| `draft53_s1` + vận chuyển 1 Hz | 4,523 | 6,388 | 37,4 / 37,8 | 67,8 / 55,6 |
+| `draft53f_s1` (pha 0) + vận chuyển 0,7 Hz | 4,745 | 6,580 | 41,9 / 40,4 | 45,3 / 35,7 |
+| `draft53f_s1` (pha 0) + vận chuyển 1 Hz | 4,684 | 6,495 | 41,2 / 40,2 | 55,8 / 44,9 |
+
+So theo cặp với dòng đầu (khoảng tin 95 % theo clip): lịch mới Body −0,051 [−0,072; −0,028], Hand −0,068 [−0,107; −0,029], hình học −1,4 [−2,7; −0,1], bộ đọc −1,3 [−2,7; +0,1]; pha 0 Body +0,113, Hand +0,047, hình học +2,1 [+0,7; +3,4], bộ đọc +0,8 [−0,6; +2,2].
+
+- **Lịch mới trượt quy tắc bổ sung** (nội dung thấp hơn 1,3–1,4 điểm, cho phép 1; FGD cao hơn 7, cho phép 3), dù DTW tốt hơn ở cả hai cột. Đọc cả bảng: `draft53_s1` ở 0,7 Hz gần trùng `draft_s1` ở 1 Hz, tức hai lịch nằm trên cùng một đường cong, bản mới dè dặt hơn một chút. **Chưa kết luận.** Thay hạt giống thứ hai của PHOENIX bằng phép so trên CSL (đã có sẵn bản lịch cũ `draft`: 5,265 / 6,884; 44,1 / 44,2; sau vận chuyển 0,7 Hz 5,355 / 7,067; 45,7 / 45,8; FGD 12,7), cùng ngưỡng như trên; viết lúc 17:40, trước khi CSL chạy. How2Sign chưa có bản nào của công thức nên chạy lịch mới ngay.
+- **Pha 0 bị loại.** Ở mức rõ "như thường" nó kém hơn bản không có ở mọi cột (4,523 / 6,216; 31,6 / 33,0 so với 4,453 / 6,189; 33,3 / 33,5). Không phải chỉ là một cách khác để xin rõ hơn như tôi đoán: xin z = 4 hoặc 5 cho `draft53_s1` không đưa nội dung lên 41,9 (37,6 / 37,5 và 35,2 / 35,6). Nhưng cái giá ở Body (+0,11 đến +0,15) lớn hơn cái được.
+- **Mức xin rõ có trần**: PHOENIX tốt nhất ở `signed` hoặc z = 4; z = 5 làm nội dung giảm. Không cần chỉnh thêm.
+- **Bớt nhiễu khi dùng (không train lại):** một nửa nhiễu ở điểm đầu của flow cho 4,624 / 6,517, nội dung 38,8 / 39,2, FGD 50,7 / 39,8; kém hơn việc chỉ dời mốc Hz. Bỏ.
