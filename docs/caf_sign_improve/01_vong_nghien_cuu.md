@@ -2859,3 +2859,27 @@ PRR đạt 45 % ở 4,64 / 6,39; bản hiện tại 38,5 % ở 4,57 / 6,47. Trê
 - **Nguyên nhân: dáng ký hiệu chưa học xong.** Lịch 5 + 3 lượt trên PHOENIX chỉ là 1.770 bước. Cho dáng học trước 3.000 bước thì khoảng cách với PRR ở bản ước lượng hết (42,0 so với 43,0 ở cùng sai số).
 - Vì vậy kết luận của vòng 72 ("bỏ pha 0, giá ở Body quá lớn") **cần xét lại**: một phần giá đó là của thân (thân như thường: 4,627 → 4,585), và ở cùng tổng sai số nó hơn bản kia 3 điểm nội dung. Vòng 75 (lịch dài, tự dừng) là phép thử đầu tiên; đã đẩy lên trước trong hàng đợi.
 - Kéo rộng phần chậm của tay sau vận chuyển (`restore.py`, 1,15–1,5 lần) nằm gần đúng đường cong của mốc Hz: ở cùng FGD rẻ hơn 0,01–0,06, nội dung không đổi. Không thêm một hằng số nữa vì chừng đó.
+
+## Vòng 74, kết quả (27/12, 21:05; PHOENIX, hạt giống 1, thân như thường) → **giữ loss `shape`**
+
+| | Body | Hand | Hình học / bộ đọc | FGD hai bộ chấm |
+|---|---:|---:|---:|---:|
+| `shape`, bản ước lượng | 4,469 | 6,202 | 37,6 / 37,2 | – |
+| `protocol`, bản ước lượng | 4,492 | 6,181 | 36,3 / 36,7 | – |
+| **`shape`, cả hệ 0,7 Hz** | **4,566** | **6,473** | 38,5 / 38,6 | 53,8 / 43,0 |
+| `protocol`, cả hệ 0,7 Hz | 4,597 | 6,521 | 38,1 / 39,2 | 49,3 / 39,5 |
+| `shape` / `protocol`, cả hệ 1 Hz | 4,510 / 4,539 | 6,394 / 6,435 | 38,0 / 38,0; 38,5 / 38,3 | 68,3 / 55,5; 62,2 / 50,6 |
+
+Quy tắc đòi tổng Body + Hand thấp hơn 0,05; ở đây cao hơn 0,08. `protocol` chỉ dịch dọc cùng một đường cong (sai số cao hơn một chút, gần người thật hơn một chút). Không lặp lại trên CSL.
+**Đọc ra.** Trên PHOENIX, đổi loss (vòng 48, 74), đổi lịch (72), đổi tốc độ học của phần vận chuyển (73), lấy trung bình ba lượt train (79) đều cho cùng một đường Body + Hand – nội dung – độ giống người, sai khác dưới 0,03. Đường này do lượng thông tin trong câu quyết định. Chỗ còn dịch được đường là dáng ký hiệu (pha 0: nội dung +3 ở cùng sai số) và biết ai ký (không dùng được).
+
+**Xin rõ ở phần nào của người?** (`streams.py`, bản ước lượng của `draft53f_s1`)
+
+| Thân / tay / bàn tay xin rõ | Body | Hand | Hình học / bộ đọc |
+|---|---:|---:|---:|
+| không / rõ / rõ (đang dùng) | 4,588 | 6,278 | 41,7 / 41,4 |
+| không / không / rõ | 4,522 | 6,227 | 35,2 / 35,3 |
+| không / rõ / không | 4,585 | 6,272 | 37,4 / 37,9 |
+| không / nửa / rõ | 4,523 | 6,209 | 39,1 / 39,1 |
+
+Tay và bàn tay đều mang nội dung, không phần nào thay được phần kia; xin nửa vời thì đi giữa đường. Không có chỗ lấy được nội dung miễn phí.
