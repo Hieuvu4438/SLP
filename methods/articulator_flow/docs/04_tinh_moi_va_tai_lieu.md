@@ -203,7 +203,7 @@ Không được nhận là mới: ý "giữ phương sai" và "theo thang thời
 
 **Không được nói:** "lần đầu dùng loss đối kháng cho SLP", "nội dung tăng nhờ phê bình" (SiCLIP không xác nhận), "giống người nhất" (theo FGD thì SignNMFlow gần hơn).
 
-## 4.14 Flow chỉ vận chuyển, không lấy mẫu (tra ngày 27/12, 15:00–15:35; năm lượt tìm, ba bài đọc bản HTML)
+## 4.14 Flow chỉ vận chuyển, không lấy mẫu (tra ngày 27/12, 15:00–15:35 và 17:50; chín lượt tìm, bốn bài đọc bản HTML)
 
 **Ý.** Mạng thứ nhất học theo sai số nên cho ra *trung bình* của mọi chuyển động mà câu có thể có: đúng ký hiệu nhưng nhỏ và mượt. Flow thứ hai không được biết câu, dãy ký hiệu hay bản ước lượng; nó chỉ thấy trạng thái của chính nó, nên chỉ học được đường ngắn từ phân bố các bản ước lượng tới phân bố chuyển động thật.
 
@@ -213,12 +213,14 @@ Không được nhận là mới: ý "giữ phương sai" và "theo thang thời
 | [PrediFlow](https://arxiv.org/abs/2512.13903) (đoán chuyển động tiếp theo) | Chuyển động đã thấy **và** bản đoán đầu; đi từ nhiễu thuần, sinh phần còn thiếu | Cấu trúc gần nhất trong bài toán chuyển động, nhưng là lấy mẫu có điều kiện |
 | [FactorizedHMR](https://arxiv.org/abs/2605.14854) (dựng người từ video) | Mỏ neo thân + ảnh, máy quay | Tách theo *bộ phận* (thân hồi quy, còn lại sinh), không theo tần số |
 | [SignSparK](https://arxiv.org/abs/2603.10446) (ký hiệu) | Câu + khung hình chính | Chống co về trung bình bằng khung hình chính cho trước |
+| [Motion Calibration / DMC](https://arxiv.org/abs/2602.18199) (2/2026, chuyển động từ câu; đọc bản HTML, thiếu phần bảng) | Chuyển động cần sửa **và câu văn** | Mạng sửa sau cho các hệ có sẵn, học trên clip thật bị làm hỏng *nhân tạo* (dời dọc, làm mượt Gauss) chứ không trên đầu ra của mạng ước lượng; có câu làm điều kiện; mục tiêu là chân không trượt, không xuyên sàn. Không nói tới vận chuyển hay đường sai số – giống người |
+| [ProbTalk](https://arxiv.org/abs/2404.00368) (cử chỉ theo tiếng nói; đọc qua kết quả tìm) | Bản đoán đầu | Tầng hai làm rõ phần tần số cao, có điều kiện |
 | Postnet bằng flow trong tiếng nói, ví dụ [LTA-L2S](https://arxiv.org/abs/2509.25670), [TechSinger](https://arxiv.org/abs/2502.12572) (đọc qua kết quả tìm) | Phổ thô của tầng trước | Có điều kiện là bản thô, đúng trường hợp mà đối chứng của ta cho thấy làm mất nội dung |
 | Siêu phân giải tách tần số, ví dụ [FiDeSR](https://arxiv.org/abs/2603.02692) (đọc qua kết quả tìm) | – | "Tần số thấp giữ đúng, tần số cao cho giống thật" **đã có** ở ảnh |
 
 **Đã có, không nhận là mới:** ước lượng rồi vận chuyển (PMRF); trộn tần số thấp của bản này với tần số cao của bản kia (ảnh).
 
-**Có thể nhận** (năm lượt tìm không thấy bài nào làm cho chuyển động người hay ký hiệu; chưa phải bằng chứng là chưa ai làm):
+**Có thể nhận** (chín lượt tìm không thấy bài nào làm bước hai *không điều kiện* cho chuyển động người hay ký hiệu; chưa phải bằng chứng là chưa ai làm):
 
 1. Chỉ ra bằng đối chứng rằng *flow có điều kiện làm mất ký hiệu*: cùng dữ liệu, cùng điểm đầu, cùng mạng, chỉ thêm quyền nhìn bản ước lượng thì nội dung 37,5 → 22,2 % (PHOENIX). Các hệ sinh ký hiệu bằng flow đang làm đúng việc này.
 2. Tách theo *thứ mà câu không nói*: phần chậm của thân và tay là dáng riêng của người ký (đo được: biết người ký thì Body giảm 0,45) nên giữ ở trung bình; phần nhanh và hình bàn tay thì vận chuyển. Một con số (Hz) đi dọc cả đường sai số – giống người, không phải học lại.
