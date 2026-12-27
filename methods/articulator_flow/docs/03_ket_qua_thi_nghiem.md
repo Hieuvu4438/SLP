@@ -451,6 +451,64 @@ Phần hụt nằm ở ký hiệu **quen**, vì dáng của nó đổi theo câu
 | Câu hỏi | Kết quả | Quyết định |
 |---|---|---|
 | Tên có phải chỗ nghẽn? | Tỉ lệ chuyển động giải thích được, CSL: tên tự tìm 27,9 %, gloss của người chú thích 32,1 %. PHOENIX: từ nội dung 7,3 %, gloss 14,5 % | CSL: không. PHOENIX: có, một nửa |
-| Biết ký hiệu bên cạnh thì viết dáng đúng hơn không? | CSL 33,0 → **38,5 %**, PHOENIX 8,7 → **11,5 %**, How2Sign 7,3 → **9,7 %** (một hàng xóm mỗi bên; thấy cả câu không hơn) | Đưa vào người viết dáng, `--beside 1`, đang train (vòng 58) |
+| Biết ký hiệu bên cạnh thì viết dáng đúng hơn không? | CSL 33,0 → **38,5 %**, PHOENIX 8,7 → **11,5 %**, How2Sign 7,3 → **9,7 %** (một hàng xóm mỗi bên; thấy cả câu không hơn) | Đã train và **bỏ** (vòng 58): dáng đúng hơn (0,718 → 0,666) nhưng bản phác không khá hơn (0,655 so với 0,646), vì Qwen vốn đã đọc cả dãy |
 | Hàng xóm sai lúc sinh thì sao? | Với dãy của bộ lập dãy, phần lợi trên CSL còn 0,6 điểm; học với 20 % hàng xóm bị đổi thì còn 2,0 | Luôn đổi 20 % lúc học |
-| Mạng hiểu câu hay nhớ câu? | Câu văn bớt được 0,163 loss ở clip đã học, chỉ 0,051 ở clip chưa thấy | Che bớt từ lúc học, `--hide-words 0.5`, sắp train (vòng 59) |
+| Mạng hiểu câu hay nhớ câu? | Câu văn bớt được 0,163 loss ở clip đã học, chỉ 0,051 ở clip chưa thấy | Đã train và **bỏ** (vòng 59): che từ chặn được học thuộc, nhưng loss tốt nhất trên câu mới chỉ khá hơn 0,0004 |
+
+Hai lượt train trên và phép lấy trung bình nhiều mạng (vòng 45b) đều dừng ở cùng một mức. Phần hụt còn lại nhiều khả năng là giới hạn của lượng dữ liệu, không phải của cách học.
+
+## 3.12 Điều DTW không thấy: nhịp giả, khựng, và dáng tay "trung bình" (27/12, validation, 1 seed)
+
+Bốn phép đo dưới đây không so với clip mẫu theo từng khung, nên thấy được những lỗi mà DTW bỏ qua. Hai phép đầu nằm trong bộ chấm chính thức (`grid_locked_*`, `movement_*` trong `src/slp/evaluation/metrics.py`).
+
+### a) Nhịp giả 16 khung
+
+Phần cử động do riêng *số thứ tự khung chia dư cho 16* quyết định, không theo câu. 300 clip mỗi bộ; ba số là cánh tay / lòng bàn tay / ngón tay, %.
+
+| | How2Sign | PHOENIX | CSL |
+|---|---:|---:|---:|
+| Người thật | 0,0 / 0,0 / 0,0 | 0,0 / 0,0 / 0,0 | 0,0 / 0,0 / 0,0 |
+| V23 | 3,9 / 6,2 / 10,6 | 2,4 / 1,7 / 2,1 | 0,5 / 1,2 / 1,4 |
+| `plain` (V23 rút gọn, train tiếp) | 9,1 / 49,9 / **73,0** | 15,7 / 13,7 / 15,5 | 0,7 / 2,4 / 2,4 |
+| `anchor` (+ neo) | 14,3 / 25,0 / 46,6 | 6,8 / 7,1 / 8,9 | 0,4 / 1,0 / 1,0 |
+| `residual` (+ dáng ký hiệu; đã báo cáo) | 2,5 / 6,3 / 7,0 | 0,6 / 0,7 / 1,3 | 0,2 / 0,4 / 0,7 |
+| `told` (+ báo z) | 0,7 / 1,3 / 3,2 | 0,6 / 1,3 / 1,5 | – |
+| **`form1`** (một đồng hồ cho mọi token) | chưa có | chưa có | **0,1 / 0,0 / 0,1** |
+| MaDiS, SignNMFlow | 0,0 | 0,0 | 0,1 / 0,0 / 0,0 |
+
+![Đường đi của ngón tay, How2Sign: các đỉnh nằm đúng trên lưới 16 khung](figures/nhip_16_khung_how2sign.png)
+
+16 khung = 4 token, đúng bước của lịch thô-đến-mịn của V23: cứ mỗi token thứ tư được quyết định trước, khi chưa biết gì xung quanh. Biết mình đang ở ký hiệu nào (neo, dáng) làm nhịp yếu đi 10 lần; bỏ lịch đó thì hết. **DTW gần như không thấy:** lọc nhịp này khỏi `plain` trên How2Sign, Body và Hand chỉ đổi −0,016 và −0,031.
+
+### b) Khựng ở ranh giới token
+
+Token mang 4 khung. Độ dài bước giữa hai khung, theo vị trí trong token (0–1, 1–2, 2–3, và 3–0 là ranh giới); người thật = 1 ở cả bốn. Ngón tay phải, 200 clip (`audit/stitch.py`):
+
+| | CSL | PHOENIX | How2Sign |
+|---|---:|---:|---:|
+| V23 | 0,61 0,73 0,50 **0,90** | 0,83 0,68 0,42 0,65 | 0,62 0,59 0,55 **0,93** |
+| `residual` | 0,63 0,64 0,50 **0,88** | 0,77 0,63 0,42 **0,79** | 0,75 0,53 0,47 **0,89** |
+| `form1` | 0,42 0,43 0,51 0,59 | – | – |
+| SignNMFlow | 0,76 0,75 0,76 0,75 | 0,99 1,00 1,00 1,00 | 0,52 0,53 0,52 0,53 |
+
+### c) Một mạng nhỏ có phân biệt được máy với người không?
+
+Mạng tích chập nhỏ, học mới cho từng hệ, nhìn 32 khung cổ tay, khuỷu, hướng lòng bàn tay, dáng ngón (`audit/natural.py`). AUC, %: 50 = không phân biệt được, 100 = luôn nhận ra. Cột thứ hai chỉ cho xem từng khung rời.
+
+| | PHOENIX | CSL | How2Sign |
+|---|---:|---:|---:|
+| Clip thật qua codec (tốt nhất có thể) | 73 / 64 | 60 / 54 | – |
+| SignNMFlow (chạy lại) | **97,3 / 93,6** | **90,2 / 78,4** | 97,6 / 94,9 |
+| MaDiS | 99,3 / 97,9 | 98,5 / 93,5 | **97,5 / 94,6** |
+| V23 | 99,8 / 99,9 | 99,7 / 99,3 | 100 / 100 |
+| `residual` | 99,9 / 99,9 | 99,7 / 99,2 | 100 / 99,9 |
+| `form1` | – | 99,7 / 98,9 | – |
+| `form1` trước pha 2 | – | 98,8 / 91,8 | – |
+
+- **Các bản của ta dễ bị nhận ra nhất.** Chúng đứng ở đầu "sai số thấp nhất" của cân bằng sai số – giống thật ([Blau và Michaeli](https://arxiv.org/abs/1711.06077)): dáng tay nằm giữa các khả năng, không người nào có. SignNMFlow tự nhiên hơn ta, dù DTW và nội dung kém hơn; bài phải nói rõ điều này.
+- Flow của pha 1 có kéo về phía thật (bản phác 98,8 → 91,8), rồi pha 2 chấm bằng DTW xoá mất.
+- *Đọc cho đúng:* mạng nhận ra không có nghĩa là người xem thấy giả. Trên ảnh tĩnh, dáng tay của `form1` trông hợp lý.
+
+### d) Đích học của pha 1 bị nhoè
+
+V23 làm clip train nhanh chậm ±8 % bằng cách nội suy latent giữa các token kề nhau. Khoảng 3/4 số clip bị đổi; độ trải trong clip chỉ còn 87–91 % (CSL) và 82–87 % (PHOENIX); mạng nhỏ phân biệt được đích nhoè với đích thật (AUC 74 và 79; `audit/blur.py`). `--speed 0` tắt việc này (vòng 65, đang train).
