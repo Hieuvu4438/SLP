@@ -13,6 +13,7 @@
 | 28/12 00:12 | Bỏ "số đo cách ký", đưa tên người ký + trung bình mọi người ký + trả lại biên độ trở lại | phép thử 3 của vòng 81 trượt |
 | 28/12 00:12 | Lưu hai bộ vẽ chéo (`folds.pt`) để học lại riêng phần vận chuyển cho ablation (`again: true`) | 17 kiểm thử đạt |
 | 28/12 00:20 | **Kiểm phần viết lại:** nạp mạng PHOENIX đã học bằng mã cũ (`compact_told`) vào mã mới, sinh cùng câu, cùng độ dài | hai mã cho cùng chuyển động, lệch nhiều nhất 1e-6 trên cùng loại máy. So CPU với GPU (số thực 16 bit) thì lệch 0,01–0,7 ở vài khung vì một quyết định rời rạc đổi phía: điểm số tái lập được tới cỡ 0,01 chứ không phải từng số |
+| 28/12 00:32 | **Hai đối chứng cho ma trận ablation, bằng cờ:** `renderer.draw` (cùng mạng, cùng điều được báo, là một flow bốc cả chuyển động từ nhiễu, có guidance) và `transport.told` (tầng hai được cho biết bản vẽ, bốc từ nhiễu) | 19 kiểm thử qua; chạy trọn đường trên 48 clip thật, CPU, `exit 0` cho cả ba. Chưa học thật |
 
 Các phép thử dẫn tới thiết kế này (vòng 81) nằm trong [nhật ký chung](../../../docs/caf_sign_improve/01_vong_nghien_cuu.md).
 
@@ -25,3 +26,17 @@ Các phép thử dẫn tới thiết kế này (vòng 81) nằm trong [nhật k�
 - **Tiêu chí (từ mục 5 của thiết kế).** Đạt nếu trên mỗi bộ Body + Hand không kém pilot A quá 0,05, nội dung không kém quá 2 điểm, và FGD không cao hơn quá 5. Trượt FGD ở CSL: phép thử tiếp theo là cho trung bình của ngón đi qua vận chuyển thay cho quyết định (`decode.shape=0` lúc học vận chuyển), không phải chỉnh số.
 - **Khác bản nháp.** Bỏ luật hai tay gặp nhau khỏi bản chính (`decode.meet=null`): PHOENIX tìm thêm 7 điểm lần gặp với 3 điểm báo nhầm, CSL vốn đã gặp nhau nhiều hơn người thật. Đo lại như một ablation lúc sinh.
 - **Giá.** Khoảng 1 giờ 45 phút GPU dùng chung cho PHOENIX, tương tự cho CSL. PHOENIX chạy ngay sau phép thử How2Sign vì dùng được ở cả hai nhánh: nếu How2Sign trượt, nó vẫn là điểm so sánh cho hướng thay thế.
+
+*Sửa phiếu 1, 28/12 00:29, trước khi lượt chạy bắt đầu (01:28):* `decode.cut` về 0,2 theo quy tắc của phép thử 4c.
+
+## Phiếu 2. Ngón tay: quyết định hay vận chuyển? `dat_v1_fingers` (viết 28/12, 01:50, trước khi có số nào của `dat_v1`)
+
+- **Trạng thái:** khám phá, một hạt giống, validation.
+- **Quan sát.** (a) CSL: thay ngón của pilot A (trung bình rồi vận chuyển mù, không quyết định) vào bộ gọn hạ FGD 21,6 / 25,0 → 13,9 / 16,6; ngón của bộ gọn nằm quá gần 64 hình mẫu (.49 / .55 so với thật .63 / .64) và đổi chậm (.20 so với .27 / .32 mỗi khung). (b) How2Sign: quyết định hình tay tốn 0,15 Hand. (c) Trên lý thuyết của chính đề xuất này, quyết định tốn ‖hình đã chọn − trung bình‖², còn vận chuyển từ trung bình là cách rẻ nhất để về đúng phân phối.
+- **Câu hỏi.** Khi giữ nguyên bộ vẽ, cặp học và mọi thứ khác, bỏ bước quyết định hình tay và để phép vận chuyển mù đưa ngón từ trung bình về phân phối thật, có giữ được nội dung và độ thật mà rẻ Hand hơn không?
+- **Hai cách giải thích.** *Quyết định là thừa:* vận chuyển tự tách trung bình thành các hình thật; Hand giảm, FGD không tăng. *Quyết định là cần:* trung bình của hai hình là bàn tay nửa khép, flow mù không biết phải ngả về hình nào nên hoặc để ngón mềm, hoặc chọn sai; FGD tăng hoặc tỉ lệ đúng hình tay giảm.
+- **Phép thử.** `method.trained=<dat_v1>`, `method.again=true`, `method.decode.shape=0`: học lại *chỉ* phép vận chuyển, cùng bộ vẽ và hai bộ vẽ phụ đã lưu. PHOENIX rồi CSL. Đo Body, Hand, nội dung hai bộ đọc, FGD hai bộ chấm, đúng hình tay P / T, ngón rõ (người thật 40 %).
+- **Đoán.** PHOENIX: Hand −0,03 đến −0,08, đúng hình tay giảm 2–4 điểm, FGD ngang. CSL: Hand −0,05, FGD thấp hơn 3–6.
+- **Quy tắc.** Bỏ bước quyết định khỏi bản chính nếu trên **cả hai** bộ: Hand không tăng quá 0,02, nội dung không giảm quá 1 điểm, FGD không tăng quá 3 (tương đương thì chọn bản đơn giản). Giữ quyết định nếu một trong hai bộ có FGD tăng quá 3 hoặc nội dung giảm quá 1. Nếu hai bộ trái chiều: giữ quyết định, ghi là đánh đổi, không chọn riêng cho từng bộ.
+- **Giá.** Khoảng 30 phút GPU mỗi bộ.
+

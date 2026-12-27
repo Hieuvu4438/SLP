@@ -34,12 +34,12 @@ PARTS = ([*range(30), *range(120, POSE)], [*range(30, 120)])
 class Stream(nn.Module):
     """the channels `keep` of a motion [B,T,133] -> the same channels of the real motion. t = time of the flow (0 rendering,
     1 real) of every clip [B] or of every step of 2 frames [B,T/2]. The network sees its channels, the times and where the
-    hands are out of sight; every step sees `window` steps on both sides"""
+    hands are out of sight; every step sees `window` steps on both sides. told (ablation): it also sees the rendering"""
 
-    def __init__(self, keep: list[int], d: int = 384, layers: int = 6, heads: int = 6, window: int = 16, drop: float = 0.1):
+    def __init__(self, keep: list[int], d: int = 384, layers: int = 6, heads: int = 6, window: int = 16, drop: float = 0.1, told: bool = False):
         super().__init__()
         self.keep, self.window = keep, window
-        self.inp, self.down = nn.Conv1d(len(keep) + 3, d, 5, padding=2), nn.Conv1d(d, d, 4, 2, 1)
+        self.inp, self.down = nn.Conv1d(len(keep) * (1 + told) + 3, d, 5, padding=2), nn.Conv1d(d, d, 4, 2, 1)
         self.time = nn.Sequential(nn.Linear(128, d), nn.SiLU(), nn.Linear(d, d))
         self.blocks = nn.ModuleList([Block(d, heads, cond=d, drop=drop) for _ in range(layers)])
         self.up = nn.ConvTranspose1d(d, d, 4, 2, 1)
@@ -47,10 +47,10 @@ class Stream(nn.Module):
         nn.init.zeros_(self.out[-1].weight)
         nn.init.zeros_(self.out[-1].bias)
 
-    def forward(self, x: Tensor, gone: Tensor, mask: Tensor, t: Tensor) -> Tensor:
+    def forward(self, x: Tensor, gone: Tensor, mask: Tensor, t: Tensor, base: Tensor | None = None) -> Tensor:
         n, m, seen = x.shape[1], mask[:, None].float(), F.pad((1 - gone).repeat_interleave(45, -1), (30, 13), value=1.0)
         t = t if t.dim() == 2 else t[:, None].expand(-1, n // 2)
-        z = torch.cat(((x * seen)[..., self.keep], gone, t.repeat_interleave(2, 1)[..., None]), -1)
+        z = torch.cat(((x * seen)[..., self.keep], gone, t.repeat_interleave(2, 1)[..., None], *([] if base is None else [(base * seen)[..., self.keep]])), -1)
         skip = F.gelu(self.inp(z.transpose(1, 2) * m)) * m
         y = self.down(skip).transpose(1, 2)
         half = (F.max_pool1d(m, 2, ceil_mode=True)[:, 0] > 0)[:, : y.shape[1]]
@@ -64,15 +64,15 @@ class Stream(nn.Module):
 
 
 class Transport(nn.Module):
-    def __init__(self, width: int = 384, layers: int = 6, heads: int = 6, window: int = 16, drop: float = 0.1):
+    def __init__(self, width: int = 384, layers: int = 6, heads: int = 6, window: int = 16, drop: float = 0.1, told: bool = False):
         super().__init__()
-        self.streams = nn.ModuleList([Stream(u, width, layers, heads, window, drop) for u in PARTS])
+        self.told, self.streams = told, nn.ModuleList([Stream(u, width, layers, heads, window, drop, told) for u in PARTS])
 
-    def forward(self, x: Tensor, gone: Tensor, mask: Tensor, t: Tensor) -> Tensor:
+    def forward(self, x: Tensor, gone: Tensor, mask: Tensor, t: Tensor, base: Tensor | None = None) -> Tensor:
         """x [B,T,133] at time t [B], gone [B,T,2] 1 where a hand is out of sight -> real motion"""
         y = x.clone()
         for s in self.streams:
-            y[..., s.keep] = s(x, gone, mask, t).to(y.dtype)
+            y[..., s.keep] = s(x, gone, mask, t, base if self.told else None).to(y.dtype)
         return y
 
 
@@ -111,20 +111,22 @@ def carry(net: Transport, base: Tensor, gone: Tensor, mask: Tensor, noise: Tenso
     1 where it may go, too. An arm at rest keeps its rendered pose.
     Second order from the previous prediction (DPM-Solver++ 2M), short steps at both ends. Even first-order steps end with too little
     movement: on PHOENIX, 25 of them gave a fifth less of the slow part.
+    A network that is `told` the rendering (ablation) starts from the noise alone.
     """
-    x, old, rest = base + noise, None, 1.0 if free is None else 1 - free
+    told = getattr(net, "told", False)
+    x, old, rest = noise + (0 if told else base), None, 1.0 if free is None else 1 - free
     ts = [(1 - math.cos(math.pi * i / steps)) / 2 for i in range(steps + 1)]
     lam = [math.log(t / (1 - t)) if 0 < t < 1 else math.inf for t in ts]
 
     def back(x: Tensor, t: float) -> Tensor:
         if hold is None:
             return x
-        off = x[..., :30] - base[..., :30] - (1 - t) * noise[..., :30]
+        off = x[..., :30] - (t if told else 1) * base[..., :30] - (1 - t) * noise[..., :30]
         return torch.cat((x[..., :30] - rest * slower(off, mask, hold), x[..., 30:]), -1)
 
     for i in range(steps):
         a, b = ts[i], ts[i + 1]
-        now = net(x, gone, mask, torch.full((len(x),), a, device=x.device))
+        now = net(x, gone, mask, torch.full((len(x),), a, device=x.device), base)
         if i == steps - 1:
             x = back(now, 1.0)
             break

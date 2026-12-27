@@ -13,7 +13,7 @@ import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
 
-from .layers import Block, Cross, smooth
+from .layers import Block, Cross, smooth, time_features
 
 POSE = 133
 LEFT, RIGHT = slice(30, 75), slice(75, 120)  # hand channels of the SOKE vector
@@ -42,11 +42,13 @@ class Renderer(nn.Module):
             that rare words have a meaning, too; with `read` every block also reads the whole sentence
     signers number of training signers; one more index, `hidden`, stands for a signer who is not told
     shapes  number of classes of hand shapes per hand
+    draws   ablation: the same network as a flow that draws one motion of the sentence from noise. It also sees the motion on its way
+            and the time of the flow, and its first 135 outputs are the end of the way
     output  [B,T,133 + 2 + 24 + 2 shapes]: signing pose, probability (logit) that each hand is out of sight, rest pose of both arms,
             scores of the hand shapes, see `split`
     """
 
-    def __init__(self, signs: int, text: int, signers: int = 1, d: int = 512, layers: int = 8, heads: int = 8, drop: float = 0.1, shapes: int = 64, read: bool = True):
+    def __init__(self, signs: int, text: int, signers: int = 1, d: int = 512, layers: int = 8, heads: int = 8, drop: float = 0.1, shapes: int = 64, read: bool = True, draws: bool = False):
         super().__init__()
         self.d, self.unknown, self.hidden, self.shapes, self.reads = d, signs, signers, shapes, read
         self.name = nn.Embedding(signs + 1, d)  # last row: a sign without an entry
@@ -61,6 +63,7 @@ class Renderer(nn.Module):
         blocks = [Block(d, heads, cond=d, drop=drop) for _ in range(layers)]
         self.blocks = nn.ModuleList([Cross(b, d, heads, drop) for b in blocks] if read else blocks)
         self.up = nn.ConvTranspose1d(d, d, 4, 2, 1)
+        self.way = nn.ModuleList([nn.Conv1d(POSE + 2, d, 5, padding=2), mlp(128, d)]) if draws else None
         self.post = nn.Sequential(nn.GELU(), nn.Conv1d(d, d, 5, padding=2), nn.GELU(), nn.Conv1d(d, POSE + 26 + 2 * shapes, 5, padding=2))
         for z in (self.item[-1], self.post[-1]):
             nn.init.zeros_(z.weight)
@@ -95,15 +98,18 @@ class Renderer(nn.Module):
         n = n[..., None]
         return torch.cat((p, 1 - p, s / 25, r / 25, n.log() / 3, (p * k).sin(), (p * k).cos(), (s * k / 25).sin(), (n * k / 100).cos()[..., :3]), -1)
 
-    def forward(self, h: Tensor, a: Tensor, e: Tensor, i: Tensor, mask: Tensor, who: Tensor, text) -> Tensor:
-        """item states on the time line a, e, i, mask (see `layout`), signer [B], text from `read` -> output"""
+    def forward(self, h: Tensor, a: Tensor, e: Tensor, i: Tensor, mask: Tensor, who: Tensor, text, x: Tensor | None = None, t: Tensor | None = None) -> Tensor:
+        """item states on the time line a, e, i, mask (see `layout`), signer [B], text from `read` -> output; x [B,T,135], t [B]: motion
+        on its way and time of the flow, if the network `draws`"""
         b, n = i.shape
         z = (h.gather(1, i[..., None].expand(-1, -1, self.d)) + self.phase(self.phases(a, e, i))).transpose(1, 2)
         m = mask[:, None].float()
+        if self.way:
+            z = z + self.way[0](x.transpose(1, 2) * m)
         skip = (z + F.gelu(self.stem(z * m))) * m
         y = self.down(skip).transpose(1, 2)
         half = (F.max_pool1d(m, 2, ceil_mode=True)[:, 0] > 0)[:, : y.shape[1]]
-        pos, c = torch.arange(y.shape[1], device=y.device)[None].expand(b, -1), self.sig(who)
+        pos, c = torch.arange(y.shape[1], device=y.device)[None].expand(b, -1), self.sig(who) + (self.way[1](time_features(t)) if self.way else 0)
         for k in self.blocks:
             y = k(y, half, pos, c, text) if self.reads else k(y, half, pos, c)
         return self.post(self.up(y.transpose(1, 2))[..., :n] + skip).transpose(1, 2)

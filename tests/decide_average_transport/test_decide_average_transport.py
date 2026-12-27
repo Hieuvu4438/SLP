@@ -156,6 +156,19 @@ def test_the_slow_part_of_trunk_and_arms_is_held():
     assert torch.allclose(z[:, 40:60][..., ARM[0]], base[:, 40:60][..., ARM[0]]) and not torch.allclose(z[:, 40:60][..., ARM[1]], base[:, 40:60][..., ARM[1]])
 
 
+def test_a_transport_that_is_told_the_rendering_starts_from_noise():
+    torch.manual_seed(0)
+    net, blind = Transport(32, 1, 4, 8, 0.0, told=True).eval(), Transport(32, 1, 4, 8, 0.0).eval()
+    x, base, other, gone, mask, t = *(torch.randn(3, 2, 40, POSE)), torch.zeros(2, 40, 2), torch.ones(2, 40, dtype=torch.bool), torch.full((2,), 0.5)
+    for n in (net, blind):
+        for q in n.streams:
+            torch.nn.init.normal_(q.out[-1].weight, std=0.1)
+    assert not torch.allclose(net(x, gone, mask, t, base), net(x, gone, mask, t, other)) and torch.equal(blind(x, gone, mask, t, base), blind(x, gone, mask, t, other))
+    held = carry(net, base, gone, mask, x, 5, 0.7)
+    slow = lambda y: slower(y - base, mask, 0.7)[..., :30].abs().mean()  # noqa: E731
+    assert slow(held) < 0.2 * slow(carry(net, base, gone, mask, x, 5))  # the slow part is that of the rendering here, too
+
+
 def test_every_channel_belongs_to_one_stream():
     assert sorted(PARTS[0] + PARTS[1]) == list(range(POSE))
     t = levels(200, 50, 0.25)
@@ -232,10 +245,10 @@ class Words:
 
 
 HP = dict(device="cpu", language_model="", plans=".", trained=None, again=False, debug_limit=None, told=dict(evidence=True, signer=True),
-          renderer=dict(width=32, layers=1, heads=4, dropout=0.0, shapes=3, read=True, steps=4, passes=0, batch=2, lr=1e-3, warmup=1, average=0.5, predicted_plans=0.5, least=1, hide_name=0.1, hide_signer=0.1, hide_word=0.1,
+          renderer=dict(width=32, layers=1, heads=4, dropout=0.0, shapes=3, read=True, draw=False, steps=4, passes=0, batch=2, lr=1e-3, warmup=1, average=0.5, predicted_plans=0.5, least=1, hide_name=0.1, hide_signer=0.1, hide_word=0.1,
                         weights=dict(pose=1.0, joint=1.0, choice=1.0, speed=1.0, state=0.1, shape=0.2, duration=0.2)),
-          transport=dict(folds=2, steady=0.24, start=0.2, width=32, heads=4, window=8, layers=1, steps=3, batch=2, lr=1e-3, warmup=1, second=0.25, weights=dict(pose=1.0, joint=1.0, speed=1.0)),
-          decode=dict(clear=True, signer="mean", shape=0.7, choose="law", cut="law", steps=3, hold=0.7, meet=[0.12, 0.22], seed=0, batch=2))
+          transport=dict(folds=2, steady=0.24, start=0.2, told=False, width=32, heads=4, window=8, layers=1, steps=3, batch=2, lr=1e-3, warmup=1, second=0.25, weights=dict(pose=1.0, joint=1.0, speed=1.0)),
+          decode=dict(clear=True, signer="mean", shape=0.7, choose="law", cut="law", steps=3, hold=0.7, meet=[0.12, 0.22], guide=1.0, seed=0, batch=2))
 
 
 @pytest.fixture
@@ -294,3 +307,22 @@ def test_the_ablations_run(run):
         m = make(**kw)
         m.fit(train, val)
         assert len(m.predict(val.inputs)) == 3 and m.transport is None
+    told = make(transport=HP["transport"] | dict(told=True))
+    told.fit(train, val)
+    assert told.transport.told and all(np.isfinite(y).all() for y in told.predict(val.inputs))
+
+
+def test_one_flow_can_draw_everything(run):
+    make, train, val = run
+    draw = dict(renderer=HP["renderer"] | dict(draw=True), transport=None)
+    with pytest.raises(ValueError):
+        make(renderer=draw["renderer"]).fit(train, val)
+    m = make(**draw)
+    m.fit(train, val)
+    out = m.predict(val.inputs)
+    assert all(np.isfinite(y).all() and y.shape[1] == POSE for y in out)
+    m.save()
+    for decode, same in ((dict(), True), (dict(seed=1), False), (dict(guide=2.0), False)):
+        again = make(trained=str(m.ctx.run_dir.relative_to(M.PROJECT_ROOT)), decode=HP["decode"] | decode, **draw)
+        again.fit(train, val)
+        assert all(np.allclose(a, b, atol=1e-5) for a, b in zip(out, again.predict(val.inputs))) == same, decode

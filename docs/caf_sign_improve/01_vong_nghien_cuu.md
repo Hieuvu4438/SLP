@@ -3152,3 +3152,38 @@ Hai phần ba khoảng cách nằm ở **ngón tay**. Đo tỉ lệ của 64 hì
 - *Giải thích cạnh tranh.* Tỉ lệ đúng nhưng đặt sai chỗ: Hand tăng, FGD không đổi.
 - *Phép thử.* CPU, mạng PRR đã lưu, cùng `hold` 0,7 Hz và giá hình tay trừ trên xác suất; ngưỡng tìm trên xác suất dự đoán của câu val. PHOENIX và CSL.
 - *Quy tắc.* Giữ `cut: law` trong method mới nếu trên cả hai bộ Hand không tăng quá 0,02, nội dung không giảm quá 0,5 điểm, và FGD không tăng; nếu trượt thì về ngưỡng 0,2.
+
+**Kết quả phép thử 4c (28/12, 01:43): trượt sát nút, về ngưỡng 0,2.** So `compact_lawcutp1` với `compact_lawp1`:
+
+| | Hand | Hình học / bộ đọc % | FGD bộ chấm / bộ đọc |
+|---|---:|---:|---:|
+| PHOENIX, ngưỡng 0,2 → theo tần suất | 6,335 → 6,329 | 46,0 / 46,1 → 45,8 / 45,9 | 57,3 / 45,7 → 57,2 / 44,7 |
+| CSL, ngưỡng 0,2 → theo tần suất | 6,959 → **6,980** | 43,0 / 42,9 → 42,9 / 42,8 | 22,2 / 19,0 → 21,8 / 18,5 |
+
+- CSL Hand +0,021, quá giới hạn 0,02 viết trước. Quy tắc giữ nguyên: `decode.cut: 0.2`, bản theo tần suất thành ablation. Hiệu ứng nhỏ ở cả hai chiều nên đọc đúng là "không đổi gì", không phải "có hại".
+- Vậy khoảng cách FGD ở ngón tay trên CSL **không** do số lần khuất tay.
+
+**Kết quả phép thử 2 trên How2Sign (28/12, 01:28, `compact_how2sign_told`, `exit 0`): ĐẠT, điều kiện sống còn của method mới.** Một mạng, chưa vận chuyển, 7.000 bước, cùng kế hoạch.
+
+| | Body | Hand | Chọn đúng câu, Uni-Sign (MRR / đứng đầu) | Biên độ T/P |
+|---|---:|---:|---:|---:|
+| Không báo bằng chứng (`compact_stored_x`, hai mạng) | **6,042** | **9,325** | 0,636 / 44,7 % | ,43 / ,39 |
+| **Báo bằng chứng, hỏi mức "ký rõ"** (`compact_told_x`, một mạng) | 6,126 | 9,489 | **0,840 / 73,6 %** | ,60 / ,54 |
+| Ước lượng của mốc (Qwen, checkpoint học chung), hỏi rõ | 6,157 | 8,999 | 0,808 | |
+| Chuyển động thật | | | 0,757 | |
+
+- Ngưỡng viết trước: ≥ 0,80 và hơn đối chứng ≥ 0,10. Đo được 0,840 và +0,204. 1.634 clip, 223 nhóm 4–8 câu cùng độ dài, ngẫu nhiên 0,358.
+- Cái giá: Body +0,084, Hand +0,164. Một phần do đối chứng trung bình hai mạng (ở PHOENIX hai mạng đáng 0,03 / 0,04).
+- Hand kém ước lượng của mốc 0,49. Khoảng 0,15 là giá của việc quyết định hình tay khi không chắc (đo trên mạng cũ: 9,325 so với 9,180). Phần còn lại chưa rõ; mốc có checkpoint học chung cả ba bộ.
+- Điểm cao hơn người thật chỉ nói rằng bộ đọc này dễ nhận chuyển động rõ và trung bình, không phải ký tốt hơn người.
+
+**Chẩn đoán: độ dài clip đoán sai đáng giá bao nhiêu** (cùng chuyển động, giãn đều về đúng độ dài thật; oracle, chỉ để biết):
+
+| | Tự đoán | Đúng độ dài thật | Đứng yên, đúng độ dài thật | Sai số độ dài trung bình |
+|---|---:|---:|---:|---:|
+| PHOENIX (`compact_lawp1`) | 4,591 / 6,335 | 4,481 / 6,220 | 4,753 / 7,566 | 17 % |
+| CSL (`compact_lawp1`) | 5,343 / 6,959 | 5,309 / 6,958 | 6,456 / 9,575 | 22 % |
+| How2Sign (`compact_stored_x`) | 6,042 / 9,325 | 5,786 / 9,106 | 5,873 / 10,029 | 23 % |
+
+- How2Sign: ngay cả khi biết đúng độ dài, ta 5,79, đứng yên 5,87, SEEL in 5,62 (test). Tức là trên bộ này Body gần như không phân biệt được ký với đứng yên; phải đọc kèm nội dung.
+

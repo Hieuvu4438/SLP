@@ -44,6 +44,7 @@ class Method(BaseMethod):
     vocab: list[str] | None = None
     shapes: HandShapes | None = None
     length: ClipLength | None = None
+    law: dict[str, Tensor] = {}  # see `_law`
     folds: list[Renderer] = []  # renderers that have not seen a part of the training sentences; only the training of the transport needs them
 
     # ------------------------------------------------------------------ set-up
@@ -75,6 +76,8 @@ class Method(BaseMethod):
     def fit(self, train: Split, val: Split) -> None:
         """`val` gives only the names that its stored plans belong to; they were made from the sentences alone"""
         hp, corpus = self.hparams, self.cfg["data"]["source"]
+        if hp["renderer"]["draw"] and hp["transport"]:
+            raise ValueError("a motion that is drawn is the result: set method.transport to null")
         if hp["trained"]:
             self.load(PROJECT_ROOT / hp["trained"] / "checkpoints")
             self.log(f"networks of {hp['trained']}")
@@ -105,7 +108,7 @@ class Method(BaseMethod):
         self.renderer = old or self._train_renderer(clips)
         if hp["transport"]:
             self._train_transport(self._pairs(clips))
-        else:  # only the clips that it has learned from are left to find the law of its choices
+        elif not hp["renderer"]["draw"]:  # only the clips that it has learned from are left to find the law of its choices
             self._law(clips, [(self.renderer, clips.keep)])
 
     def _evidence(self, names: list[str], windows: list) -> list[list[float]]:
@@ -170,7 +173,7 @@ class Method(BaseMethod):
 
     def _network(self) -> Renderer:
         hp = self.hparams["renderer"]
-        return Renderer(len(self.vocab), self.words.width, len(self.signers), hp["width"], hp["layers"], hp["heads"], hp["dropout"], hp["shapes"], hp["read"]).to(self.dev)
+        return Renderer(len(self.vocab), self.words.width, len(self.signers), hp["width"], hp["layers"], hp["heads"], hp["dropout"], hp["shapes"], hp["read"], hp["draw"]).to(self.dev)
 
     def _read(self, net: Renderer, texts: list[str], plans: list[list[str]], frames: Tensor, hide: float = 0.0):
         t, m, own = self.words(texts, plans)
@@ -190,8 +193,15 @@ class Method(BaseMethod):
             with self._amp():
                 memory, meaning = self._read(net, B["texts"], B["plans"], B["frames"], hp["hide_word"])
                 h, ld = net.encode(B["g"], B["clear"], B["guess"].float()[:, None].expand_as(B["clear"]), B["item"], B["signer"], meaning)
-                y, shape = net.split(net(h, *self._time_line(ld, B), B["signer"], memory))
-            L = render_losses(self._joints, y, B, self.flat, shape)
+                line = self._time_line(ld, B)
+                if hp["draw"]:
+                    x, y = self._one_step(net, h, line, memory, B)
+                else:
+                    y, shape = net.split(net(h, *line, B["signer"], memory))
+            if hp["draw"]:
+                L = transport_losses(self._joints, y[..., :POSE], B, B["mask"], 1.0) | dict(state=((y - x)[..., POSE:] ** 2)[B["mask"]].mean())
+            else:
+                L = render_losses(self._joints, y, B, self.flat, shape)
             real = (B["item"] & ~B["guess"][:, None]).float()
             L["duration"] = (F.smooth_l1_loss(ld.float(), (B["e"] - B["a"]).clamp_min(1).float().log(), reduction="none") * real).sum() / real.sum().clamp_min(1)
             step(sum(w[k] * v for k, v in L.items()), it)
@@ -201,6 +211,14 @@ class Method(BaseMethod):
                 self.ctx.log_metrics({f"{name}/{k}": v for k, v in zip(L, torch.stack(seen).mean(0).tolist())} | {f"{name}/it_per_s": it / (time.time() - t0)}, step=it)
                 seen = []
         return ema.eval().requires_grad_(False)
+
+    def _one_step(self, net: Renderer, h: Tensor, line, memory, B: dict) -> tuple[Tensor, Tensor]:
+        """ablation `draw`: real motion with the state of the hands (1 out of sight, -1 seen) [B,T,135], and what the network makes of a
+        point on the way to it. One clip in ten is not told what is signed, for guidance"""
+        x, t = torch.cat((B["x"], 1 - 2 * B["ok"].to(B["x"].dtype)), -1), torch.rand(len(h), device=self.dev)
+        w, told = t[:, None, None], (torch.rand(len(h), 1, 1, device=self.dev) >= 0.1).float()
+        who = torch.where(told[:, 0, 0] > 0, B["signer"], net.hidden)
+        return x, net(h * told, *line, who, (memory[0] * told, *memory[1:]), (1 - w) * torch.randn_like(x) + w * x, t)[..., : POSE + 2].float()
 
     def _pairs(self, clips: Clips) -> Clips:
         """every training clip as a renderer shows it that has not seen its sentence, and the reference on the time line of this rendering.
@@ -259,7 +277,12 @@ class Method(BaseMethod):
 
     def _new_transport(self) -> Transport:
         hp = self.hparams["transport"]
-        return Transport(hp["width"], hp["layers"], hp["heads"], hp["window"], self.hparams["renderer"]["dropout"]).to(self.dev)
+        return Transport(hp["width"], hp["layers"], hp["heads"], hp["window"], self.hparams["renderer"]["dropout"], hp["told"]).to(self.dev)
+
+    def _start(self, base: Tensor, gen=None) -> Tensor:
+        """noise at the start of the transport; a flow that is told the rendering (ablation) starts from nothing else"""
+        noise = torch.randn(base.shape, device=self.dev, generator=gen)
+        return noise if self.hparams["transport"]["told"] else self.hparams["transport"]["start"] * self.sigma * noise
 
     def _train_transport(self, pairs: Clips) -> None:
         hp, rng = self.hparams["transport"], np.random.default_rng(self.ctx.seed + 1)
@@ -269,13 +292,14 @@ class Method(BaseMethod):
         steps, t0, seen = [self._optimiser(s, hp, hp["steps"]) for s in net.streams], time.time(), []
         for it, ids in zip(range(1, hp["steps"] + 1), buckets(pairs, hp["batch"], rng)):
             B = pairs.batch(ids, rng)
-            x, start = B["x"], B["base"] + hp["start"] * self.sigma * torch.randn_like(B["base"])
+            x, base = B["x"], B["base"]
+            start = self._start(base) + (0 if hp["told"] else base)
             t = levels(len(x), x.shape[1] // 2, hp["second"], x.device)
             w = t.repeat_interleave(2, 1)[..., None]
             for k, (s, step) in enumerate(zip(net.streams, steps)):  # each with the other part of the body taken from the reference
                 x1 = x.clone()
                 with self._amp():
-                    x1[..., s.keep] = s((1 - w) * start + w * x, B["gone"].round(), B["mask"], t).to(x.dtype)
+                    x1[..., s.keep] = s((1 - w) * start + w * x, B["gone"].round(), B["mask"], t, base if hp["told"] else None).to(x.dtype)
                 L = transport_losses(self._joints, x1, B, B["mask"], self.sigma)
                 step(sum(hp["weights"][q] * v for q, v in L.items()), it)
                 seen.append({f"{q}_fingers" if k else q: v.detach() for q, v in L.items()})
@@ -311,10 +335,14 @@ class Method(BaseMethod):
         for s in range(0, len(order), hp["batch"]):
             ids = order[s : s + hp["batch"]]
             n = [frames[i] for i in ids]
-            x, gone, (*_, sign, mask), p = self._render(self.renderer, [plans[i] for i in ids], [texts[i] for i in ids], torch.tensor(n, device=self.dev), gen)
-            x = self._formed(x, self._chosen(p, sign, gen), mask[..., None] & (gone < 0.5))
-            if self.transport and hp["steps"]:
-                x = self._carried(x, gone, mask, gen)
+            told = [plans[i] for i in ids], [texts[i] for i in ids], torch.tensor(n, device=self.dev), gen
+            if self.hparams["renderer"]["draw"]:
+                x, gone = self._sampled(self.renderer, *told)
+            else:
+                x, gone, (*_, sign, mask), p = self._render(self.renderer, *told)
+                x = self._formed(x, self._chosen(p, sign, gen), mask[..., None] & (gone < 0.5))
+                if self.transport and hp["steps"]:
+                    x = self._carried(x, gone, mask, gen)
             for i, y in zip(ids, export(x, gone, n, self.flat)):
                 out[i] = y
         return out
@@ -341,6 +369,25 @@ class Method(BaseMethod):
             y, score = zip(*(net.split(net(q, *line, k, memory).float()) for q, k in zip(h, who)))
         return restore(list(y), w, line[3]), line, sum(a * q.softmax(-1) for a, q in zip(w, score))
 
+    def _sampled(self, net: Renderer, plans: list[list[str]], texts: list[str], n: Tensor, gen) -> tuple[Tensor, Tensor]:
+        """ablation `draw`: one motion [B,T,133] of every sentence from noise, and where the hands are out of sight. The signer is not told"""
+        (g, clear, item), who, w = self._fill(plans), torch.full((len(plans),), net.hidden, device=self.dev), self.hparams["decode"]["guide"]
+        with self._amp():
+            memory, meaning = self._read(net, texts, plans, n)
+            h, ld = net.encode(g, clear, torch.zeros_like(clear), item, who, meaning)
+            line = layout(ld, item, n, (int(n.max()) + 3) // 4 * 4)
+
+            def end(x, gone, mask, t, base):
+                y = net(h, *line, who, memory, x, t)[..., : POSE + 2].float()
+                if w == 1:
+                    return y
+                blind = net(h * 0, *line, who, (memory[0] * 0, *memory[1:]), x, t)[..., : POSE + 2].float()
+                return blind + w * (y - blind)
+
+            noise = torch.randn((*line[3].shape, POSE + 2), device=self.dev, generator=gen)
+            x = carry(end, torch.zeros_like(noise), noise[..., :2] * 0, line[3], noise, self.hparams["decode"]["steps"])
+        return x[..., :POSE], (x[..., POSE:] > 0).float()
+
     def _chosen(self, p: Tensor, sign: Tensor, gen) -> Tensor:
         """probabilities of the hand shapes [B,T,2,K], index of the sign of every frame [B,T] -> one shape per frame and hand"""
         how = self.hparams["decode"]["choose"]
@@ -356,7 +403,7 @@ class Method(BaseMethod):
 
     def _carried(self, x: Tensor, gone: Tensor, mask: Tensor, gen) -> Tensor:
         hp, free = self.hparams["decode"], None
-        noise = self.hparams["transport"]["start"] * self.sigma * torch.randn(x.shape, device=self.dev, generator=gen)
+        noise = self._start(x, gen)
         with self._amp():
             if hp["meet"] and hp["hold"]:  # do the hands meet if only the mean posture is held?
                 free = meeting(self._joints, carry(self.transport, x, gone, mask, noise, hp["steps"], 0.0), mask, *hp["meet"])
