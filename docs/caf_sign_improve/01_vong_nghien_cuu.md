@@ -3201,3 +3201,20 @@ Hai phần ba khoảng cách nằm ở **ngón tay**. Đo tỉ lệ của 64 hì
 - Giả thuyết: pilot A bắt đầu từ checkpoint học chung cả ba bộ; trên PHOENIX riêng điều đó đáng 0,33 Hand (`alone_s1`). Giả thuyết khác: bộ vẽ gọn học chưa đủ trên How2Sign (loss tư thế mới giảm 1,19 → 1,04 sau 14 lượt và vẫn đang giảm); hoặc Qwen đọc câu tốt hơn.
 - Bối cảnh so sánh (đọc lại toàn văn): MaDiS học trước trên ba bộ gộp rồi tinh chỉnh từng bộ; SOKE và SignNMFlow-M học gộp; SEEL ghi "without pretraining on sign language data".
 
+**Sai số How2Sign nằm ở mặt phẳng ảnh hay ở chiều sâu? (28/12, CPU, 500 clip chọn ngẫu nhiên, [`plane.py`](audit/plane.py)).** Lý do hỏi: chiều sâu cổ tay của dữ liệu chuẩn How2Sign gần như không theo chiều sâu thật (`methods/pseudo_gt/docs/06`). Nếu phần lớn sai số là chiều sâu thì DTW-JPE che mất khác biệt giữa các hệ. Số là cm trên mỗi cặp khung của chính đường ghép DTW chính thức, dạng *mặt phẳng / chiều sâu*.
+
+| | Thân trên | Cổ tay | Cổ tay, bỏ lệch trung bình | Bàn tay |
+|---|---:|---:|---:|---:|
+| Đứng yên (tư thế trung bình) | 3,38 / 2,05 | 9,41 / 4,65 | 6,36 / 2,57 | 5,98 / 3,00 |
+| SignNMFlow (chạy lại) | 3,94 / 2,19 | 11,17 / 4,16 | 7,53 / 3,03 | 5,59 / 2,73 |
+| MaDiS (chạy lại) | 3,84 / 2,20 | 10,93 / 4,18 | 7,47 / 2,89 | 5,53 / 2,90 |
+| V23 | 3,37 / 1,86 | 9,53 / 3,49 | 7,14 / 2,61 | 4,36 / 2,39 |
+| `residual` | 3,31 / 1,83 | 9,56 / 3,46 | 7,26 / 2,65 | **4,24 / 2,34** |
+| Pilot A | 3,23 / 1,81 | 8,95 / 3,49 | 6,70 / 2,78 | 4,51 / 2,48 |
+| Bộ vẽ gọn, không báo bằng chứng | **3,09 / 1,78** | **8,46** / 3,51 | **6,25** / 2,56 | 4,53 / 2,39 |
+| Bộ vẽ gọn, có báo bằng chứng | 3,14 / 1,79 | 8,71 / 3,49 | 6,54 / 2,64 | 4,63 / 2,44 |
+
+- **Giả thuyết bị bác:** chiều sâu không che khác biệt. Sai số trong mặt phẳng ảnh lớn gấp 1,7–2,8 lần sai số chiều sâu, và thứ hạng các hệ trong mặt phẳng ảnh giống thứ hạng chung. Không cần đổi cách chấm How2Sign.
+- **Điều đáng lo hơn:** bỏ lệch tư thế rồi thì đường đi cổ tay của mọi hệ, kể cả của ta (6,25–6,70), chỉ ngang hoặc kém đứng yên (6,36). Trên How2Sign, sai số khoảng cách không thưởng cho cử động tay đúng nội dung; bằng chứng về nội dung ở bộ này phải đến từ máy đọc (Uni-Sign 0,840 so với đứng yên gần ngẫu nhiên) và người xem.
+- Bàn tay thì mọi hệ đều hơn đứng yên rõ (4,2–5,6 so với 5,98).
+
