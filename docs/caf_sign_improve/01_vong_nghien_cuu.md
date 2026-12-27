@@ -3153,7 +3153,7 @@ Hai phần ba khoảng cách nằm ở **ngón tay**. Đo tỉ lệ của 64 hì
 - *Phép thử.* CPU, mạng PRR đã lưu, cùng `hold` 0,7 Hz và giá hình tay trừ trên xác suất; ngưỡng tìm trên xác suất dự đoán của câu val. PHOENIX và CSL.
 - *Quy tắc.* Giữ `cut: law` trong method mới nếu trên cả hai bộ Hand không tăng quá 0,02, nội dung không giảm quá 0,5 điểm, và FGD không tăng; nếu trượt thì về ngưỡng 0,2.
 
-**Kết quả phép thử 4c (28/12, 01:43): trượt sát nút, về ngưỡng 0,2.** So `compact_lawcutp1` với `compact_lawp1`:
+**Kết quả phép thử 4c (28/12, 01:42): trượt sát nút, về ngưỡng 0,2.** So `compact_lawcutp1` với `compact_lawp1`:
 
 | | Hand | Hình học / bộ đọc % | FGD bộ chấm / bộ đọc |
 |---|---:|---:|---:|

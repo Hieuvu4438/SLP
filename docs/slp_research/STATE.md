@@ -10,7 +10,7 @@ Trang bàn giao ngắn cho Claude. Cập nhật sau mỗi quyết định làm t
 
 ## Điểm tiếp quản
 
-**28/12/2026, 01:55. Nhánh `articulator-flow`.** Kiểm lại log trước khi nối việc: hàng đợi `outputs/caf_improve/jobs.txt` (+ `.log`), log từng lượt ở `outputs/caf_improve/logs/`.
+**28/12/2026, 01:43. Nhánh `articulator-flow`.** Kiểm lại log trước khi nối việc: hàng đợi `outputs/caf_improve/jobs.txt` (+ `.log`), log từng lượt ở `outputs/caf_improve/logs/`.
 
 **1. Đang có gì** (Body / Hand là DTW-JPE; mọi số chỉ có một seed)
 

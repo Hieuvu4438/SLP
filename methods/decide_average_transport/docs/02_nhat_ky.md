@@ -29,7 +29,7 @@ Các phép thử dẫn tới thiết kế này (vòng 81) nằm trong [nhật k�
 
 *Sửa phiếu 1, 28/12 00:29, trước khi lượt chạy bắt đầu (01:28):* `decode.cut` về 0,2 theo quy tắc của phép thử 4c.
 
-## Phiếu 2. Ngón tay: quyết định hay vận chuyển? `dat_v1_fingers` (viết 28/12, 01:50, trước khi có số nào của `dat_v1`)
+## Phiếu 2. Ngón tay: quyết định hay vận chuyển? `dat_v1_fingers` (viết 28/12, 01:42, trước khi có số nào của `dat_v1`)
 
 - **Trạng thái:** khám phá, một hạt giống, validation.
 - **Quan sát.** (a) CSL: thay ngón của pilot A (trung bình rồi vận chuyển mù, không quyết định) vào bộ gọn hạ FGD 21,6 / 25,0 → 13,9 / 16,6; ngón của bộ gọn nằm quá gần 64 hình mẫu (.49 / .55 so với thật .63 / .64) và đổi chậm (.20 so với .27 / .32 mỗi khung). (b) How2Sign: quyết định hình tay tốn 0,15 Hand. (c) Trên lý thuyết của chính đề xuất này, quyết định tốn ‖hình đã chọn − trung bình‖², còn vận chuyển từ trung bình là cách rẻ nhất để về đúng phân phối.
