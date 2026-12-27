@@ -3172,7 +3172,7 @@ Hai phần ba khoảng cách nằm ở **ngón tay**. Đo tỉ lệ của 64 hì
 | Ước lượng của mốc (Qwen, checkpoint học chung), hỏi rõ | 6,157 | 8,999 | 0,808 | |
 | Chuyển động thật | | | 0,757 | |
 
-- Ngưỡng viết trước: ≥ 0,80 và hơn đối chứng ≥ 0,10. Đo được 0,840 và +0,204. 1.634 clip, 223 nhóm 4–8 câu cùng độ dài, ngẫu nhiên 0,358.
+- Ngưỡng viết trước: ≥ 0,80 và hơn đối chứng ≥ 0,10. Đo được 0,840 và +0,204. 1.634 clip, 223 nhóm 4–8 câu của cùng một video, ngẫu nhiên 0,358.
 - Cái giá: Body +0,084, Hand +0,164. Một phần do đối chứng trung bình hai mạng (ở PHOENIX hai mạng đáng 0,03 / 0,04).
 - Hand kém ước lượng của mốc 0,49. Khoảng 0,15 là giá của việc quyết định hình tay khi không chắc (đo trên mạng cũ: 9,325 so với 9,180). Phần còn lại chưa rõ; mốc có checkpoint học chung cả ba bộ.
 - Điểm cao hơn người thật chỉ nói rằng bộ đọc này dễ nhận chuyển động rõ và trung bình, không phải ký tốt hơn người.
@@ -3214,7 +3214,7 @@ Hai phần ba khoảng cách nằm ở **ngón tay**. Đo tỉ lệ của 64 hì
 | Bộ vẽ gọn, không báo bằng chứng | **3,09 / 1,78** | **8,46** / 3,51 | **6,25** / 2,56 | 4,53 / 2,39 |
 | Bộ vẽ gọn, có báo bằng chứng | 3,14 / 1,79 | 8,71 / 3,49 | 6,54 / 2,64 | 4,63 / 2,44 |
 
-- **Giả thuyết bị bác:** chiều sâu không che khác biệt. Sai số trong mặt phẳng ảnh lớn gấp 1,7–2,8 lần sai số chiều sâu, và thứ hạng các hệ trong mặt phẳng ảnh giống thứ hạng chung. Không cần đổi cách chấm How2Sign.
-- **Điều đáng lo hơn:** bỏ lệch tư thế rồi thì đường đi cổ tay của mọi hệ, kể cả của ta (6,25–6,70), chỉ ngang hoặc kém đứng yên (6,36). Trên How2Sign, sai số khoảng cách không thưởng cho cử động tay đúng nội dung; bằng chứng về nội dung ở bộ này phải đến từ máy đọc (Uni-Sign 0,840 so với đứng yên gần ngẫu nhiên) và người xem.
+- **Giả thuyết bị bác:** chiều sâu không che khác biệt giữa các hệ. Sai số trong mặt phẳng ảnh của các hệ lớn gấp 1,7–2,8 lần sai số chiều sâu, và thứ hạng các hệ trong mặt phẳng ảnh giống thứ hạng chung. Không cần đổi cách chấm How2Sign.
+- **Điều đáng lo hơn:** bỏ lệch tư thế rồi thì đường đi cổ tay của mọi hệ, kể cả của ta (6,25–6,70), chỉ ngang hoặc kém đứng yên (6,36). Trên How2Sign, sai số khoảng cách không thưởng cho cử động tay đúng nội dung; bằng chứng về nội dung ở bộ này phải đến từ máy đọc (Uni-Sign: 0,840; câu bị tráo của `residual`: 0,509; ngẫu nhiên 0,358) và người xem. Tư thế đứng yên chưa được đo bằng Uni-Sign.
 - Bàn tay thì mọi hệ đều hơn đứng yên rõ (4,2–5,6 so với 5,98).
 
