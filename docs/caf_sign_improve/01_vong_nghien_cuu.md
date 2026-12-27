@@ -2350,3 +2350,9 @@ Cùng pha 1 (`form1_a`), chỉ khác loss của pha 2; z như thường:
 1. *Phê bình có thay được loss biên độ không?* Có, nếu biên độ và động tác trong ký hiệu của (B) ở trong 0,85–1,1 và không thấp hơn (A) quá 0,03, nhịp giả ≤ 0,5 %.
 2. *Trên PHOENIX, chỗ ta xa người thật nhất, nó có tác dụng như trên CSL không?* Có, nếu trộn (A) và (B) mỗi bên một nửa thì Body tăng ≤ 0,05, Hand tăng ≤ 0,07, và cả FGD lẫn hai khoảng cách không dùng mạng giảm ít nhất 15 %.
 - Cả hai đúng: công thức chung là một pha 2 duy nhất với phê bình thay loss biên độ. Bản "chính xác" và bản "giống người" là hai điểm trên cùng một đường, chọn bằng một con số.
+
+**Vòng 51b, PHOENIX, `form1_s1` ở z thường (11:30).** Pha 1: tốt nhất ở bước 999 (4,5 lượt dữ liệu), rồi tự dừng. Pha 2 (A): 4,641 / 6,202; hình học / bộ đọc 36,5 / 36,0; biên độ 0,95 / 0,91; FGD 158,6; khoảng cách cánh tay / ngón 3,48 / 1,37.
+- So với bản cũ cùng seed `residual_short_s1` (4,665 / 6,122; 38,1 / 38,3; biên độ 0,95 / 0,76; FGD 177,9; 3,78 / 1,46): Body −0,02, **Hand +0,08 (quy tắc cho +0,03: trượt ở z thường)**, nội dung −1,6 / −2,3, tay phải cử động rộng hơn rõ, gần người thật hơn một chút. Chờ số ở z = 2 và `least2` rồi mới kết luận.
+- Loss trên câu để riêng vẫn còn giảm khi hết lượt (1,043 → 1,040 → 1,038 ở bước 400, 500, 591). Pha 2 của PHOENIX chỉ có 591 bước, CSL có 1.533, How2Sign 2.578.
+
+**Vòng 67 (viết 27/12, 11:38, trước khi có số): pha 2 của PHOENIX có quá ngắn không?** `form1_more_s1` = thêm một lượt dữ liệu (591 bước) từ `form1_s1`, mọi thứ khác giữ nguyên. Trên CSL thêm 500 bước không giúp gì (`form1_more`). Nhận "học tới khi loss trên câu để riêng thôi giảm, tối đa 3 lượt" cho cả ba bộ nếu trên PHOENIX Hand giảm ≥ 0,04 và Body không tăng, biên độ không giảm quá 0,03.
