@@ -163,7 +163,7 @@ def learn(pairs: list[tuple[Tensor, Tensor]], steps: int, seed: int = 0, batch: 
 
 
 def fit(path: str | Path, out: str | Path | None = None, corpus: str | None = None, clips: int = 0, steps: int = 4000, ask: str | float | None = "signed", calm: bool = False, slow: tuple[float, float, float] = (1.0, 0.0, 0.0),
-        hold: bool = False, seed: int = 0, device: str = "cuda", **how) -> Path:
+        hold: bool = False, seed: int = 0, device: str | None = None, **how) -> Path:
     """learns the transport for the network stored at `path` and stores both. ask, calm: how clear signs are asked for, in use and
     therefore here too; clips > 0: only so many training clips, drawn at random. The clips that the network was watched on while it
     learned stay out here too"""
@@ -171,6 +171,7 @@ def fit(path: str | Path, out: str | Path | None = None, corpus: str | None = No
     from .train import ROOT, atomic_save, hold_out
 
     g = Generator(path, device, corpus)
+    device = g.dev.type
     if g.carrier is not None:
         raise SystemExit(f"{path} has a transport already")
     s = torch.load(path, map_location="cpu", weights_only=True)

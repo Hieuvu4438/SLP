@@ -137,7 +137,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--long", type=int, nargs=2, default=(45, 30), help="batches with more text + motion tokens than this are recomputed in the backward pass")
     p.add_argument("--save-aligned", action="store_true")
     p.add_argument("--watch", type=int, default=0, help="> 0: about so many training clips are left out with all clips of their sentences, and the losses on them are printed: they show when a phase has become too long")
-    p.add_argument("--watch-every", type=int, default=250)
+    p.add_argument("--watch-every", type=float, default=250, help="steps between two looks at the clips left out; below 1: this share of a pass over the training clips, so that one setting fits corpora of all sizes")
     p.add_argument("--keep-best", action="store_true", help="--watch: every phase hands on the averaged weights with the lowest loss on the clips left out, so a phase may be too long for a corpus but not harm it; not the phase with a critic, whose aim is not the lowest error: it hands on its last weights")
     p.add_argument("--patience", type=int, default=0, help="--keep-best: a phase ends when so many looks in a row at the clips left out were no better")
     p.add_argument("--seed", type=int, default=0)
@@ -188,6 +188,7 @@ def train_network(a: argparse.Namespace) -> Path:
     scale.load_state_dict(store["standardizer"])
     tok = Qwen3TokenizerAdapter(DEFAULT_QWEN_PATH, max_length=128)
 
+    a.watch_every = max(1, round(a.watch_every * (len(train["y"]) / a.batch[0] if a.watch_every < 1 else 1)))
     if a.passes:
         a.aligned, a.rollout = (round(p * len(train["y"]) / b) for p, b in zip(a.passes, a.batch, strict=True))
         print(f"{a.aligned} + {a.rollout} steps", flush=True)

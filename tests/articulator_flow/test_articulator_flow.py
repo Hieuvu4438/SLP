@@ -266,6 +266,25 @@ def test_the_method_learns_the_transport_from_what_its_network_is_asked_in_use(t
     assert m.path == tmp_path / "model.pt"
 
 
+def test_the_default_configuration_is_the_whole_recipe_and_every_option_exists():
+    import inspect
+    from pathlib import Path
+
+    import yaml
+
+    from methods.articulator_flow import method, transport
+    from methods.articulator_flow.train import parser
+
+    hp = yaml.safe_load((Path(method.__file__).parent / "config.yaml").read_text())["method"]
+    a = parser().parse_args(["csl", "model", "--plans", "p.json", "--evidence", "e.json", *method.options(hp["train"])])
+    assert (a.cascade, a.writes, a.residual, a.loss, a.keep_best) == ("draft", True, True, "shape", True)
+    assert a.speed == 0 and a.passes == [5, 3] and 0 < a.watch_every < 1
+    known = {*inspect.signature(transport.fit).parameters, *inspect.signature(transport.learn).parameters}
+    assert set(hp["transport"]) <= known and hp["clear"] == "signed" and hp["stretch"] == 1
+    wanted = {"trained", "plans", "evidence", "more_plans", "clear", "calm", "batch_size", "stretch", "train", "transport"}
+    assert set(hp) == wanted  # nothing that `method.py` does not read, and nothing that it reads is missing
+
+
 def test_a_gap_leads_from_the_core_before_to_the_core_after():
     from methods.articulator_flow.prototypes import bridge
 

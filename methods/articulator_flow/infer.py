@@ -41,9 +41,9 @@ def clearness(ask: float | str, usual: torch.Tensor, signed: torch.Tensor | None
 
 
 class Generator:
-    def __init__(self, path: str | Path, device: str = "cuda", corpus: str | None = None):
-        """corpus: only for a network of all corpora"""
-        self.dev = torch.device(device)
+    def __init__(self, path: str | Path, device: str | None = None, corpus: str | None = None):
+        """device: the graphics card if there is one; corpus: only for a network of all corpora"""
+        self.dev = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
         s = torch.load(path, map_location="cpu", weights_only=True)
         store = torch.load(ROOT / "v20/caget/chereme_codec_caget.pt", map_location="cpu", weights_only=True)
         self.corpus, self.planned = s["corpus"] if s["corpus"] in CORPORA else corpus, s["planned"]
