@@ -120,6 +120,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--sign-levels", action="store_true", help="the middle of every sign settles first, not every fourth token")
     p.add_argument("--phases", type=int, default=0, help="> 0: the flow starts from the prototype of every sign, this many phases long")
     p.add_argument("--writes", action="store_true", help="the network writes the prototypes from the names of the signs, by least squares; there is no table of means")
+    p.add_argument("--forms-first", type=int, default=0, help="--writes: so many steps before the first phase in which only the part that writes the forms learns; they are a small least-squares problem and take more steps than the language model can before it knows the clips by heart")
     p.add_argument("--beside", type=int, default=0, help="--writes: so many neighbours on either side of a sign shape its form")
     p.add_argument("--evidence", type=Path, help="{clip: [z of every item of its plan]}; sure uses of a sign make its prototype")
     p.add_argument("--tell-evidence", type=float, default=0.0, help="> 0: the network is told the evidence of every sign, hidden in this share of the clips")
@@ -160,6 +161,8 @@ def train_network(a: argparse.Namespace) -> Path:
         raise SystemExit("--critic: with --loss protocol, shape or chain on the result")
     if (a.contrast or a.size) and a.loss == "v23":
         raise SystemExit("--contrast and --size belong to --loss protocol or chain")
+    if a.forms_first and not a.writes:
+        raise SystemExit("--forms-first: a network that writes the forms (--writes)")
     if a.writes and a.evidence and not a.tell_evidence:
         raise SystemExit("--writes: evidence does not weigh the uses, it is told to the network (--tell-evidence)")
     corpora = list(CORPORA) if a.corpus == "all" else [a.corpus]
@@ -274,6 +277,37 @@ def train_network(a: argparse.Namespace) -> Path:
             P["evidence"] = P["evidence"].to(dev)
         return P, torch.tensor(mine, device=dev)
 
+    def written(P: dict, lang: torch.Tensor, start: torch.Tensor, end: torch.Tensor, tm: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """the forms of the planned signs, and these laid out in time"""
+        form = bridge(net.prototypes(P["sign"], P["pieces"], P.get("evidence"), lang, start, end, P["item"]), P["sign"], book.index.get(GAP))
+        return form, net.source(form, start, end, P["item"], tm)
+
+    def learn_forms(steps: int, rng: np.random.Generator) -> None:
+        """only the part that writes the forms of the signs, against the clips on their true time lines"""
+        mine = {n: q for n, q in named if n.split(".")[0] in ("signs", "tongue", "form", "form_sure", "form_in", "form_place")}
+        pen, before, seen = torch.optim.AdamW(mine.values(), 1e-3, betas=(0.9, 0.95), weight_decay=0.03), time.monotonic(), []
+        for k in range(steps):
+            pen.param_groups[0]["lr"] = 1e-3 * cosine_warmup(k, 150, steps, 0.05)
+            ids = kept[_sample_bucket_indices(size[kept], 64, rng)].tolist()
+            y, _, tm, _, _, _, lang, units, _ = _collate_cache(train, ids, tok, dev, speed_aug=0.0, rng=rng)
+            P, _ = plans(ids, 0.0, a.tell_evidence, rng)
+            cut = P["cut"] * units[:, None, None]
+            loss = (((written(P, lang, cut[..., 0], cut[..., 1], tm)[1] - y).square() * part).mean(-1) * tm).sum() / tm.sum()
+            pen.zero_grad(set_to_none=True)
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(mine.values(), 1.0)
+            pen.step()
+            seen.append(loss.detach())
+            with torch.no_grad():
+                for n, q in mine.items():
+                    ema[n].lerp_(q.detach(), 1 - min(0.998, (k + 1) / (k + 11)))
+            if (k + 1) % 1000 == 0 or k + 1 == steps:
+                print(f"forms {k + 1} {torch.stack(seen).mean():.4f} ({time.monotonic() - before:.0f} s)", flush=True)
+                seen = []
+        with torch.no_grad():
+            for n, q in mine.items():
+                q.copy_(ema[n])
+
     def losses(ids: list[int], roll: bool, rng: np.random.Generator, watching: bool = False) -> dict[str, torch.Tensor]:
         """what a batch of clips costs in the first phase or in the rollout phase.
         watching: clips that are not trained on. In the rollout phase they are treated as at inference: the plan of a planner
@@ -298,8 +332,11 @@ def train_network(a: argparse.Namespace) -> Path:
                 if a.sign_levels:
                     level = sign_levels(cut[..., 0], cut[..., 1], P["item"], tm)
                 if a.phases:  # the table: never from the clip itself
-                    proto = bridge(uses.without(ids, P["sign"]).to(dev) if uses else net.prototypes(P["sign"], P["pieces"], P.get("evidence"), lang, cut[..., 0], cut[..., 1], P["item"]), P["sign"], book.index.get(GAP))
-                    src = net.source(proto, cut[..., 0], cut[..., 1], P["item"], tm)
+                    if uses:
+                        proto = bridge(uses.without(ids, P["sign"]).to(dev), P["sign"], book.index.get(GAP))
+                        src = net.source(proto, cut[..., 0], cut[..., 1], P["item"], tm)
+                    else:
+                        proto, src = written(P, lang, cut[..., 0], cut[..., 1], tm)
                     if a.writes:  # what is written is judged by itself; the flow takes it as given
                         need = tm.float() * mine[:, None]
                         L["form"] = (((src - y).square() * part).mean(-1) * need).sum() / need.sum().clamp_min(1)
@@ -312,7 +349,7 @@ def train_network(a: argparse.Namespace) -> Path:
                     anchor_roll = net.anchors(R["state"], u, v, P["item"], tm, P.get("evidence"))
                     level_roll = sign_levels(u, v, P["item"], tm) if a.sign_levels else None
                     if a.beside:  # the forms of that time line
-                        proto = bridge(net.prototypes(P["sign"], P["pieces"], P.get("evidence"), lang, u, v, P["item"]), P["sign"], book.index.get(GAP)).detach()
+                        proto = written(P, lang, u, v, tm)[0].detach()
                     src_roll = net.source(proto, u, v, P["item"], tm) if a.phases else None
                     seen_roll = feel(src_roll, tm) if a.feel_prototype else None
             w = tm.float()
@@ -393,6 +430,8 @@ def train_network(a: argparse.Namespace) -> Path:
     for c, q in zip(corpora, left):
         print(f"{len(q)} clips of {len({train['texts'][i] for i in q})} sentences are left out and watched ({c})", flush=True)
     net.train()
+    if a.forms_first:
+        learn_forms(a.forms_first, np.random.default_rng(a.seed + 1))
     t0, log, step = time.monotonic(), {}, 0
     for roll, total in enumerate((a.aligned, a.rollout)):
         best, roll = None, bool(roll)
