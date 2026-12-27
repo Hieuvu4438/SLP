@@ -7,27 +7,33 @@ created: 2026-12-25
 
 Câu văn → chuyển động ngôn ngữ ký hiệu SMPL-X, **không dùng gloss**. Mạng viết ra dáng thường gặp của từng ký hiệu từ tên của nó, phác cả câu một lần bằng Qwen, rồi một mạng flow nhỏ tách bốn bộ phận hoàn thiện bản phác và nhìn lại cơ thể 3D sau mỗi bước.
 
-## Trạng thái (27/12/2026)
+## Trạng thái (27/12/2026, 13:10)
 
-- **Bản báo cáo hiện tại là `residual`** (V23 rút gọn + neo theo ký hiệu + mẫu và phần sửa), đã chấm test một lần trên cả ba bộ. Mã, báo cáo và checkpoint của bản đó đã tách sang [`methods/sign_residual_flow/`](../sign_residual_flow/README.md) và không sửa nữa; folder này là nơi phát triển tiếp. Số test ở docs/03, mục 3.8.
-- **Đang thử: `form1`**, một công thức train chung cho cả ba bộ, bỏ kho mẫu, bỏ 25 hệ số loss của V23 và bỏ sáu chặng train riêng từng bộ. Mô tả ở docs/02, mục 2.8. Chưa có điểm.
-- **Vì sao đổi loss.** Dạy thẳng bằng sai số của bài toán thì DTW giảm nhưng động tác nhỏ đi và ngón tay co lại ở chỗ mạng không chắc (docs/03, 3.8g và vòng 48). Hai cách sửa đầu tiên đều trượt (vòng 48b, 48c). Loss của `form1` là cách thứ ba: vẫn sai số đó, nhưng mỗi bàn tay được so hai lần, *như nhìn thấy* và *sau khi xoay hai lòng bàn tay trùng nhau*, cộng một số hạng giữ lượng cử động (docs/02, 2.8). Có bản đối chứng dùng loss của V23.
-- **So công bằng về độ dài và biên độ:** kéo mọi hệ về cùng độ dài clip hoặc cùng biên độ thì `residual` vẫn thấp hơn MaDiS và SignNMFlow ở cả ba bộ (docs/03, 3.8h). Số chính luôn là số ở độ dài tự nhiên.
-- **Thước đo mới, không ăn gian được bằng clip ngắn hay động tác nhỏ:** tỉ lệ độ dài, biên độ cổ tay, sai số từng bộ phận, độ gần câu của mình. Trên validation `residual` tốt hơn MaDiS và SignNMFlow ở cả ba bộ theo sai số từng bộ phận và độ gần câu của mình; biên độ lớn hơn MaDiS ở mọi ô, nhưng tay phải còn nhỏ hơn SignNMFlow trên PHOENIX và CSL (docs/03, 3.8c–3.8g). Mã ở bộ chấm chính thức.
-- **Mẫu cân theo bằng chứng + báo bằng chứng cho mạng (How2Sign, validation, 1 seed):** một mạng gióng chưa thấy clip cho biết từ nào thật sự được ký. Ước lượng có đối chứng: khoảng 70 % số từ của How2Sign và 32–41 % của PHOENIX không có ký hiệu riêng trong clip (nhật ký, vòng 56). Hỏi tay "ký rõ", thân "như thường": DTW ngang V23, bộ dịch bên ngoài chọn đúng câu 0,921 (V23 0,573).
-- Phần tăng nội dung đến từ *neo theo ký hiệu*, đã kiểm trên cả ba bộ. Trên CSL chỗ nghẽn là đoán dãy ký hiệu, nhưng học bằng gloss thật cũng chỉ được thêm ít, nên không dựng kiến trúc quanh việc lập dãy.
-- Kiến trúc bốn luồng (`cascade`) một mình **hụt điều kiện nhận** ở vòng 11; kéo dài pha 1 gấp ba thì chuyển động gần câu của mình hơn `residual` (CSL). Vì vậy nó được ghép lại vào `form1`.
-- Tách lõi ký hiệu khỏi đoạn nối (`<gap>`, bản `core`) lợi quá ít, không thay `residual`.
+- **Bản báo cáo hiện tại là `residual`** (V23 rút gọn + neo theo ký hiệu + mẫu và phần sửa), đã chấm test một lần trên cả ba bộ. Mã, báo cáo và checkpoint của bản đó ở [`methods/sign_residual_flow/`](../sign_residual_flow/README.md) và không sửa nữa; folder này là nơi phát triển tiếp. Số test ở docs/03, mục 3.8.
+- **Đang phát triển: `form1`**, một công thức train chung cho cả ba bộ: mạng tự viết dáng ký hiệu (không có kho mẫu), Qwen chạy một lần ra bản phác, một flow nhỏ bốn luồng hoàn thiện, và một mạng phê bình giữ cho chuyển động giống người. Mô tả ở docs/02, mục 2.8.
 
-Bảng dưới là của vòng 11, giữ lại làm mốc:
+Validation, 1 seed, độ dài tự nhiên. "Biên độ" đo *bên trong* clip, bỏ nửa giây ở mỗi đầu (lý do: docs/03, 3.12 d3). "Tới người thật" = khoảng cách cánh tay / ngón tay tới chuyển động thật, cm.
 
-| CSL validation, 1.077 clip | Body ↓ | Hand ↓ | Ký hiệu, bộ đọc ↑ | Ký hiệu, hình học ↑ | Hình tay phải ↑ | Biên độ tay phải (thật = 1) |
+| | Body ↓ | Hand ↓ | Ký hiệu đọc được % ↑ | Biên độ trái / phải | Tới người thật ↓ | FGD ↓ |
 |---|---:|---:|---:|---:|---:|---:|
-| V23 (`chereme_anchor_flow`) | 5,274 | 6,976 | 22,2 % | 36,9 % | 19,1 % | 0,789 |
-| V23 + neo theo ký hiệu | **5,231** | 6,815 | 35,5 % | 43,1 % | 22,4 % | 0,786 |
-| **`articulator_flow`** | 5,233 | **6,772** | **38,2 %** | **44,8 %** | **22,9 %** | **0,813** |
+| **CSL**: MaDiS | 5,781 | 7,650 | 15,0 | 0,98 / 0,70 | 3,03 / 0,68 | 44,1 |
+| SignNMFlow (chạy lại) | 5,719 | 7,381 | 33,4 | 0,97 / 0,84 | 1,87 / 0,47 | 13,4 |
+| `residual` (đã báo cáo) | 5,265 | **6,774** | **45,1** | 0,99 / 0,67 | 3,34 / 0,83 | 46,0 |
+| `form1` + nửa phần phê bình | 5,276 | 6,905 | 44,1 | 0,94 / 0,83 | 2,35 / 0,51 | 25,3 |
+| `form1` + phê bình 0,5 | 5,422 | 7,115 | 44,3 | 0,95 / 0,91 | 1,54 / 0,50 | 19,6 |
+| **PHOENIX**: MaDiS | 5,186 | 6,942 | 17,3 | 0,67 / 0,65 | 3,06 / 0,80 | 101,5 |
+| SignNMFlow (chạy lại) | 5,173 | 6,980 | 24,6 | 0,79 / 0,78 | 2,63 / 0,68 | 51,2 |
+| `residual` (đã báo cáo) | 4,680 | 6,134 | 39,2 | 0,90 / 0,72 | 3,72 / 1,46 | 170,2 |
+| `form1` + phê bình 0,5 (seed 1) | 4,705 | 6,469 | 37,4 | 0,77 / 0,77 | 2,83 / 0,79 | 108,2 |
+| *`form1` chỉ học sai số (seed 1)* | *4,478* | *6,136* | *32,0* | *khoảng 0,5* | – | – |
+| PRR (hướng tạm gác) | 4,641 | 6,393 | **44,3** | 0,85 / 0,79 | **2,43** / 0,86 | 58,2 |
 
-Độ dài clip của mọi bản bằng nhau (0,969 so với thật).
+- **Tốt:** ở mọi điểm, cả hai cột DTW thấp hơn MaDiS và SignNMFlow rõ rệt, và đọc được nhiều ký hiệu hơn 1,3–3 lần. Trên CSL, mạng phê bình đưa chuyển động tới gần người thật ngang SignNMFlow mà vẫn giữ DTW thấp hơn.
+- **Chưa tốt:** trên PHOENIX công thức mới *kém hướng PRR* ở gần như mọi thước, và còn xa người thật hơn SignNMFlow. Đang tìm nguyên nhân (vòng 69: mạng không biết ai ký nên phải trộn dáng của chín người).
+- **Chỉ học theo sai số thì "thắng" nhờ đứng yên:** Body thấp nhất từ trước tới nay nhưng tay chỉ cử động một nửa người thật. Vì vậy điểm báo cáo luôn đi cùng biên độ, độ dài clip và khoảng cách tới người thật.
+- **Số hạng giữ biên độ đặt tay (`--size`) đã bị loại:** mạng đạt nó bằng cách buông thõng tay ở khung đầu và cuối.
+- How2Sign chưa có bản `form1` nào.
+- Công bằng về độ dài và biên độ của `residual`: docs/03, 3.8h. Các thước không ăn gian được bằng clip ngắn hay động tác nhỏ nằm trong bộ chấm chính thức (`src/slp/evaluation/metrics.py`).
 
 ## Giả thuyết
 
@@ -74,6 +80,7 @@ docs/caf_sign_improve/audit/review.sh csl <tên>
 | `plans.py` | Dãy ký hiệu thành tensor |
 | `codec.py`, `geometry.py`, `language.py`, `objectives.py`, `data.py` | Rút nguyên văn từ V23, chỉ phần cần dùng; V23 không bị sửa |
 | `losses.py` | Sai số của bài toán, sai số theo chuỗi cánh tay, phần trừ sai số tới câu khác, loss độ dài |
+| `critic.py` | Mạng phê bình: nhìn khoảng 2,3 giây chuyển động 3D, không được biết câu |
 | `prototypes.py` và các cờ `--feel-prototype --signers --direct --sign-levels --split` | Các thử nghiệm đã loại hoặc tạm gác, giữ để tái lập được số trong docs/03 |
 
 ## Nhật ký

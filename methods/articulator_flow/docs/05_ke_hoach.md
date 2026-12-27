@@ -1,6 +1,6 @@
 # 5. Kế hoạch
 
-Cập nhật 27/12/2026, 09:35. Mỗi lúc một tiến trình GPU, chạy lần lượt. Quy tắc đầy đủ và giờ viết: `docs/caf_sign_improve/01_vong_nghien_cuu.md`.
+Cập nhật 27/12/2026, 13:10. Mỗi lúc một tiến trình GPU, chạy lần lượt (máy đang chia ba với hai người khác, nên mỗi lượt lâu gấp 2–3 lần). Quy tắc đầy đủ và giờ viết: `docs/caf_sign_improve/01_vong_nghien_cuu.md`.
 
 ## 5.1 Đích của đợt này
 
@@ -10,7 +10,7 @@ Một phương pháp, **một công thức train cho cả ba bộ**, không có 
 |---|---|---|---|
 | Kho mẫu ký hiệu (bảng trung bình latent, ngưỡng 5 clip, bỏ clip đang học) | Dễ bị coi là truy hồi | Mạng tự viết dáng từ tên ký hiệu và độ chắc là từ đó được ký, `--writes --tell-evidence` | 50, 51 |
 | Qwen chạy sáu lần, lịch thô-đến-mịn | Lịch này thừa trên CSL (vòng 40); Qwen sáu lần tốn thời gian | Qwen phác một lần, flow bốn luồng hoàn thiện, `--cascade together` | 53, 55 |
-| Loss pha 2 của V23, khoảng 25 hệ số đặt tay | Không ai kiểm được từng hệ số | Hai số hạng: sai số của bài toán với mỗi bàn tay chấm hai lần, và cỡ của động tác, `--loss shape --size 1` | 48c–48e |
+| Loss pha 2 của V23, khoảng 25 hệ số đặt tay | Không ai kiểm được từng hệ số | Hai số hạng: sai số của bài toán với mỗi bàn tay chấm hai lần, và một mạng phê bình "có giống người không", `--loss shape --critic s` | 48c–48e, 64–68 |
 | Khởi tạo từ V23 riêng từng bộ (sáu chặng train) | Khó giải thích | Checkpoint chung ba bộ, chỉ học flow matching | 49a |
 | Loss độ dài 5 hệ số, rồi nhân hệ số riêng từng bộ | Độ dài bị ngắn khi train tiếp | Loss Poisson, không hệ số, `--clip-length poisson` | 52b |
 | Số bước cố định: 13,5 / 5,2 / 3,1 lượt qua dữ liệu | PHOENIX học quá, CSL và How2Sign học thiếu | Theo lượt, tự dừng bằng loss trên câu train để riêng, `--passes --watch --keep-best` | 43, 53, 54 |
@@ -24,17 +24,20 @@ Một phương pháp, **một công thức train cho cả ba bộ**, không có 
 | Dáng viết theo ký hiệu bên cạnh (`--beside`) | Bỏ: dáng đúng hơn nhưng bản phác không khá hơn | 58 |
 | Che bớt từ lúc học (`--hide-words`), dropout Qwen (`--loose`) | Bỏ cả hai | 59, 57 |
 | Đích học không bị nhoè (`--speed 0`) | Loss flow trên câu để riêng 0,371 → 0,364. **Nhận** | 65 |
-| Mạng phê bình ở pha cuối (`--critic`) | Lực 0,5 trượt quy tắc (Body +0,15, Hand +0,29) nhưng nửa phần của nó giảm FGD 38,9 → 25,3 gần như không mất điểm. Đang có đối chứng | 64, 64b |
+| Mạng phê bình ở pha cuối (`--critic`) | Trên CSL: FGD 38,9 → 19,6, nội dung không mất, giá là DTW. Bản đơn giản nhất là đủ; học nhiều bước hơn, nhìn chuyển động làm mượt, lực 2 đều không hơn. **Giữ** | 64–64c |
+| Số hạng cỡ (`--size 1`) | **Bỏ**: mạng lách bằng cách buông tay ở hai đầu clip (92 % clip PHOENIX) | 66 |
+| Trộn trọng số hai mạng làm "núm chỉnh" | Chỉ được giữa một mạng và bản tinh chỉnh của nó; trộn hai mạng train riêng thì hỏng (PHOENIX, Body 4,80) | 66 |
+| Chỉ học theo sai số, không phê bình | Không dùng: PHOENIX 4,478 / 6,136 nhưng tay cử động một nửa người thật, nội dung −5 điểm. Để làm hàng ablation | 68 |
 
 ## 5.3 Đang chạy và trong hàng đợi
 
 | Lượt | Để trả lời |
 |---|---|
-| `form1_more`, CSL: thêm 500 bước, không phê bình | Phần tăng nội dung và FGD có phải nhờ mạng phê bình không |
-| `form1_critic2`, CSL: lực 2 | Có điểm nào của ta hơn SignNMFlow ở cả sai số lẫn độ giống người không |
-| Pha 1 của `form1` trên PHOENIX (seed 1), rồi một mạng chung ba bộ | Học chung có lợi cho bộ nhỏ không (vòng 63); nếu có thì cả ba bộ dùng chung pha 1 |
-| Pha 2 trên cả ba bộ, có mạng phê bình ở lực chọn được trên CSL | Công thức cuối, seed 0 |
-| Tắt từng phần của `residual` trên PHOENIX và How2Sign; `residual_more`; `residual_short` | Chỉ để hiểu bản đã báo cáo; chạy sau cùng |
+| Pha 1 trên PHOENIX, mạng được báo ai ký (`--signers`) | Có học được bản phác tốt hơn không (vòng 69). Nếu có thì làm pha 2, rồi How2Sign |
+| Pha 2 trên PHOENIX, phê bình lực 0,25 | Lực nào cho cả ba bộ (vòng 68) |
+| Pha 1 rồi pha 2 trên How2Sign; pha 2 trên CSL với lực đã chọn | Công thức cuối trên cả ba bộ, 1 seed |
+| Một mạng chung ba bộ, pha 1 | Học chung có lợi cho bộ nhỏ không (vòng 63) |
+| Tắt từng phần của `residual`; `residual_more`; `residual_short` | Chỉ để hiểu bản đã báo cáo; chạy sau cùng |
 
 ## 5.4 Còn thiếu trước khi viết paper
 
