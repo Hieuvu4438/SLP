@@ -2282,3 +2282,26 @@ Cùng pha 1 (`form1_a`), chỉ khác loss của pha 2; z như thường:
 - **Sửa:** mạng phê bình nhìn chuyển động đã làm mượt (bộ lọc nhị thức trên các trạng thái cách nhau 80 ms).
 
 **Vòng 64c (viết 27/12, 10:14, trước khi có số).** Hai lượt cuối cho mạng phê bình trên CSL, cùng 500 bước từ `form1`, lực 0,5: (i) `criticx`: học 5 bước cho mỗi bước của mạng sinh, trên các lô cũ; (ii) `criticxs`: như (i) và nhìn chuyển động đã làm mượt. So trên đường trộn: ở cùng Hand = 6,905, FGD thấp hơn 25,3 bao nhiêu? Chọn bản thấp nhất; chênh < 2 thì chọn bản đơn giản hơn (không học thêm). Sau đó **không chỉnh mạng phê bình nữa**: lực cho công thức chung theo quy tắc vòng 64b, và quy tắc "≥ 5 FGD ở cùng Hand so với đối chứng" được chấm một lần cuối trên bản được chọn. Không đạt thì mạng phê bình ở lại phần phân tích, không vào công thức.
+
+**Vòng 64c, (i) `criticx`, học 5 bước cho mỗi bước của mạng sinh (10:27): KÉM HƠN.** 5,349 / 7,056; FGD 26,7; bắt được 84 % lúc kết thúc (bản đầu 66 %). Trên đường trộn của bản đầu, ở cùng Hand 7,056, FGD ≈ 21. Mạng phê bình giỏi hơn lại chỉ đường kém hơn. Bỏ `--critic-again`.
+- *Lệch kế hoạch:* vì (i) thua, việc làm mượt được thử trên bản đơn giản (`form1_critics`, không học thêm) thay vì trên (i). Lượt `criticxs` đã dừng ở phút đầu.
+
+**Thước thứ ba, không dùng mạng nào** (`real_two.py`: khoảng cách Fréchet của vị trí khớp và đầu ngón tay trong cửa sổ 1 giây, đã lọc 6 Hz, cm²; hai nửa của clip thật cách nhau 7,2):
+
+| CSL | Hand | Bộ đọc `judge` | Hình học |
+|---|---:|---:|---:|
+| SignNMFlow | 7,381 | **13,4** | **34,0** |
+| MaDiS | 7,650 | 44,1 | 100,1 |
+| V23 | 6,976 | 65,8 | 138,8 |
+| `residual` | 6,774 | 46,0 | 123,4 |
+| `form1` | 6,830 | 38,9 | 106,4 |
+| `form1_more` (đối chứng) | 6,844 | 35,5 | 106,7 |
+| Trộn 0,25 | 6,846 | 30,9 | 88,1 |
+| Trộn 0,5 | 6,905 | 25,3 | 72,1 |
+| Có phê bình, lực 0,5 | 7,115 | 19,6 | 47,6 |
+| Lực 2 | 7,455 | 21,7 | **34,1** |
+| PRR bản cuối | 7,016 | 21,4 | 94,0 |
+
+- Ba thước cùng xếp họ V23 xa nhất và SignNMFlow gần nhất. Theo hình học, train thêm không giúp gì (106,7), còn mạng phê bình giảm một nửa khoảng cách.
+- Hướng PRR (thêm phần nhanh bằng phép vận chuyển) và mạng phê bình tới gần như cùng một đường theo bộ đọc: có vẻ đây là biên với lượng thông tin hiện có.
+- PHOENIX: PRR bản cuối 58,2 (hình học 124,9) ở 4,641 / 6,393; `told` 143,8 (235,1) ở 4,697 / 6,158; `residual` 170,2 (231,8); MaDiS 101,5 (133,9); SignNMFlow 51,2 (73,8).
