@@ -509,6 +509,33 @@ Mạng tích chập nhỏ, học mới cho từng hệ, nhìn 32 khung cổ tay,
 - Flow của pha 1 có kéo về phía thật (bản phác 98,8 → 91,8), rồi pha 2 chấm bằng DTW xoá mất.
 - *Đọc cho đúng:* mạng nhận ra không có nghĩa là người xem thấy giả. Trên ảnh tĩnh, dáng tay của `form1` trông hợp lý.
 
-### d) Đích học của pha 1 bị nhoè
+### d) Khoảng cách Fréchet (FGD) và một mạng phê bình
+
+Đặc trưng lấy từ bộ đọc đã đóng băng, không dùng trong huấn luyện (`docs/slp_redesign/audit/lively.py`). Thấp là tốt.
+
+| | PHOENIX | CSL | How2Sign |
+|---|---:|---:|---:|
+| Clip train thật | 10,2 | 4,1 | 9,4 |
+| SignNMFlow (chạy lại) | **51,2** | **13,4** | 49,7 |
+| MaDiS | 101,5 | 44,1 | **37,1** |
+| V23 | 183,0 | 65,8 | 261,3 |
+| `residual` (đã báo cáo) | 170,2 | 46,0 | 210,8 |
+| `told`, z = 2 | 143,8 | – | 96,2 |
+| `form1` | – | 38,9 | – |
+
+Codec chỉ góp 1,1 (PHOENIX). Lọc mọi rung nhanh hơn 3 Hz ở cả hai phía không đổi gì. Khoảng cách nằm ở *độ đa dạng của dáng*, chia đều cho vị trí tay, lòng bàn tay và ngón (`audit/frechet_parts.py`).
+
+**Mạng phê bình** (`critic.py`, vòng 64): ở pha cuối, một mạng nhỏ học phân biệt chuyển động 3D sinh với thật, không được biết câu; điều nó chê đẩy mạng sinh bằng một phần lực của sai số bài toán. Lượt thử trên CSL, 500 bước từ `form1`, rồi trộn trọng số hai bản:
+
+| Phần của bản có phê bình | Body | Hand | Hình học / bộ đọc % | FGD |
+|---:|---:|---:|---:|---:|
+| 0 (`form1`) | 5,274 | 6,830 | 43,5 / 43,4 | 38,9 |
+| 0,25 | 5,258 | 6,846 | 44,2 / 44,0 | – |
+| **0,5** | 5,276 | 6,905 | **44,6 / 44,1** | **25,3** |
+| 1 | 5,422 | 7,115 | 44,3 / 44,3 | 19,6 |
+
+Cái giá ở Hand tăng theo bình phương của phần trộn (0,26 so với 0,25 theo [Freirich và cộng sự](https://arxiv.org/abs/2107.02555)), nên nhích một ít gần như miễn phí. *Chưa kết luận:* bản này được train thêm 500 bước với đích không nhoè; đối chứng đang chạy (vòng 64b).
+
+### đ) Đích học của pha 1 bị nhoè
 
 V23 làm clip train nhanh chậm ±8 % bằng cách nội suy latent giữa các token kề nhau. Khoảng 3/4 số clip bị đổi; độ trải trong clip chỉ còn 87–91 % (CSL) và 82–87 % (PHOENIX); mạng nhỏ phân biệt được đích nhoè với đích thật (AUC 74 và 79; `audit/blur.py`). `--speed 0` tắt việc này (vòng 65, đang train).
