@@ -185,7 +185,7 @@ Không được nhận là mới: ý "giữ phương sai" và "theo thang thời
 |---|---|---|
 | [Blau và Michaeli, 2018](https://arxiv.org/abs/1711.06077) | Với mọi thước sai số, giảm sai số tới mức nào đó thì bắt buộc xa phân bố thật | Khung lý thuyết. DTW-JPE là "sai số" |
 | [Freirich và cộng sự, 2021](https://arxiv.org/abs/2107.02555) | Với sai số bình phương, các điểm tối ưu nằm trên đoạn thẳng từ trung bình có điều kiện tới bản vận chuyển của nó; giá tăng theo bình phương phần đã đi | Đo được trên CSL: trộn một nửa tốn 0,26 phần giá, lý thuyết 0,25 |
-| [Posterior-Mean Rectified Flow](https://arxiv.org/abs/2410.00418) | Dự đoán trung bình trước, rồi flow đưa về phân bố thật | Đúng dạng pha 1 của `form1`: bản phác rồi flow |
+| [Posterior-Mean Rectified Flow](https://arxiv.org/abs/2410.00418) | Dự đoán trung bình trước, rồi một flow **chỉ nhìn trạng thái của chính nó** đưa về phân bố thật | *(Sửa 27/12, 15:35)* Bản trước viết "đúng dạng pha 1 của `form1`" là **sai**: flow đó được nhìn bản phác và câu, nên là lấy mẫu. Chỉ bước vận chuyển ở mục 4.14 mới đúng dạng này |
 | [PeriodWave-Turbo](https://arxiv.org/abs/2408.08019), [Flow2GAN](https://arxiv.org/abs/2512.23278) | Tinh chỉnh một mạng flow đã học bằng loss đối kháng, ít bước, cho tiếng nói | Gần nhất về kỹ thuật; ta dùng cho chuyển động ký hiệu, cạnh loss DTW |
 | [R3GAN](https://arxiv.org/abs/2501.05441) | Loss tương đối theo cặp với phạt gradient hai phía | Loss của mạng phê bình |
 | [VQGAN](https://arxiv.org/abs/2012.09841), công thức 7 | Trọng số của loss đối kháng = tỉ số giữa gradient của loss tái tạo và của loss đối kháng ở lớp cuối bộ giải mã | Lực của mạng phê bình của ta cũng tính theo gradient của sai số, đo ở latent. **Không mới** |
@@ -202,3 +202,26 @@ Không được nhận là mới: ý "giữ phương sai" và "theo thang thời
 3. Một pha cuối với hai số hạng, "đúng" và "giống người", trong đó phần thứ hai không được biết câu.
 
 **Không được nói:** "lần đầu dùng loss đối kháng cho SLP", "nội dung tăng nhờ phê bình" (SiCLIP không xác nhận), "giống người nhất" (theo FGD thì SignNMFlow gần hơn).
+
+## 4.14 Flow chỉ vận chuyển, không lấy mẫu (tra ngày 27/12, 15:00–15:35; năm lượt tìm, ba bài đọc bản HTML)
+
+**Ý.** Mạng thứ nhất học theo sai số nên cho ra *trung bình* của mọi chuyển động mà câu có thể có: đúng ký hiệu nhưng nhỏ và mượt. Flow thứ hai không được biết câu, dãy ký hiệu hay bản ước lượng; nó chỉ thấy trạng thái của chính nó, nên chỉ học được đường ngắn từ phân bố các bản ước lượng tới phân bố chuyển động thật.
+
+| Nguồn | Tầng thứ hai được nhìn gì | Quan hệ với ta |
+|---|---|---|
+| [PMRF](https://arxiv.org/abs/2410.00418) (khôi phục ảnh) | Chỉ `Z_t` và `t`; điểm đầu = trung bình + nhiễu 0,025–0,1 | **Nguồn của kỹ thuật, phải trích dẫn.** Bài có đối chứng "flow được nhìn bản trung bình" và chứng minh nó "precisely the same MSE as sampling from the posterior" (mục 2.2). Đối chứng `told` của ta là cùng phép thử, đo thêm thứ ảnh không có: số ký hiệu còn đọc được |
+| [PrediFlow](https://arxiv.org/abs/2512.13903) (đoán chuyển động tiếp theo) | Chuyển động đã thấy **và** bản đoán đầu; đi từ nhiễu thuần, sinh phần còn thiếu | Cấu trúc gần nhất trong bài toán chuyển động, nhưng là lấy mẫu có điều kiện |
+| [FactorizedHMR](https://arxiv.org/abs/2605.14854) (dựng người từ video) | Mỏ neo thân + ảnh, máy quay | Tách theo *bộ phận* (thân hồi quy, còn lại sinh), không theo tần số |
+| [SignSparK](https://arxiv.org/abs/2603.10446) (ký hiệu) | Câu + khung hình chính | Chống co về trung bình bằng khung hình chính cho trước |
+| Postnet bằng flow trong tiếng nói, ví dụ [LTA-L2S](https://arxiv.org/abs/2509.25670), [TechSinger](https://arxiv.org/abs/2502.12572) (đọc qua kết quả tìm) | Phổ thô của tầng trước | Có điều kiện là bản thô, đúng trường hợp mà đối chứng của ta cho thấy làm mất nội dung |
+| Siêu phân giải tách tần số, ví dụ [FiDeSR](https://arxiv.org/abs/2603.02692) (đọc qua kết quả tìm) | – | "Tần số thấp giữ đúng, tần số cao cho giống thật" **đã có** ở ảnh |
+
+**Đã có, không nhận là mới:** ước lượng rồi vận chuyển (PMRF); trộn tần số thấp của bản này với tần số cao của bản kia (ảnh).
+
+**Có thể nhận** (năm lượt tìm không thấy bài nào làm cho chuyển động người hay ký hiệu; chưa phải bằng chứng là chưa ai làm):
+
+1. Chỉ ra bằng đối chứng rằng *flow có điều kiện làm mất ký hiệu*: cùng dữ liệu, cùng điểm đầu, cùng mạng, chỉ thêm quyền nhìn bản ước lượng thì nội dung 37,5 → 22,2 % (PHOENIX). Các hệ sinh ký hiệu bằng flow đang làm đúng việc này.
+2. Tách theo *thứ mà câu không nói*: phần chậm của thân và tay là dáng riêng của người ký (đo được: biết người ký thì Body giảm 0,45) nên giữ ở trung bình; phần nhanh và hình bàn tay thì vận chuyển. Một con số (Hz) đi dọc cả đường sai số – giống người, không phải học lại.
+3. Đường đó nằm dưới MaDiS và SignNMFlow ở cả hai trục cùng lúc, trên PHOENIX và CSL.
+
+**Không được nói:** "lần đầu vận chuyển bản trung bình", "tối ưu" (chỉ đúng với sai số bình phương và khi flow tìm được đường vận chuyển tối ưu; thước của ta là DTW).
