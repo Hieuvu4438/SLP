@@ -57,6 +57,8 @@ Chỉ ghi những gì đã kiểm. (T) = đọc phần phương pháp; (A) = m�
 | Đánh đổi sai số – cảm nhận: [Blau & Michaeli](https://arxiv.org/abs/1711.06077) (A), [Freirich và cs.](https://arxiv.org/abs/2107.02555) (A), [PMRF](https://arxiv.org/abs/2410.00418) (T) | trung bình hậu nghiệm rồi vận chuyển | ảnh; một phép cho mọi thành phần; không tách phần đắt và phần rẻ |
 | [FastSpeech 2](https://arxiv.org/abs/2006.04558) (A) | báo cao độ, năng lượng, thời lượng khi học để giảm bài toán một – nhiều | khi sinh **đoán** các giá trị đó; ở đây *hỏi* giá trị tốt (rõ) hoặc giá trị giữa |
 | [SDXL](https://arxiv.org/abs/2307.01952) (A) | báo cỡ ảnh gốc khi học, hỏi cỡ lớn khi sinh | cỡ ảnh có sẵn; ở đây bằng chứng "từ này có được ký không" phải ước lượng chéo từ cặp câu – video nhiễu |
+| [Coherence-Aware Diffusion](https://arxiv.org/abs/2405.20324) (T, v2, mục 3–4.1) | **gần nhất với phép "hỏi"**: báo cho mạng điểm "điều kiện khớp ảnh đến đâu" khi học, lúc sinh hỏi điểm 1 và dẫn khỏi điểm 0 | một điểm cho cả mẫu (theo điểm ảnh ở bản đồ ngữ nghĩa); điểm do mạng học sẵn chấm; bài tự nêu mạng học trên cùng dữ liệu sẽ quá tự tin. Ở đây: một điểm cho **mỗi từ**, chấm chéo trên chính tập train, và hỏi mức trung bình của *từ đó khi nó thật sự được ký* chứ không phải mức cao nhất |
+| [FactorizedHMR](https://arxiv.org/abs/2605.14854) (T một phần, v4, mục 3; ablation đọc qua bản tóm) | **gần nhất với ý "mỗi phần một cách xử lý"**: thân mình hồi quy, 13 khớp còn lại bằng flow; bản lai hơn cả hai bản thuần (3DPW PA-MPJPE 36,9 so với 40,7 và 45,5) | dựng người từ video; chia cố định theo **bộ phận**, không theo loại điều chưa biết; flow có điều kiện, xuất phát từ nhiễu; không có lập luận về giá của từng phép |
 | [DC-Motion](https://arxiv.org/abs/2606.14721) (A) | cấu trúc rời rạc trước, chi tiết liên tục sau | bước sau có điều kiện và lấy mẫu; không có phần giữ, không phân loại điều chưa biết |
 | [SEEL](https://arxiv.org/abs/2611.33588), [MaDiS](https://arxiv.org/abs/2601.19577), [SignNMFlow](https://arxiv.org/abs/2609.33339) (T) | cùng dữ liệu, cùng thước đo | lấy mẫu cho tất cả |
 | [SeRV](https://arxiv.org/abs/2609.05742) (T, bản v1) | How2Sign trên SMPL-X, không gloss | tự hồi quy trên mã rời rạc; tự nêu "phong cách người ký" là việc tương lai |
@@ -66,7 +68,7 @@ Chỉ ghi những gì đã kiểm. (T) = đọc phần phương pháp; (A) = m�
 
 **Quyết định rời rạc giữ đúng tần suất.** Gán nhãn dưới ràng buộc tần suất bằng vận chuyển tối ưu đã có trong phân loại: [SoLar](https://arxiv.org/abs/2209.10365) (T một phần: gán nhãn giả lúc học, chi phí −log p), [OTTER](https://arxiv.org/abs/2404.08461) (T một phần: lúc suy luận, chi phí −log p, cần cả lô dữ liệu, chữa lệch tần suất nhãn giữa lúc học và lúc dùng). Chưa tìm thấy bài nào dùng nó để chọn mã chuyển động lúc sinh (tìm 27/12/2026, mức kết quả tìm kiếm).
 
-Chưa tìm thấy (tìm ngày 27/12/2026, chỉ ở mức kết quả tìm kiếm): công trình SLP báo cho mạng bằng chứng của từng từ, công trình SLP báo số đo tư thế của clip, công trình gán phép xử lý khác nhau theo loại điều chưa biết cho cử động người. Không viết "đầu tiên" trong bài nếu chưa tìm lại kỹ hơn.
+Chưa tìm thấy (tìm ngày 27/12/2026, chỉ ở mức kết quả tìm kiếm): công trình SLP báo cho mạng bằng chứng của từng từ, công trình SLP báo số đo tư thế của clip, công trình gán phép xử lý khác nhau theo *loại điều chưa biết* cho cử động người (gần nhất là FactorizedHMR, chia theo bộ phận; tìm thêm 28/12). Không viết "đầu tiên" trong bài nếu chưa tìm lại kỹ hơn.
 
 ## 4. Thiết kế tối giản
 
