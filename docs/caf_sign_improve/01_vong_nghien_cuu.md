@@ -2091,3 +2091,30 @@ Tay phải của `form1` rộng hơn `residual` ở mọi thang, không chỉ l�
 **Ý.** Đo cỡ ở từng thang thời gian: ngoài độ trải cả clip, thêm quãng đường đi được trong 4, 8, 16, 32 khung; trung bình của bình phương log tỉ số trên mọi thang (`--size-lags 4 8 16 32`), vẫn một hệ số 1. Tiền lệ trong tổng hợp tiếng nói: "global variance" chữa giọng bị làm mượt quá, rồi được mở rộng thành "modulation spectrum" theo từng thang thời gian.
 **Phép thử.** `form1_scales`: cùng pha 1 (`form1_a`), cùng mọi thứ, chỉ đổi số hạng cỡ.
 **Quy tắc.** Nhận nếu (a) ngón tay hai bên và cổ tay trái ở thang 4 khung đạt ≥ 0,82; (b) Body và Hand không kém `form1` quá 0,03; (c) hình học, bộ đọc và SiCLIP không giảm quá 0,5 điểm. Tốt hơn nếu thêm một trong ba thước nội dung tăng ≥ 1 điểm. Dự đoán: (a) đạt, Hand +0,02, nội dung +1.
+
+## Vòng 62. Nhịp giả 16 khung của lịch thô-đến-mịn (27/12, 07:26–07:38; validation, 300 clip mỗi bộ, CPU)
+
+**Phát hiện tình cờ** từ `scales.py`: trên How2Sign, ngón tay của họ V23 đi được 0,95 lần người thật trong 8 khung nhưng chỉ 0,41 trong 16 khung (`plain`). Đi rồi về đúng chỗ cũ sau 16 khung nghĩa là dao động tuần hoàn.
+**Hai phép đo độc lập** (`rhythm.py`):
+
+| Tay phải: cổ tay / lòng bàn tay / ngón (%) | How2Sign | PHOENIX | CSL |
+|---|---:|---:|---:|
+| *Cử động do riêng "số khung mod 16" quyết định:* người thật | 0,00 / 0,01 / 0,01 | 0,02 / 0,02 / 0,02 | 0,01 / 0,03 / 0,01 |
+| V23 | 5,4 / 6,7 / 11,4 | 3,0 / 2,1 / 2,0 | 0,8 / 2,1 / 1,9 |
+| `plain` | 17,8 / **62,0 / 74,5** | **25,2** / 19,2 / 16,7 | 1,3 / 4,2 / 3,1 |
+| `residual` (đã báo cáo) | 2,5 / 8,1 / 7,8 | 0,7 / 0,8 / 1,4 | 0,2 / 0,8 / 1,0 |
+| `told` | 1,2 / 1,9 / 3,6 | 0,5 / 1,8 / 1,7 | – |
+| `form1` | chưa có | chưa có | **0,03 / 0,02 / 0,11** |
+| MaDiS, SignNMFlow | ≤ 0,02 | ≤ 0,04 | ≤ 0,03 |
+| *Năng lượng ở chu kỳ 16 khung, ngón tay:* người thật | 3,2 | 2,7 | 2,5 |
+| V23 / `plain` / `residual` | 12,5 / 38,1 / 10,7 | 6,8 / 12,7 / 4,7 | 3,2 / 4,1 / 2,9 |
+
+Hình `review/rhythm/how2sign.png` (bản trong docs: `figures/nhip_16_khung_how2sign.png`): `plain` xoè ngón đúng ở khung 16, 32, 48, 64… ở cả hai câu khác nhau.
+**Nguyên nhân.** 16 khung = 4 token, đúng bằng bước của lịch thô-đến-mịn của V23 ("mỗi token thứ tư ra trước, rồi token thứ hai, rồi phần còn lại"). Token ra trước được quyết định khi chưa biết gì xung quanh nên mang một dáng riêng, và pha DTW không phạt điều đó. Có neo và mẫu ký hiệu thì mỗi token biết việc của nó nên nhịp yếu đi 10 lần, nhưng chưa hết.
+**DTW có thưởng nhịp này không?** Không, nhưng cũng gần như không phạt (`unbeat.py`, How2Sign, `plain`): lọc chu kỳ 16 và 8 khung thì Body 6,356 → 6,340, Hand 9,058 → 9,027; lọc 22 và 11 khung (đối chứng) thì Hand **tăng** 0,078. Một lỗi chiếm ba phần tư cử động ngón tay mà chỉ đáng 0,03 điểm: thêm một bằng chứng rằng DTW trên How2Sign không nhìn thấy chất lượng.
+**Hệ quả.**
+1. Vòng 40 từng kết luận lịch thô-đến-mịn "thừa" trên CSL vì tắt đi không đổi điểm. Nay có lý do mạnh hơn để bỏ: nó **có hại**, chỉ là các thước đo không thấy. Công thức mới dùng một đồng hồ cho mọi token.
+2. Báo cáo `residual` được bổ sung mục Hạn chế 7. Điểm test không đổi.
+3. Từ nay bản nào cũng qua `rhythm.py` và `scales.py` trước khi được nhận. Ngưỡng: phần do số khung quyết định ≤ 0,5 % ở mọi bộ phận, mọi bộ.
+4. Phép đo "cử động khoá theo lưới token" có thể dùng cho mọi mô hình sinh theo token; đưa vào bài như một phép kiểm.
+**Bài học:** vòng 40 chỉ nhìn điểm. Lỗi này thấy được ngay khi vẽ đường đi của ngón tay; từ nay vẽ cả ngón tay, không chỉ cổ tay.

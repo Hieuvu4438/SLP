@@ -24,13 +24,14 @@ def moves(x):
 if __name__ == "__main__":
     c, many, *names = sys.argv[1:]
     sp = split(c)
-    ids = [i for i in range(len(sp.inputs)) if len(sp.targets[i]) > 40]
+    outs = {n: outputs(c, n, sp) for n in names}
+    there = lambda o, i: i in o if isinstance(o, dict) else i < len(o)  # noqa: E731
+    ids = [i for i in range(len(sp.inputs)) if len(sp.targets[i]) > 40 and all(there(o, i) for o in outs.values())]
     if int(many):
         ids = sorted(np.random.default_rng(0).choice(ids, min(int(many), len(ids)), replace=False).tolist())
     real = {i: moves(sp.targets[i]) for i in ids}
     print(f"{c}, {len(ids)} clips: movement against the real clip by lag in frames ({', '.join(map(str, LAGS))}, whole clip)")
-    for n in names:
-        out = outputs(c, n, sp)
+    for n, out in outs.items():
         got = {i: moves(np.asarray(out[i])) for i in ids}
         print(f"  {n}")
         for part in next(iter(real.values())):

@@ -201,6 +201,17 @@ Uni-Sign là bộ dịch ngôn ngữ ký hiệu do nhóm khác train và công b
 4. **Hình bàn tay còn kém.** Trên CSL, hình tay phải đúng 22 %; một người ký thật khác của cùng câu đạt 33 %.
 5. **Dãy ký hiệu là nút thắt.** Trên CSL, dãy đoán được chỉ chứa 47 % ký hiệu của câu (khớp đúng tên). Ký hiệu có trong dãy được đọc ra khoảng 60 %, ký hiệu không có trong dãy khoảng 20 % (đo trên một bản cùng họ).
 6. **Một thước đo không thấy khác biệt.** SiCLIP R@1 trên CSL: 48,8 / 48,8 / 48,3 % cho V23, bản có neo và `residual`.
+7. **Một nhịp giả 16 khung (phát hiện ngày 27/12, sau khi báo cáo xong).** Bàn tay sinh ra có phần cử động lặp đúng mỗi 16 khung, khớp với số thứ tự khung chứ không theo câu. Tỉ lệ cử động chỉ do số khung chia dư cho 16 quyết định (validation, 300 clip; cổ tay / lòng bàn tay / ngón):
+
+   | | How2Sign | PHOENIX | CSL |
+   |---|---:|---:|---:|
+   | Người thật | 0,0 / 0,0 / 0,0 % | 0,0 / 0,0 / 0,0 % | 0,0 / 0,0 / 0,0 % |
+   | V23 | 5,4 / 6,7 / 11,4 % | 3,0 / 2,1 / 2,0 % | 0,8 / 2,1 / 1,9 % |
+   | V23 rút gọn, train tiếp, chưa có neo | 17,8 / 62,0 / 74,5 % | 25,2 / 19,2 / 16,7 % | 1,3 / 4,2 / 3,1 % |
+   | **`residual`** | 2,5 / 8,1 / 7,8 % | 0,7 / 0,8 / 1,4 % | 0,2 / 0,8 / 1,0 % |
+   | MaDiS, SignNMFlow (chạy lại) | 0,0 % | 0,0 % | 0,0 % |
+
+   Nguyên nhân hợp lý nhất: lịch thô-đến-mịn của V23, trong đó cứ mỗi token thứ tư (16 khung) được quyết định trước. Neo và mẫu ký hiệu làm nhịp này nhỏ đi nhiều nhưng chưa hết, rõ nhất ở How2Sign. DTW gần như không thấy nó: lọc nhịp này khỏi bản rút gọn trên How2Sign, Body và Hand chỉ đổi 0,016 và 0,031, và đổi theo hướng **tốt lên**, nên các điểm DTW trong báo cáo không nhờ nó mà có. Kiến trúc đang phát triển (`methods/articulator_flow`) bỏ lịch này.
 
 ## 9. Hướng tiếp theo
 
