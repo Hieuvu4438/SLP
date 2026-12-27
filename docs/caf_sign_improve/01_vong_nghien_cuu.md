@@ -2908,3 +2908,74 @@ Tay và bàn tay đều mang nội dung, không phần nào thay được phần
 **Quy mô của việc này:** 0,009 trong đơn vị loss ứng với khoảng 0,02 Body theo cách quy đổi của vòng 57. Đây là chỉnh, không phải cơ chế. Không xếp thêm vòng nào cùng loại.
 
 **Hàng đợi (21:30).** Gỡ `adapt_s1`, `how2sign_slowlm_a`, `csl_draft53` và các lượt chấm đi kèm: chúng dùng tốc độ học cũ hoặc phụ thuộc kết quả 78a. Lượt đang chạy (`alone_s1`, vòng 78a) giữ nguyên.
+
+## Hoàn tất mốc so sánh: công thức chung trên CSL (viết 27/12, 21:55, trước khi chạy)
+
+**Đây không phải biến thể mới.** Công thức `draft53` (5 + 3 lượt, tốc độ học 9e-5, thân như thường, giữ dưới 0,7 Hz) đã chạy trên PHOENIX và How2Sign; CSL mới có lịch cũ. Chạy đúng công thức đó để có **một mốc cùng công thức trên cả ba bộ**, dùng làm đối chứng cho kiến trúc sau. Không chỉnh gì theo kết quả, dù các vòng 76 cho thấy tốc độ học khác tốt hơn chút ít.
+
+**Điểm yếu của mốc này, đo lại hôm nay** (`companions.py`; biên độ cổ tay trong clip, bỏ nửa giây hai đầu, T / P; người thật = 1):
+
+| | `residual` (đã báo cáo) | PRR | Mốc 0,7 Hz | MaDiS | SignNMFlow |
+|---|---:|---:|---:|---:|---:|
+| PHOENIX | 0,90 / 0,72 | 0,85 / 0,79 | **0,66 / 0,70** | 0,68 / 0,65 | 0,79 / 0,78 |
+| CSL (lịch cũ) | 0,99 / 0,67 | 0,95 / 0,82 | 0,90 / 0,79 | 0,98 / 0,70 | 0,97 / 0,84 |
+| How2Sign | 0,70 / 0,48 | – | 0,66 / 0,66 | 0,58 / 0,55 | 0,62 / 0,66 |
+
+- Trên PHOENIX, Body thấp hơn `residual` 0,11 **có phần do tay trái động ít đi** (0,90 → 0,66). Ở cùng tổng sai số, PRR có biên độ lớn hơn và nội dung cao hơn 6,6 điểm. Vậy trên PHOENIX mốc này **không** phải bản tốt nhất ta có.
+- Cả clip thì How2Sign tụt từ 1,02 / 0,89 xuống 0,61 / 0,62: `residual` nâng và hạ tay ở hai đầu clip nhiều hơn.
+- Từ nay mọi bảng so sánh ghi kèm biên độ trong clip.
+
+## Vòng 81. Nội dung nghẽn ở bộ vẽ hay ở tên dấu? (viết 27/12, 21:49, trước khi có số; thăm dò)
+
+**Quan sát.** Cho đúng dãy ký hiệu trên PHOENIX, mốc `draft53` chỉ làm đọc được 49–50 % số dấu, `residual` 45 %. Bộ vẽ gọn của PRR, bản *học có gloss*, từng đạt 68–76 % (`oracle_al_gt`; người thật khoảng 70 %).
+
+**Ba cách giải thích, dự đoán khác nhau:**
+
+- **A. Bộ vẽ.** Mô hình ngôn ngữ 0,6 tỉ tham số + latent 4 khung + codec làm nhoè dáng ký hiệu. Khi đó bộ vẽ gọn *không gloss*, cùng tên dấu, cùng dãy đúng, phải đạt ≥ 60 %.
+- **B. Tên dấu.** Từ của câu tiếng Đức là nhãn kém. Khi đó bộ vẽ gọn không gloss cũng dừng ở ≤ 52 %.
+- **C. Từ không được ký.** Bộ vẽ gọn học như thể từ nào cũng được ký, nên dáng bị pha loãng. Khi đó chỉ cần báo bằng chứng z cho nó là nội dung tăng.
+
+**Phép thử 1 (CPU, không huấn luyện):** đưa dãy đúng, viết bằng tên của mạng (`oracle_plan.py`), vào bộ vẽ gọn không gloss đã lưu (`prr_final_phoenix`, `prr_final_csl`). Chỉ để chẩn đoán.
+
+**Phép thử 2 (GPU, khoảng 16 phút mỗi bộ vẽ trên PHOENIX):** học lại đúng bộ vẽ thứ nhất của PRR, cùng hạt giống, cùng cửa sổ, cùng 4.000 bước, **chỉ thêm một đầu vào**: z của từng từ trong clip đó. Khi sinh, hỏi ở mức `signed` như mốc. Hai hệ dùng chung dãy từ và cửa sổ cho cả 7.092 clip (đã đối chiếu từng clip), nên không có khác biệt nào khác.
+
+| Kết quả của phép thử 2, so với bộ vẽ cũ, đều chưa vận chuyển, một mạng | Quyết định |
+|---|---|
+| Hình học và bộ đọc đều tăng ≥ 3 điểm, Body + Hand tăng ≤ 0,05, biên độ không giảm quá 0,03 | Chạy cùng phép thử trên How2Sign (7.000 bước). Đạt nếu Uni-Sign ≥ 0,80. Cả hai đạt thì dựng method mới quanh bộ vẽ gọn |
+| Không đạt | Bộ vẽ gọn không hơn mốc. Giữ mốc `draft53`, dồn GPU cho bản chốt nhiều hạt giống. Nếu phép thử 1 ngả về B thì câu hỏi kế tiếp là cách đặt tên và căn nhịp trên PHOENIX |
+
+**Giới hạn biết trước:** một hạt giống; người ký của clip train được dùng khi học (như PRR), không dùng khi sinh.
+
+**Vòng 78a, kết quả (27/12, 21:58; PHOENIX, hạt giống 1):** học từ Qwen thường, không qua điểm xuất phát (b), sai số để riêng tốt nhất là 0,9390 (bước 2.365). Mốc học từ (b) cùng tốc độ học: 0,9270. Kém 0,012, vượt ngưỡng 0,003.
+
+- Học chung ba bộ đáng giá với mô hình ngôn ngữ: phần latent giải thích được trên câu lạ là 6,1 % khi học riêng, 7,3 % khi có (b).
+- Quy tắc nói phải chạy vòng 78 (ba bộ cùng lúc). **Hoãn**, vì vòng 81 có thể thay cả bộ vẽ. Dòng này giữ làm ablation "điểm xuất phát".
+
+**Vòng 81, phép thử 1, PHOENIX (27/12, 22:03; validation, bộ vẽ gọn không gloss đã lưu, chạy lại đúng số cũ):**
+
+| Bộ vẽ | Dãy ký hiệu | Body | Hand | Hình học / bộ đọc % |
+|---|---|---:|---:|---:|
+| Gọn, không gloss, cả hệ 1 Hz | đoán từ câu | 4,641 | 6,393 | 45,3 / 44,9 |
+| Gọn, không gloss, cả hệ 1 Hz | *đúng* | 4,595 | 6,325 | **45,8 / 45,7** |
+| Gọn, không gloss, chưa vận chuyển | đoán từ câu | 4,515 | 6,228 | 44,1 / 43,5 |
+| Gọn, không gloss, chưa vận chuyển | *đúng* | 4,506 | 6,222 | 43,4 / 42,9 |
+| Gọn, **học có gloss** (cũ, `al_gt`), chưa vận chuyển | *đúng* | 4,26 | 5,72 | 76,2 / 75,7 |
+| Mốc `draft53`, 0,7 Hz | đoán / *đúng* | 4,581 / 4,526 | 6,465 / 6,343 | 38,4 / 49,1 |
+
+- **A bị bác** (đòi ≥ 60 %, được 46 %), **B đúng như dự đoán** (≤ 52 %). Trên PHOENIX nút thắt không nằm ở bộ vẽ mà ở nhãn lúc học: từ của câu không cho biết clip thật sự ký gì.
+- Mốc được lợi 11 điểm từ dãy đúng, bộ vẽ gọn thì không. Khác biệt đáng ngờ nhất: mốc được báo bằng chứng của từng từ khi học, bộ vẽ gọn thì không. Đây là lý do chạy phép thử 2.
+- Ở bước ước lượng, bộ vẽ gọn sai số gần như mốc (4,515 / 6,228 so với 4,469 / 6,202) mà biên độ lớn hơn hẳn (0,82 / 0,71 so với 0,57 / 0,55) và nội dung cao hơn 6 điểm.
+
+**Bàn tay và phối hợp hai tay** (`parts.py`, `meet.py`; đo hôm nay, validation):
+
+| | | Người thật | Mốc | PRR | `residual` | V23 | MaDiS | SignNMFlow |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| PHOENIX | hình tay đúng P / T % | 100 | 13,9 / 13,6 | **20,1 / 19,5** | 15,8 / 15,2 | 15,0 / 15,9 | 13,5 / 14,7 | 13,0 / 13,0 |
+| | clip hai tay gặp nhau: tìm đúng / báo nhầm % | 100 / 0 | 6 / 1 | **36** / 17 | 3 / 0 | 0 / 0 | 8 / 6 | 9 / 6 |
+| CSL | hình tay đúng P / T % | 100 | 22,5 / 26,7 | **26,0 / 29,3** | 22,9 / 27,5 | 19,1 / 24,6 | 17,1 / 21,0 | 21,4 / 25,5 |
+| | gặp nhau: tìm đúng / báo nhầm % | 100 / 0 | 65 / 24 | 75 / 36 | 55 / 14 | 45 / 12 | 38 / 19 | 51 / 14 |
+| How2Sign | hình tay đúng P / T % | 100 | 8,7 / 11,0 | – | 8,9 / 12,2 | 8,2 / 11,1 | 7,4 / 10,1 | 6,4 / 9,1 |
+| | gặp nhau: tìm đúng / báo nhầm % | 100 / 0 | **44** / 19 | – | 6 / 2 | 0 / 0 | 39 / 20 | 18 / 13 |
+
+- Trên PHOENIX hình tay của mốc chỉ ngang MaDiS. Phần quyết định hình tay của bộ vẽ gọn hơn 6 điểm mỗi tay.
+- Mốc hơn hẳn `residual` ở phối hợp hai tay trên How2Sign (44 so với 6 %), nhưng kém PRR trên PHOENIX (6 so với 36 %). Hai hệ *biết* như nhau clip nào cần hai tay gặp nhau (AUC 0,66 và 0,68); khác ở chỗ có quyết định hay không.
