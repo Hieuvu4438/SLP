@@ -105,6 +105,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--size-lags", type=int, nargs="*", default=(), help="--size: look at the size of the movements at these time scales too, in frames (even numbers), not only over the whole clip")
     p.add_argument("--critic", type=float, default=0.0, help="> 0: in the rollout phase a small network learns to tell the generated motion from real motion, without the sentence, and what it holds against it pushes this many times as hard as the error")
     p.add_argument("--critic-alone", type=int, default=100, help="--critic: first steps, in which it only learns")
+    p.add_argument("--critic-again", type=int, default=0, help="--critic: further steps of the critic for every step of the generator, on earlier batches")
     p.add_argument("--speed", type=float, default=0.08, help="training clips are made up to this much faster or slower by interpolating their latents, which also blurs them (docs/03, 3.12); 0 = as they are")
     p.add_argument("--clip-length", choices=("v23", "poisson"), default="v23", help="how the clip length is learned: V23's loss with five constants, or the Poisson likelihood of the number of tokens; its best answer is the mean, so all clips together come out as long as real ones")
     p.add_argument("--unseen", type=float, default=0.5, help="share of clips shown the plan of a planner that has not seen the sentence")
@@ -393,7 +394,7 @@ def train_network(a: argparse.Namespace) -> Path:
         if roll and total and a.critic:
             some = [train["state3d"][i][None].to(dev) for i in np.random.default_rng(0).choice(kept, min(512, len(kept)), replace=False)]
             with torch.random.fork_rng(devices=[dev] if dev.type == "cuda" else []):
-                critic = Critic.of([(unpack_chereme_state(v.float()), torch.ones(v.shape[:2], dtype=torch.bool, device=dev)) for v in some])
+                critic = Critic.of([(unpack_chereme_state(v.float()), torch.ones(v.shape[:2], dtype=torch.bool, device=dev)) for v in some], again=a.critic_again)
             for q in net.modules():  # the critic would learn to see the dropout, which is not there at inference
                 if isinstance(q, torch.nn.Dropout):
                     q.p = 0.0

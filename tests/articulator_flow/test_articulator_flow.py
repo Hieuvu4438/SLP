@@ -516,7 +516,10 @@ def test_time_scales_tell_a_flat_way_with_large_ends_from_signing():
 def _moving(clips: int, states: int, size: float, seed: int) -> tuple[dict, torch.Tensor]:
     """smooth random 3D states with movements of a given size, and their mask; the last clip is shorter"""
     g = torch.Generator().manual_seed(seed)
-    wave = lambda *shape: F.avg_pool1d(torch.randn(clips, int(np.prod(shape)), states + 6, generator=g), 7, 1).transpose(1, 2).unflatten(2, shape) * size
+
+    def wave(*shape):
+        return F.avg_pool1d(torch.randn(clips, int(np.prod(shape)), states + 6, generator=g), 7, 1).transpose(1, 2).unflatten(2, shape) * size
+
     turn = torch.linalg.qr(torch.eye(3) + 0.5 * wave(2, 3, 3))[0]
     mask = torch.ones(clips, states, dtype=torch.bool)
     mask[-1, states * 3 // 4 :] = False
@@ -573,3 +576,23 @@ def test_the_objection_pushes_by_its_share_of_the_error():
     assert float(value.detach()) == pytest.approx(float(error.detach()))
     value.backward()
     assert torch.allclose(z.grad, a + w * b) and float((w * b).norm() / a.norm()) == pytest.approx(0.5, rel=1e-4)
+
+
+def test_more_steps_of_the_critic_per_step_make_it_learn_faster_and_change_nothing_else():
+    from methods.articulator_flow.critic import Critic
+
+    def after(again: int) -> tuple[float, float]:
+        torch.manual_seed(0)
+        c = Critic.of([_moving(8, 40, 1.0, 0)], width=16, lr=1e-3, again=again)
+        state = torch.get_rng_state()
+        first = None
+        for k in range(12):
+            real, m = _moving(4, 40, 1.0, 100 + k)
+            loss = c.learn(_moving(4, 40, 0.4, 200 + k)[0], real, m)
+            first = loss if first is None else first
+        assert c.steps == 12 and torch.equal(state, torch.get_rng_state())
+        real, m = _moving(8, 40, 1.0, 7)
+        return first, float(np.mean(c.caught(_moving(8, 40, 0.4, 8)[0], real, m)))
+
+    (one, slow), (same, fast) = after(0), after(5)
+    assert one == same and fast > slow + 5
