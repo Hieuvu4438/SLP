@@ -2137,3 +2137,61 @@ Hình `review/rhythm/how2sign.png` (bản trong docs: `figures/nhip_16_khung_how
 
 Che từ chặn được việc học thuộc (loss không tăng lại sau bước 2.250), nhưng điểm thấp nhất chỉ khá hơn 0,0004 ở bản phác và 0,003 ở flow; cần 0,010. Dưới 0,005 thì bỏ, theo quy tắc. Tự dừng sớm đã đủ để tránh hại.
 **Ý nghĩa.** Nhớ câu là *triệu chứng*, không phải *nguyên nhân* làm loss trên câu mới dừng ở 0,646. Ba cách khác hẳn nhau (dáng theo hàng xóm, che từ, và trước đó là lấy trung bình hai lượt) đều dừng ở cùng một chỗ, nên con số này nhiều khả năng là giới hạn của lượng dữ liệu. Việc còn lại đáng thử ở pha 1 chỉ là thêm dữ liệu: học chung ba bộ (vòng 63).
+
+## Vòng 48e, kết quả trên CSL (27/12, 08:39; validation, 1.077 clip, 1 seed) → **giữ loss hai số hạng**
+
+Cùng pha 1 (`form1_a`), chỉ khác loss của pha 2; z như thường:
+
+| | Body | Hand | Hình học / bộ đọc % | Biên độ T / P | Sai số trên câu train để riêng |
+|---|---:|---:|---:|---:|---:|
+| `form1`: sai số của bài toán + cỡ động tác | **5,274** | **6,830** | 43,5 / 43,4 | 0,93 / **0,93** | 1,0390 |
+| `form1_v23loss`: loss của V23, khoảng 25 hệ số | 5,295 | 6,869 | 43,5 / 43,5 | 1,02 / 0,83 | 1,0398 |
+| *Trước pha 2* (`form1_a`), qua flow | 5,643 | 7,341 | 37,5 / 37,2 | 0,89 / 0,83 | 1,1335 |
+| *Riêng bản phác của `form1`* (một lần Qwen, không flow) | 5,356 | 7,027 | 42,9 / 42,3 | 0,91 / 0,85 | |
+
+- Bỏ 25 hệ số đặt tay không mất gì, và biên độ tay phải tốt hơn. Dùng loss hai số hạng từ nay. (Vế "nếu `form1` đạt vòng 55" của quy tắc không thoả, nhưng `form1_v23loss` trượt vòng 55 y hệt, nên lý do trượt không nằm ở loss.)
+- Vì sao kém `residual` 1,8 điểm nội dung thì còn ba nghi phạm: Qwen một lần thay vì sáu, có báo z, và đi từ checkpoint chung thay vì V23.
+
+## Người ta có nhận ra chuyển động của máy không? (27/12, 08:05–08:35; `natural.py`, CPU, validation)
+
+**Phép đo.** Một mạng tích chập nhỏ, học mới từ đầu cho mỗi hệ, nhìn 32 khung cổ tay, khuỷu, hướng lòng bàn tay, dáng ngón; học phân biệt clip thật với clip sinh trên 60 % số câu, chấm trên 20 % câu khác. 50 = không phân biệt được, 100 = luôn nhận ra. Mọi chuyển động được làm mượt nhẹ trước để nhiễu máy đo của clip thật không lộ. "Một khung" = chỉ nhìn từng khung, không theo thứ tự.
+
+| AUC, % (thấp là tốt) | PHOENIX: tất cả / một khung | CSL | How2Sign |
+|---|---:|---:|---:|
+| Clip thật qua codec (mức tốt nhất có thể) | 73 / 64 | 60 / 54 | – |
+| SignNMFlow (nhóm chạy lại) | **97,3 / 93,6** | **90,2 / 78,4** | 97,6 / 94,9 |
+| MaDiS | 99,3 / 97,9 | 98,5 / 93,5 | **97,5 / 94,6** |
+| V23 | 99,8 / 99,9 | 99,7 / 99,3 | 100 / 100 |
+| **`residual`** | 99,9 / 99,9 | 99,7 / 99,2 | 100 / 99,9 |
+| `told`, z = 2 | 99,9 / 99,9 | – | 99,6 / 99,4 |
+| **`form1`** | – | 99,7 / 98,9 | – |
+| `form1` trước pha 2 (flow chỉ học bằng matching) | – | 98,8 / 91,8 | – |
+| PRR bản cuối (thêm phần nhanh hơn 1 Hz bằng phép vận chuyển) | 99,0 / 96,8 | 98,5 / 96,5 | – |
+
+- **Các bản của ta là những bản dễ bị nhận ra nhất, chỉ cần nhìn một khung hình tay.** DTW thấp được mua bằng dáng tay "trung bình" mà không người thật nào có. Đây là cân bằng sai số – giống thật ([Blau và Michaeli](https://arxiv.org/abs/1711.06077)); cả nhánh V23 đứng ở đầu "sai số thấp nhất".
+- Pha 1 **có** đưa chuyển động về phía thật (bản phác 98,8 → sau flow 91,8), rồi pha 2 xoá sạch (98,9).
+- Không được giấu điều này khi so với SignNMFlow: nó tự nhiên hơn ta, dù sai nội dung hơn.
+
+**Hai lỗi nữa tìm thấy cùng lúc:**
+1. **Khựng ở ranh giới token** (`stitch.py`): ở họ V23, bước của tay từ token này sang token kế lớn gấp 1,4–1,9 lần bước bên trong token (ví dụ ngón phải trên CSL: V23 0,61 / 0,73 / 0,50 / **0,90**; `residual` 0,63 / 0,64 / 0,50 / **0,88**; `form1` 0,42 / 0,43 / 0,51 / 0,59; người thật bốn số bằng nhau).
+2. **Đích học của pha 1 bị nhoè** (`blur.py`): V23 "tăng cường tốc độ ±8 %" bằng cách nội suy latent của các token kề nhau. Khoảng 3/4 số clip bị đổi; độ trải trong clip còn 87–91 % (CSL), 82–87 % (PHOENIX); mạng nhỏ nhận ra đích nhoè với AUC 74 và 79.
+
+## Vòng 64. Một mạng phê bình thay cho các số hạng "giống người" đặt tay (viết 27/12, 08:43, trước khi train)
+
+**Vấn đề.** Sai số của bài toán thấp nhất ở dáng trung bình: tay nửa khép, động tác ngắn. Ta đã vá từng triệu chứng: số hạng cỡ (vòng 48d), cỡ theo thang thời gian (vòng 61), nhịp 16 khung (vòng 62), khựng ở ranh giới token.
+**Ý tưởng.** Thay mọi miếng vá bằng một số hạng học được: ở pha cuối, một mạng nhỏ học phân biệt chuyển động sinh với chuyển động thật; điều nó chê là số hạng thứ hai của loss. Vậy pha cuối có đúng hai việc: **đúng** (DTW-JPE) và **giống người** (mạng phê bình). Đây chính là dạng Lagrange của cân bằng sai số – giống thật.
+- Nó nhìn khoảng 2,3 giây chuyển động 3D: hai cánh tay và lòng bàn tay, từng bàn tay, rồi tất cả. **Không được cho biết câu**, nên không dạy được nội dung và không thể bị lừa thành "bộ đọc". Không thấy chỗ ngồi của người ký (trừ vị trí trung bình trong clip), vì câu văn không cho biết điều đó.
+- Clip thật được đưa cho nó *qua codec*, để nó không đòi thứ codec không vẽ được.
+- Loss: cặp tương đối với phạt gradient hai phía ([R3GAN](https://arxiv.org/abs/2501.05441)). Độ mạnh tính theo lực đẩy: `--critic 0,5` = đẩy bằng nửa lực của sai số bài toán.
+**Tiền lệ.** Tinh chỉnh đối kháng một mô hình flow trong khoảng 1.000 bước: [PeriodWave-Turbo](https://arxiv.org/abs/2408.08019) (tiếng nói). Trong ký hiệu: [Saunders và cộng sự 2020](https://arxiv.org/abs/2008.12405) dùng mạng phân biệt *có biết câu*, trên khung xương.
+**Vì sao có thể rẻ.** Theo [Freirich và cộng sự](https://arxiv.org/abs/2107.02555), đi một phần nhỏ α của đường từ bản sai số thấp nhất tới bản giống thật chỉ tốn α² sai số bình phương. Vòng 20 cho thấy đi cả đường thì đắt (+0,30 / +0,42).
+**Phép thử.** Từ `form1` (CSL), thêm 500 bước: 100 bước đầu mạng phê bình học một mình. Bỏ số hạng cỡ. Không làm nhoè đích (`--speed 0`).
+**Quy tắc** (CSL, z như thường, so với `form1`):
+- *Vào công thức* nếu Body và Hand xấu đi ≤ 0,05 mỗi cột; hình học và bộ đọc giảm ≤ 1; và mạng kiểm tra **mới, khác kiến trúc** (`natural.py`) thấy khó hơn thật sự: một khung ≤ 90 (từ 98,9) và cử động ≤ 97 (từ 99,8).
+- Giống thật hơn nhiều (một khung ≤ 80) nhưng DTW xấu hơn 0,05: giữ làm *điểm vận hành thứ hai* và thử trộn trọng số với `form1` để có một nút chỉnh.
+- AUC hầu như không đổi: thử một lần ở lực 2, vẫn không đổi thì bỏ.
+- Mọi trường hợp: nhịp khoá theo lưới ≤ 0,5 %, khựng ở ranh giới token không tăng.
+
+## Vòng 65. Đích không nhoè cho pha 1 (viết 27/12, 08:43, trước khi train)
+
+`form1_a_true`: đúng `form1_a`, chỉ thêm `--speed 0`. **Quy tắc:** nhận nếu loss bản phác và flow trên câu để riêng (luôn đo với latent thật) không xấu hơn 0,005; bằng nhau cũng nhận, vì đích đúng là đúng. Xấu hơn: tăng cường tốc độ có tác dụng chống học thuộc, khi đó làm lại nó trên tư thế rồi mới mã hoá.
