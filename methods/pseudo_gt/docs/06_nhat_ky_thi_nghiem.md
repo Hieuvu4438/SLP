@@ -105,3 +105,43 @@ Hai cách đo độc lập cho cùng kết luận. **2a đạt chắc chắn.**
 - **Bỏ nếu:** < 0,3, hoặc NLF-L đạt ngang (khi đó chỉ cần dùng NLF-L).
 - **Phải kiểm thêm:** người ký chưa gặp trong train (How2Sign lặp người ký giữa train và validation), và chuyển sang kho khác: SGNify mocap (người khác, ngôn ngữ khác, camera khác).
 - **Ngân sách:** 3.500 clip train × 2 góc, khoảng 2 giờ GPU trích điểm, dưới 1 giờ huấn luyện.
+
+### 1f (thêm sau 2a). Trên CSL-Daily, trục nào của pose SOKE mang nội dung câu? (`second_signer_axes.py`)
+
+500 câu train, hai người ký khác nhau, khuỷu và cổ tay so với vai, bỏ trung bình của clip. Chọn đúng câu trong 500 (ngẫu nhiên 0,2 %):
+
+| Trục được dùng | R@1 | R@5 | Khoảng cách cùng câu / khác câu |
+|---|---:|---:|---:|
+| Ngang | 20,0 | 35,6 | 0,747 |
+| Cao | 34,4 | 55,2 | 0,630 |
+| **Sâu** | **7,2** | 14,6 | 0,806 |
+| **Mặt phẳng ảnh (ngang + cao)** | **47,8** | 70,0 | 0,651 |
+| **Cả ba trục** | **32,0** | 52,6 | 0,710 |
+
+**Thêm chiều thứ ba làm mất nội dung:** 47,8 → 32,0. Khi căn hai người ký bằng mặt phẳng ảnh, chiều sâu cổ tay phải chỉ tương quan 0,30 (câu khác nhau: 0,11), trong khi trục cao 0,82. Chiều sâu của CSL không hoàn toàn là nhiễu, nhưng đang làm hại nhiều hơn giúp.
+
+Chưa loại trừ: chiều sâu thật cũng có thể khác nhau nhiều giữa người ký. Phép phân biệt: cùng 500 cặp này với pose có chiều sâu học từ hai camera. **Điều kiện viết trước:** pose mới phải có "cả ba trục" ≥ "mặt phẳng ảnh", và "sâu" một mình cao hơn rõ 7,2 %. Nếu không, chiều sâu vốn không mang nội dung trên CSL và luận điểm chỉ còn là độ chính xác hình học.
+
+### 1g. DTW-JPE có thưởng cho việc xóa chiều sâu không? **KHÔNG** (`flatten_axis.py`)
+
+Người ký thứ hai đóng vai mô hình sinh hoàn hảo (500 cặp CSL train). Thay một trục bằng trung bình của tập mẫu rồi chấm lại:
+
+| Bản của người thứ hai | Body | Hand |
+|---|---:|---:|
+| Nguyên trạng | 5,51 | 6,42 |
+| Làm phẳng trục ngang | 5,54 | 7,20 |
+| Làm phẳng trục cao | 6,33 | 8,26 |
+| Làm phẳng trục sâu | 6,01 | 7,02 |
+| Câu khác, nguyên trạng | 8,40 | 10,91 |
+| Tư thế trung bình đứng yên | 6,40 | 8,92 |
+
+Xóa chiều sâu làm điểm xấu đi, chỉ 17,6 % cặp khá lên. Vậy chiều sâu SOKE trên CSL vẫn mang trạng thái chung của tay (buông hay giơ). **Không được viết "chiều sâu của CSL là nhiễu".** Điều đúng với số liệu: phần chuyển động theo chiều sâu, sau khi bỏ trung bình clip, làm khó việc nhận ra câu (1f); và trên How2Sign, nơi đo trực tiếp được, nó không theo chiều sâu thật (2a).
+
+### 1h. Bàn tay của pose NSA so với hai camera (`hands_two_cameras.py`)
+
+| Tay | Khung | Lòng bàn tay lệch (trung vị; > 45°) | Đầu ngón so với cổ tay: tương quan ngang / cao / sâu | Lệch 3D |
+|---|---:|---:|---:|---:|
+| Gần camera nghiêng | 4.362 | 9,8°; 0,8 % | 0,97 / 0,98 / 0,77 | 2,4 cm |
+| Xa camera nghiêng | 2.038 | 13,6°; 4,3 % | 0,98 / 0,98 / 0,68 | 2,5 cm |
+
+**Bàn tay không phải chỗ hỏng chính** khi cả hai camera thấy rõ. Đây là các khung dễ (tay hiện rõ ở cả hai góc), nên con số này lạc quan. Lỗi lớn nằm ở chiều sâu của cánh tay, và ở các khung tay bị bỏ mất (1c).

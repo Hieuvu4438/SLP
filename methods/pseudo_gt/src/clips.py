@@ -2,6 +2,7 @@
 
 import csv
 import gzip
+import os
 import pickle
 from pathlib import Path
 
@@ -12,6 +13,13 @@ SHARED = Path("/home/shared_data/sign_language")
 
 
 def corpus(name, split):
+    """all clips, or only those listed in the file named by the environment variable NAMES"""
+    rows, only = every(name, split), os.environ.get("NAMES")
+    only = only and set(Path(only).read_text().split())
+    return [r for r in rows if r["name"] in only] if only else rows
+
+
+def every(name, split):
     """list of dicts: name, video, fit (released pose file), text, signer (CSL: number, How2Sign: source video)"""
     if split == "test":
         raise PermissionError("the test split is opened only when the user asks")
@@ -21,7 +29,7 @@ def corpus(name, split):
                      text=r["text"], signer=str(r["signer"]), gloss=r["gloss"]) for r in rows]
     if name in ("how2sign_side", "how2sign_pair"):  # the second camera of the same recordings, and the front clips that have one on disk
         folder = OUT / "h2s_side" / {"val": "clips", "train": "clips_train"}[split]
-        both = [(c, folder / f"{c['name'].replace('rgb_front', 'rgb_side')}.mp4") for c in corpus("how2sign", split)]
+        both = [(c, folder / f"{c['name'].replace('rgb_front', 'rgb_side')}.mp4") for c in every("how2sign", split)]
         return [dict(c, video=v if name == "how2sign_side" else c["video"]) for c, v in both if v.exists()]
     if name == "how2sign":
         folder = {"train": "train", "val": "eval"}[split]

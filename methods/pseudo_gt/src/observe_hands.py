@@ -94,11 +94,11 @@ def load():
 def clip(model, f, box, K, chunk=96):
     """f list of BGR frames -> pose [T,2,15,3], palm orientation [T,2,3], spreads, 2D points in pixels"""
     T, mean, std = len(f), MEAN.cuda(), STD.cuda()
-    pose, turn, sp, so, kp = (np.zeros((T, 2, *s), np.float32) for s in ((15, 3), (3,), (15,), (), (21, 2)))
+    pose, turn, sp, so, kp, xyz = (np.zeros((T, 2, *s), np.float32) for s in ((15, 3), (3,), (15,), (), (21, 2), (21, 3)))
     for a in range(0, T, 32):
         x = torch.from_numpy(np.stack(f[a : a + 32])).cuda().permute(0, 3, 1, 2).flip(1).float() / 255
         for z in (0, 1):
-            b, H, G, P = torch.from_numpy(box[a : a + 32, z]).cuda(), [], [], []
+            b, H, G, P, X3 = torch.from_numpy(box[a : a + 32, z]).cuda(), [], [], [], []
             for scale, t in VIEWS[:K]:
                 y = (crops(x, b, 2.0 * scale, t if z else -t, z == 0) - mean) / std
                 with torch.autocast("cuda", dtype=torch.float16):
@@ -113,19 +113,24 @@ def clip(model, f, box, K, chunk=96):
                 if z == 0:
                     p = p * torch.tensor([-1.0, 1.0], device=p.device)
                 P.append(p + b[:, None, :2])
+                q3 = o["pred_keypoints_3d"].float() @ back.T  # camera axes: right, down, away; metres
+                X3.append((q3 - q3[:, :1]) * torch.tensor([1.0 if z else -1.0, 1.0, 1.0], device=q3.device))
             M, d = average(torch.stack(H))
             N, e = average(torch.stack(G))
             m = torch.tensor([1.0, 1.0, 1.0] if z else [1.0, -1.0, -1.0], device=M.device)  # the left hand was mirrored
             q = slice(a, a + len(x))
             pose[q, z], turn[q, z] = (log_so3(M) * m).cpu(), (log_so3(N) * m).cpu()
             sp[q, z], so[q, z], kp[q, z] = d.cpu(), e.cpu(), torch.stack(P).mean(0).cpu()
-    return pose, turn, sp, so, kp
+            xyz[q, z] = torch.stack(X3).mean(0).cpu()
+    return pose, turn, sp, so, kp, xyz
 
 
 def main(name, split, K=3, step=1, lo=0, hi=10**9):
     out, src = OUT / "observations" / name / split / f"hands{K}", OUT / "observations" / name / split / "points"
     out.mkdir(parents=True, exist_ok=True)
     todo = [c for c in corpus(name, split)[lo:hi] if (src / f"{c['name']}.npz").exists() and not (out / f"{c['name']}.npz").exists()]
+    only = os.environ.get("ONLY")  # e.g. two_camera: only the clips that have this other result
+    todo = [c for c in todo if not only or (src.parent / only / f"{c['name']}.npz").exists()]
     print(len(todo), "clips to do", flush=True)
     model, _ = load()
     t0, done, ahead, k = time.time(), 0, [], 0
@@ -138,8 +143,8 @@ def main(name, split, K=3, step=1, lo=0, hi=10**9):
             f, p = f.result(), np.load(src / f"{c['name']}.npz")
             box = boxes(p["points"], p["conf"])[::step]
             n = min(len(f), len(box))
-            pose, turn, sp, so, kp = clip(model, f[:n], box[:n], K)
-            np.savez(out / f"{c['name']}.npz", pose=pose.astype(np.float16), palm=turn.astype(np.float16), pose_spread=sp.astype(np.float16), palm_spread=so.astype(np.float16), points=kp.astype(np.float32), step=step)
+            pose, turn, sp, so, kp, xyz = clip(model, f[:n], box[:n], K)
+            np.savez(out / f"{c['name']}.npz", pose=pose.astype(np.float16), palm=turn.astype(np.float16), pose_spread=sp.astype(np.float16), palm_spread=so.astype(np.float16), points=kp.astype(np.float32), xyz=xyz.astype(np.float32), step=step)
             done += n
             if k % 20 == 0:
                 print(k, "clips", done, "frames", round(done / (time.time() - t0), 1), "frames/s", flush=True)

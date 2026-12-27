@@ -4,6 +4,7 @@ The person box comes from observe_points.py. Stored: body rotations, betas, tran
 usage: observe_body.py <corpus> <split> [step=1] [first] [last]
 """
 
+import os
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -37,6 +38,8 @@ def main(name, split, step=1, lo=0, hi=10**9):
     out, src = (OUT / "observations" / name / split / k for k in ("body", "points"))
     out.mkdir(parents=True, exist_ok=True)
     todo = [c for c in corpus(name, split)[lo:hi] if (src / f"{c['name']}.npz").exists() and not (out / f"{c['name']}.npz").exists()]
+    only = os.environ.get("ONLY")  # e.g. two_camera: only the clips that have this other result
+    todo = [c for c in todo if not only or (src.parent / only / f"{c['name']}.npz").exists()]
     print(len(todo), "clips to do", flush=True)
     model = torch.jit.load(MODEL).cuda().eval()
     t0, done, ahead, k = time.time(), 0, [], 0

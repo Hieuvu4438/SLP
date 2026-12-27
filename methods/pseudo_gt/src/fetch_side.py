@@ -103,7 +103,7 @@ if __name__ == "__main__":
         CLIPS.mkdir(parents=True, exist_ok=True)
         print(len(by), "source videos with both cameras;", len(films), "chosen,", len(want), "clips", round(sum(w[2] for w in want) / 1e9, 2), "GB", flush=True)
         got = 0
-        with ThreadPoolExecutor(4) as pool:
+        with ThreadPoolExecutor(12) as pool:
             for k, n in enumerate(pool.map(clip, want), 1):
                 got += n
                 if k % 500 == 0:
