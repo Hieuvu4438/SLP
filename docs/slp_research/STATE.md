@@ -10,7 +10,7 @@ Trang bàn giao ngắn cho Claude. Cập nhật sau mỗi quyết định làm t
 
 ## Điểm tiếp quản
 
-**27/12/2026, 21:35. Commit gốc `2a5804d`, nhánh `articulator-flow`.** Kiểm lại log trước khi nối việc.
+**27/12/2026, 23:43. Nhánh `articulator-flow`.** Kiểm lại log trước khi nối việc: hàng đợi `outputs/caf_improve/jobs.txt` (+ `.log`), log từng lượt ở `outputs/caf_improve/logs/`.
 
 **1. Đang có gì** (Body / Hand là DTW-JPE; mọi số chỉ có một seed)
 
@@ -19,16 +19,20 @@ Trang bàn giao ngắn cho Claude. Cập nhật sau mỗi quyết định làm t
 | Mốc đã báo cáo, **test** | `residual` ([bảng](../../methods/sign_residual_flow/bao_cao/BAO_CAO.md)) | 4,450 / 5,785 | 5,519 / 7,130 | 6,457 / 8,930 |
 | SEEL, test in trong bài | | 4,45 / 6,19 | 5,48 / 7,36 | 5,62 / 8,88 |
 | Ứng viên xác nhận trên cả ba bộ | **chưa có** | | | |
-| Pilot, validation | ước lượng + vận chuyển, mốc 0,7 Hz ([bảng](../../methods/articulator_flow/docs/03_ket_qua_thi_nghiem.md)) | 4,566 / 6,473 | 5,355 / 7,067 | 6,208 / 9,364 |
+| Pilot A, validation | mốc `draft53`: ước lượng Qwen + vận chuyển, 0,7 Hz ([bảng](../../methods/articulator_flow/docs/03_ket_qua_thi_nghiem.md)) | 4,566 / 6,473 | 5,355 / 7,067 | 6,208 / 9,364 |
+| Pilot B, validation | bộ vẽ gọn đã lưu + vận chuyển giữ phần chậm, 0,7 Hz | 4,591 / 6,358 | 5,343 / 6,973 | chưa vận chuyển: 6,042 / 9,325 |
 
-Pilot chưa phải ứng viên: CSL dùng lịch cũ, How2Sign và PHOENIX dùng lịch 5 + 3; số trên lấy độ dài của V23, độ dài tự đoán mới chấm trên CSL.
+B hơn A ở PHOENIX (nội dung +6 điểm, hai tay gặp nhau 31 so với 6 %). A hơn B ở CSL (FGD 10 so với 22, nội dung +3 điểm). How2Sign: B chưa có bằng chứng của từng từ, Hand kém A.
 
-**2. Điều đã biết chắc nhất.** Các vòng 72–74, 77, 79 chỉ trượt trên một đường sai số – nội dung – độ giống người. Lượng thông tin trong kế hoạch ký hiệu quyết định đường đó: dãy ký hiệu đúng cho CSL Hand −1,05; tên ký hiệu đúng cho PHOENIX Hand −0,32. Trên How2Sign người thật thứ hai được 8,52 / 10,61, nên so với một clip mẫu không đo được nội dung.
+**2. Câu hỏi đang mở.** Câu văn không nói hết cách ký. Cho **mỗi loại điều chưa biết một cách xử lý riêng** (hỏi, lấy trung bình, quyết định, vận chuyển mù) có hơn dùng một phép cho tất cả không? Method mới: [`methods/decide_average_transport`](../../methods/decide_average_transport/README.md), thiết kế và điều kiện dừng ở [docs/01](../../methods/decide_average_transport/docs/01_thiet_ke.md). Code chạy trọn đường, **chưa có lượt học thật nào**. Nó nối tiếp phát hiện của hướng PRR đang tạm dừng, không đụng vào PRR, V23, `sign_residual_flow`.
 
-**3. Quyết định gần nhất.** Dừng họ biến thể ước lượng + vận chuyển (đổi loss, lịch, mốc Hz, mức xin rõ). Mở lại câu hỏi kiến trúc; đang chọn cơ chế khác hẳn, phiếu sẽ nằm trong nhật ký trước khi chạy.
+**3. Vòng 81** ([nhật ký](../caf_sign_improve/01_vong_nghien_cuu.md), phiếu và quy tắc viết trước):
 
-**4. Nhánh đã dừng.** Danh sách đầy đủ ở mục "đã bác" của [nhật ký](../caf_sign_improve/01_vong_nghien_cuu.md) và [thí nghiệm PRR](../slp_redesign/03_thi_nghiem.md). Mở lại chỉ khi có nguồn thông tin mới (nhãn, dữ liệu, tên ký hiệu), không phải vì đổi loss hay thêm tham số.
+- Phép thử 1: CSL nghẽn ở dãy ký hiệu đoán từ câu (dãy đúng đưa ký hiệu đọc được từ 43 lên 70 %). PHOENIX: 40 % ký hiệu câu không gọi tên.
+- Phép thử 2, báo bằng chứng từng từ, PHOENIX: không hại, +2,4 điểm nội dung (cần 3 để ghi công) → thử tiếp trên How2Sign, **điều kiện sống còn**: điểm chọn câu Uni-Sign ≥ 0,80 và hơn đối chứng ≥ 0,10.
+- Phép thử 3, báo số đo cách ký thay tên người ký: đang chạy (`compact_phoenix_told_stats`). Trượt thì phải đưa nhãn người ký trở lại thư mục mới.
+- Phép thử 4, quyết định hình tay giữ đúng tỉ lệ thật: CSL FGD −2,5 / −2,6, Hand −0,014 (trượt ngưỡng 3); đang kiểm độc lập trên PHOENIX.
 
-**5. Đang chạy.** GPU: `train_phoenix_alone_s1` (vòng 78a, bộ ước lượng học từ Qwen gốc), log `outputs/caf_improve/logs/`. Kém bản bắt đầu từ (b) không quá 0,003 thì bỏ checkpoint học chung. Hàng đợi sau nó trống có chủ ý. Đĩa còn 49 GB; GPU dùng chung, mỗi lúc một tiến trình của ta.
+**4. Nhánh đã dừng.** Danh sách ở mục "đã bác" của nhật ký và [thí nghiệm PRR](../slp_redesign/03_thi_nghiem.md) mục 9. Không quay lại đổi loss, lịch, mốc Hz, mức xin rõ của pilot A. Mở lại chỉ khi có nguồn thông tin mới.
 
-**6. Còn thiếu trước khi kết luận.** Một công thức cho cả ba bộ với độ dài tự đoán qua `scripts/run.py`; ≥ 3 seed; video ghép cặp mù theo ID cố định; phối hợp hai tay và hình tay của bản mới; độ giống người trên How2Sign; nói rõ DTW-JPE là tổng không chia độ dài nên thưởng clip ngắn và tư thế đứng yên.
+**5. Còn thiếu trước khi kết luận.** Một công thức cho cả ba bộ với độ dài tự đoán qua `scripts/run.py`; ≥ 3 seed; ma trận phép × điều chưa biết; video ghép cặp mù theo ID cố định; người biết ngôn ngữ ký hiệu chưa có. Phải nói rõ: DTW-JPE là tổng không chia độ dài nên thưởng clip ngắn và tư thế đứng yên; số "đứng yên" 5,87 của How2Sign dùng độ dài thật, ở độ dài tự đoán là 6,22.

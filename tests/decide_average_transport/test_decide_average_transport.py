@@ -230,7 +230,7 @@ class Words:
         return t, torch.ones(len(texts), 5, dtype=torch.bool), own
 
 
-HP = dict(device="cpu", language_model="", plans=".", trained=None, debug_limit=None, told=dict(evidence=True, manner=2),
+HP = dict(device="cpu", language_model="", plans=".", trained=None, again=False, debug_limit=None, told=dict(evidence=True, manner=2),
           renderer=dict(width=32, layers=1, heads=4, dropout=0.0, shapes=3, read=True, steps=4, passes=0, batch=2, lr=1e-3, warmup=1, average=0.5, predicted_plans=0.5, least=1, hide_name=0.1, hide_manner=0.1, hide_word=0.1,
                         weights=dict(pose=1.0, joint=1.0, choice=1.0, speed=1.0, state=0.1, shape=0.2, duration=0.2)),
           transport=dict(folds=2, steady=0.24, start=0.2, width=32, heads=4, window=8, layers=1, steps=3, batch=2, lr=1e-3, warmup=1, second=0.25, weights=dict(pose=1.0, joint=1.0, speed=1.0)),
@@ -276,6 +276,11 @@ def test_the_whole_method_runs_and_a_checkpoint_repeats_it(run):
     again.fit(train, val)
     for a, b in zip(out, again.predict(val.inputs)):
         assert np.allclose(a, b, atol=1e-5)
+    more = make(trained=str(m.ctx.run_dir.relative_to(M.PROJECT_ROOT)), again=True)
+    more.fit(train, val)
+    a, b = (next(v.renderer.post[-1].parameters()) for v in (m, more))
+    c, d = (next(v.transport.streams[0].out[-1].parameters()) for v in (m, more))
+    assert torch.equal(a, b) and not torch.equal(c, d) and more.vocab == m.vocab
     none = make(trained=str(m.ctx.run_dir.relative_to(M.PROJECT_ROOT)), decode=HP["decode"] | dict(steps=0))
     none.fit(train, val)
     assert [len(y) for y in none.predict(val.inputs)] == [len(y) for y in out]

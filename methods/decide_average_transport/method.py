@@ -39,7 +39,11 @@ def clearness(z):
 
 
 class Method(BaseMethod):
+    renderer: Renderer | None = None
     transport: Transport | None = None
+    vocab: list[str] | None = None
+    shapes: HandShapes | None = None
+    length: ClipLength | None = None
 
     # ------------------------------------------------------------------ set-up
     def _setup(self, corpus: str) -> None:
@@ -74,29 +78,31 @@ class Method(BaseMethod):
             self.load(PROJECT_ROOT / hp["trained"] / "checkpoints")
             self.log(f"networks of {hp['trained']}")
         else:
-            torch.backends.cuda.matmul.allow_tf32 = True
             self._setup(corpus)
+        if hp["again"] or not hp["trained"]:
+            torch.backends.cuda.matmul.allow_tf32 = True
             self._train(train)
         self.plans = dict(zip([x["name"] for x in val.inputs], json.loads((self.folder / "plans.json").read_text())["val"], strict=True))
 
     def _train(self, train: Split) -> None:
-        hp = self.hparams
+        """everything, or only the transport if there is a renderer already"""
+        hp, old = self.hparams, self.renderer
         n = min(len(train), hp["debug_limit"] or len(train))
         names, texts = ([train.inputs[i][k] for i in range(n)] for k in ("name", "text"))
         clips = Clips([train.targets[i] for i in range(n)], texts, self._joints, self.unnormalise, self.dev)
-        self.length = ClipLength().fit(self.words.summary(texts), clips.len.astype(float), texts)
+        self.length = self.length or ClipLength().fit(self.words.summary(texts), clips.len.astype(float), texts)
         plans = json.loads((self.folder / "plans.json").read_text())
         self.unseen = plans["unseen"]
         windows = [[(g, round(a * k), max(round(a * k) + 1, round(e * k))) for g, a, e in plans["train"][name]] for name, k in zip(names, clips.len // 4 * 4)]
         clear = self._evidence(names, windows) if hp["told"]["evidence"] else None
-        clips.set_items(windows, clear, hp["renderer"]["least"])
+        clips.set_items(windows, clear, hp["renderer"]["least"], self.vocab)
         if hp["told"]["manner"]:
             clips.manner, kept = manner_of(clips, hp["told"]["manner"])
             self.log(f"manner of signing: {hp['told']['manner']} numbers keep {kept:.0%} of the mean postures")
         self.vocab = clips.vocab
-        self.shapes = HandShapes(self._joints, hp["renderer"]["shapes"]).fit(clips.x, clips.ok, self.ctx.seed)
+        self.shapes = self.shapes or HandShapes(self._joints, hp["renderer"]["shapes"]).fit(clips.x, clips.ok, self.ctx.seed)
         clips.shape = self.shapes.classes(clips.x)
-        self.renderer = self._train_renderer(clips)
+        self.renderer = old or self._train_renderer(clips)
         if hp["transport"]:
             self._train_transport(self._pairs(clips))
         else:  # only the clips that it has learned from are left to find the law of its choices
