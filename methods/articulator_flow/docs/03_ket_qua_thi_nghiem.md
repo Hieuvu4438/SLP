@@ -509,33 +509,46 @@ Mạng tích chập nhỏ, học mới cho từng hệ, nhìn 32 khung cổ tay,
 - Flow của pha 1 có kéo về phía thật (bản phác 98,8 → 91,8), rồi pha 2 chấm bằng DTW xoá mất.
 - *Đọc cho đúng:* mạng nhận ra không có nghĩa là người xem thấy giả. Trên ảnh tĩnh, dáng tay của `form1` trông hợp lý.
 
-### d) Khoảng cách Fréchet (FGD) và một mạng phê bình
+### d) Chuyển động của máy có giống người không? Hai thước
 
-Đặc trưng lấy từ bộ đọc đã đóng băng, không dùng trong huấn luyện (`docs/slp_redesign/audit/lively.py`). Thấp là tốt.
+**Thước 1, FGD:** khoảng cách Fréchet trong đặc trưng của bộ đọc ký hiệu đã đóng băng, không dùng trong huấn luyện (`docs/slp_redesign/audit/lively.py`). **Thước 2, `real_distance_*`** (bộ chấm chính thức, `src/slp/evaluation/metrics.py`): không dùng mạng nào; so mọi đoạn 1 giây của bản sinh với mọi đoạn 1 giây của người thật, cm trên mỗi khớp. Cả hai không so theo từng câu: chúng hỏi "có phải động tác của người không", không hỏi "có đúng câu không". Thấp là tốt.
 
-| | PHOENIX | CSL | How2Sign |
-|---|---:|---:|---:|
-| Clip train thật | 10,2 | 4,1 | 9,4 |
-| SignNMFlow (chạy lại) | **51,2** | **13,4** | 49,7 |
-| MaDiS | 101,5 | 44,1 | **37,1** |
-| V23 | 183,0 | 65,8 | 261,3 |
-| `residual` (đã báo cáo) | 170,2 | 46,0 | 210,8 |
-| `told`, z = 2 | 143,8 | – | 96,2 |
-| `form1` | – | 38,9 | – |
+| Validation | PHOENIX FGD | cánh tay / ngón | CSL FGD | cánh tay / ngón | How2Sign FGD | cánh tay / ngón |
+|---|---:|---:|---:|---:|---:|---:|
+| Clip train thật | 10,2 | 0,51 / 0,28 | 4,1 | 0,42 / 0,21 | 9,4 | 1,11 / 0,31 |
+| SignNMFlow (chạy lại) | **51,2** | 2,63 / **0,69** | **13,4** | **1,87 / 0,47** | 49,7 | 2,61 / 1,27 |
+| MaDiS | 101,5 | 3,06 / 0,80 | 44,1 | 3,03 / 0,68 | **37,1** | **2,21 / 0,88** |
+| V23 | 183,0 | 3,75 / 1,50 | 65,8 | 3,68 / 1,00 | 261,3 | 5,02 / 2,75 |
+| `residual` (đã báo cáo) | 170,2 | 3,72 / 1,46 | 46,0 | 3,34 / 0,83 | 210,8 | 4,46 / 2,48 |
+| `told`, z = 2 | 143,8 | 3,56 / 1,44 | – | – | 96,2 | 3,49 / 1,52 |
+| `form1` | – | – | 38,9 | 3,13 / 0,79 | – | – |
+| PRR bản cuối (hướng tạm dừng) | 58,2 | **2,43** / 0,86 | 21,4 | 2,52 / 0,52 | – | – |
 
-Codec chỉ góp 1,1 (PHOENIX). Lọc mọi rung nhanh hơn 3 Hz ở cả hai phía không đổi gì. Khoảng cách nằm ở *độ đa dạng của dáng*, chia đều cho vị trí tay, lòng bàn tay và ngón (`audit/frechet_parts.py`).
+- **Họ của ta sai số thấp nhất nhưng xa chuyển động thật nhất.** Bảng chính của bài phải có cột này.
+- *Từ đâu ra?* Không phải từ ký sai: cho dãy ký hiệu thật, FGD vẫn y nguyên (CSL 43,2; PHOENIX 177,6). Không phải từ codec (1,1) hay rung (lọc 3 Hz ở cả hai phía không đổi gì). Mỗi ký hiệu bị vẽ thành *dáng trung bình* của nó, chia đều cho vị trí tay, lòng bàn tay và ngón (`audit/frechet_parts.py`).
+- *DTW thưởng cho việc đó.* Người thật thứ hai ký cùng câu bị chấm Hand 10,6 trên How2Sign, kém hơn mọi hệ (mục 3.10).
 
-**Mạng phê bình** (`critic.py`, vòng 64): ở pha cuối, một mạng nhỏ học phân biệt chuyển động 3D sinh với thật, không được biết câu; điều nó chê đẩy mạng sinh bằng một phần lực của sai số bài toán. Lượt thử trên CSL, 500 bước từ `form1`, rồi trộn trọng số hai bản:
+### d2) Một mạng phê bình: cái giá của việc thôi vẽ trung bình
 
-| Phần của bản có phê bình | Body | Hand | Hình học / bộ đọc % | FGD |
-|---:|---:|---:|---:|---:|
-| 0 (`form1`) | 5,274 | 6,830 | 43,5 / 43,4 | 38,9 |
-| 0,25 | 5,258 | 6,846 | 44,2 / 44,0 | – |
-| **0,5** | 5,276 | 6,905 | **44,6 / 44,1** | **25,3** |
-| 1 | 5,422 | 7,115 | 44,3 / 44,3 | 19,6 |
+`critic.py`, vòng 64–64c. Ở pha cuối, một mạng nhỏ học phân biệt chuyển động 3D sinh với thật, nhìn khoảng 2,3 giây, *không được biết câu* và không biết người ký ngồi đâu. Điều nó chê đẩy mạng sinh bằng một phần (lực s) của sai số bài toán. CSL, 500 bước từ `form1`, 1 seed:
 
-Cái giá ở Hand tăng theo bình phương của phần trộn (0,26 so với 0,25 theo [Freirich và cộng sự](https://arxiv.org/abs/2107.02555)), nên nhích một ít gần như miễn phí. *Chưa kết luận:* bản này được train thêm 500 bước với đích không nhoè; đối chứng đang chạy (vòng 64b).
+| | Body | Hand | Hình học / bộ đọc % | FGD | cánh tay / ngón (cm) |
+|---|---:|---:|---:|---:|---:|
+| `form1` | 5,274 | 6,830 | 43,5 / 43,4 | 38,9 | 3,13 / 0,79 |
+| Đối chứng: train thêm 500 bước, không phê bình | 5,262 | 6,844 | 43,5 / 43,0 | 35,5 | 3,08 / 0,73 |
+| s = 0,5, trộn 1/4 trọng số | 5,258 | 6,846 | 44,2 / 44,0 | 30,9 | 2,76 / 0,62 |
+| **s = 0,5, trộn 1/2** | 5,276 | 6,905 | **44,6 / 44,1** | 25,3 | 2,35 / 0,51 |
+| s = 0,5 | 5,422 | 7,115 | 44,3 / 44,3 | 19,6 | **1,54** / 0,50 |
+| s = 2 | 5,700 | 7,455 | 43,7 / 44,4 | 21,7 | 1,16 / 0,54 |
+| Vận chuyển Gauss dạng đóng, 25 % / 50 % / 100 % | 5,377 / 5,556 / 6,108 | 6,913 / 7,035 / 7,403 | 44,1 / 44,4 / 44,7 | 32,3 / 26,3 / 19,5 | – |
+
+- **Nhích một nửa gần như miễn phí:** Hand +0,06 (0,9 %), Body +0,01, FGD giảm 29 %, khoảng cách ngón tay giảm 30 %. Cái giá tăng theo bình phương của phần trộn (0,26 so với 0,25 theo [Freirich và cộng sự](https://arxiv.org/abs/2107.02555)).
+- **Phần đúng câu không mất.** Hình học và bộ đọc đều không giảm. Độ gần câu của mình tốt lên: cánh tay 74,8 → 73,2, thân 71,9 → 70,7 (thấp là tốt). Động tác ngón trong ký hiệu từ 0,87 lên 0,99 lần người thật. Nhịp giả ≤ 0,1 %.
+- **Ở lực 0,5 ta gần người thật ngang SignNMFlow theo thước không dùng mạng** (cánh tay 1,54 so với 1,87; ngón 0,50 so với 0,47), với DTW thấp hơn 5 % / 4 %. Theo FGD thì vẫn xa hơn: 19,6 so với 13,4.
+- Đẩy mạnh hơn (s = 2) làm sai số vượt SignNMFlow mà FGD không thấp hơn.
+- *Đã thử và bỏ:* cho mạng phê bình học 5 bước mỗi bước (kém hơn ở cả ba thước); cho nó nhìn chuyển động đã làm mượt (như cũ); phép vận chuyển dạng đóng (tốn 2–5 lần DTW cho cùng FGD).
+- *Chưa biết:* PHOENIX và How2Sign, nơi khoảng cách lớn nhất (vòng 66, đang chạy). Người chấm ngoài (SiCLIP) thấy mức lợi nhỏ hơn và R@1 giảm nhẹ (49,7 → 48,9 ở mức trộn nửa), nên không nói "nội dung tăng".
 
 ### đ) Đích học của pha 1 bị nhoè
 
-V23 làm clip train nhanh chậm ±8 % bằng cách nội suy latent giữa các token kề nhau. Khoảng 3/4 số clip bị đổi; độ trải trong clip chỉ còn 87–91 % (CSL) và 82–87 % (PHOENIX); mạng nhỏ phân biệt được đích nhoè với đích thật (AUC 74 và 79; `audit/blur.py`). `--speed 0` tắt việc này (vòng 65, đang train).
+V23 làm clip train nhanh chậm ±8 % bằng cách nội suy latent giữa các token kề nhau. Khoảng 3/4 số clip bị đổi; độ trải trong clip chỉ còn 87–91 % (CSL) và 82–87 % (PHOENIX); mạng nhỏ phân biệt được đích nhoè với đích thật (AUC 74 và 79; `audit/blur.py`). `--speed 0` tắt việc này. **Nhận** (vòng 65): trên clip để riêng của CSL, loss flow 0,371 → 0,3645, bản phác 0,646 → 0,644.
