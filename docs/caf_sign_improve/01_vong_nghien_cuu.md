@@ -2627,3 +2627,24 @@ So theo cặp với dòng đầu (khoảng tin 95 % theo clip): lịch mới Bod
 **Quan sát.** Từ hôm nay flow được theo dõi trên 256 clip mà mạng ước lượng chưa từng học: 0,446 → 0,406 → 0,387 → 0,375 sau 1.000, 2.000, 3.000, 4.000 bước, vẫn đang giảm 0,012 mỗi 1.000 bước, tốc độ học lại giữ nguyên tới cuối. Nó chưa học xong; trường vận tốc sai thì đường đi dài hơn cần thiết (30–55 % như đã đo) và tới đích lệch.
 **Thử trên `draft53_s1`, PHOENIX.** (a) 4.000 bước, tốc độ học giảm dần về 0 (`--settle`); (b) 12.000 bước, cũng giảm dần; (c) flow thứ hai học đúng những đường mà flow thứ nhất đi (`--again`, chỉnh thẳng lần hai, [Liu và cộng sự](https://arxiv.org/abs/2209.03003)), bắt đầu từ bản tốt hơn của (a), (b).
 **Quy tắc.** Chọn giữa (a), (b) bằng loss để riêng, không nhìn DTW: lấy bản rẻ nhất trong vòng 1 % của bản tốt nhất. Vào method nếu ở 0,7 Hz FGD (hai bộ đọc của ta *và* SiCLIP) giảm ít nhất 10 % so với bản 4.000 bước (53,2 / 43,0) mà Body, Hand không tăng quá 0,01; hoặc ở cùng FGD thì Body + Hand giảm ít nhất 0,03. (c) vào method nếu ở cùng FGD Body + Hand giảm ít nhất 0,03 nữa; không thì bỏ cho gọn.
+
+**Vận chuyển từng nhóm khớp thì tốn và được gì** (`audit/carried_parts.py`, `draft_s1` ở 0,7 Hz: 4,632 / 6,533, FGD 46,0; trả riêng từng nhóm về bản ước lượng):
+
+| Nhóm trả về | Body | Hand | FGD | FGD mất cho mỗi đơn vị Body + Hand lấy lại |
+|---|---:|---:|---:|---:|
+| ngón tay | 4,632 | 6,377 | 119,4 | 470 |
+| vai, khuỷu | 4,544 | 6,512 | 66,7 | 190 |
+| cổ tay (hướng lòng bàn tay) | 4,632 | 6,432 | 56,2 | 100 |
+| cổ, vai đòn, đầu | 4,603 | 6,518 | 49,3 | 75 |
+| mặt | 4,632 | 6,533 | 46,0 | – |
+| *so sánh: dời mốc 0,7 → 1 Hz* | *4,570* | *6,452* | *57,3* | *79* |
+
+Không nhóm nào rẻ hơn hẳn việc dời mốc, nên một mốc chung cho thân và tay là đủ; không tách mốc riêng. Mặt không ảnh hưởng thước nào ở đây (không thước nào chấm mặt), nhưng vẫn vận chuyển vì người xem nhìn thấy.
+
+## Vòng 74. Khi đã có vận chuyển, bộ ước lượng có nên học đúng sai số của bài toán không? (viết 27/12, 17:55, trước khi chạy)
+
+**Vì sao xem lại.** Vòng 48: học thẳng bằng DTW-JPE Body + Hand (`--loss protocol`) cho DTW tốt nhất từ trước tới nay trên CSL (5,156 / 6,633, so với 5,265 / 6,774), nhưng bị loại vì tay nhỏ đi (0,65) và ngón co lại 7 %. Đó là hai sai lệch *có hệ thống, nhìn thấy ngay trong chuyển động*, đúng loại mà flow vận chuyển sửa được mà không cần biết câu. Lý thuyết ước lượng rồi vận chuyển cũng nói vậy: bước một chỉ nên lo sai số.
+**Giả thuyết.** Sau vận chuyển, bản học bằng `protocol` giữ được phần lợi ở chỗ đặt tay và hướng tay, còn cỡ và độ duỗi ngón thì trở lại như người thật.
+**Phản chứng có thể xảy ra.** Dáng ngón riêng của từng ký hiệu đã mất ở bước một thì không lấy lại được: nội dung thấp hơn (vòng 48: bộ đọc −5 điểm).
+**Phép thử.** PHOENIX, hạt giống 1, mọi thứ như `draft53_s1`, chỉ đổi loss pha 2; rồi vận chuyển và chấm như nhau. Đo thêm độ duỗi ngón (`audit/curl.py`) trước và sau vận chuyển.
+**Quy tắc.** Đổi sang `protocol` nếu cả hệ ở 0,7 Hz có Body + Hand thấp hơn ít nhất 0,05 so với `draft53_s1` cùng cách vận chuyển, nội dung không thấp hơn quá 1 điểm, FGD không cao hơn quá 3, và độ duỗi ngón sau vận chuyển trong khoảng 97–103 % người thật. Đạt thì lặp lại trên CSL từ cùng pha 1.
