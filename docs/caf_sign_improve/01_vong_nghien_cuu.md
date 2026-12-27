@@ -2883,3 +2883,15 @@ Quy tắc đòi tổng Body + Hand thấp hơn 0,05; ở đây cao hơn 0,08. `p
 | không / nửa / rõ | 4,523 | 6,209 | 39,1 / 39,1 |
 
 Tay và bàn tay đều mang nội dung, không phần nào thay được phần kia; xin nửa vời thì đi giữa đường. Không có chỗ lấy được nội dung miễn phí.
+
+## Vòng 76b. Nếu 3e-5 tốt hơn thì thử cả 1e-5 (viết 27/12, 21:09, khi bản 3e-5 mới tới bước 444/1.108)
+
+**Vì sao.** Bản 3e-5 trên PHOENIX đã xuống 0,9270 ở lượt thứ hai, thấp hơn mức tốt nhất của bản 9e-5 (0,9315 ở bước 777). Hướng đã rõ thì phải biết đáy ở đâu; thử thêm đúng một mức, cùng khoảng cách trên thang log.
+**Quy tắc.** Cùng các clip để riêng của PHOENIX. Lấy 1e-5 nếu thấp hơn bản 3e-5 ít nhất 0,002; nếu không thì giữ 3e-5 và không thử thêm mức nào nữa.
+**Kéo theo.** Lượt của vòng 75 (lịch tự tìm độ dài) chuyển sang tốc độ học được chọn ở đây, vì lịch và tốc độ học phụ thuộc nhau. Ảnh hưởng của riêng lịch vẫn đọc được: so pha 1 của nó với bản 5 lượt cùng tốc độ học. So với `draft53_s1` thì là ảnh hưởng của cả hai.
+
+## Vòng 78a. Trước khi học chung ba bộ: có cần checkpoint nào không? (viết 27/12, 21:12, trước khi chạy)
+
+**Vì sao.** SEEL học riêng từng bộ, không học trước trên dữ liệu ký hiệu nào. Nếu bộ ước lượng của ta cũng tự đứng được như vậy thì công thức ngắn đi một chặng, và phép so công bằng nhất. PHOENIX nhỏ nhất (7.096 clip) nên là bộ cần học trước nhất; CSL và How2Sign lớn hơn thì càng ít cần.
+**Phép thử, chỉ pha 1, PHOENIX, hạt giống 1.** `--init none`: chỉ có trọng số ngôn ngữ của Qwen3-0.6B, mọi phần khác từ ngẫu nhiên. Học tới khi clip để riêng không xuống nữa (`--passes 14 0 --cuts 2`), vì bắt đầu từ xa hơn thì 5 lượt có thể chưa đủ. Tốc độ học của Qwen theo kết quả vòng 76.
+**Quy tắc.** So với bản bắt đầu từ (b) cùng tốc độ học, trên cùng các clip để riêng. Kém không quá 0,003: bỏ (b) và bỏ luôn chặng học chung, mỗi bộ học riêng từ Qwen gốc như SEEL. Kém hơn: chạy học chung ba bộ từ Qwen gốc (vòng 78), và dòng này thành một hàng ablation.

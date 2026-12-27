@@ -203,7 +203,7 @@ Hai số hạng đều ở đơn vị tự nhiên nên hệ số đặt là 1, c
 
 ## 2.9 Công thức hiện tại: viết dáng, ước lượng, vận chuyển (`draft` + `transport`)
 
-> Viết 27/12/2026, 17:00. Số liệu ở nhật ký, vòng 70–72. Bảng tổng hợp vào docs/03 khi có đủ ba bộ.
+> Viết 27/12/2026, 17:00; sửa 21:20 (thân hỏi như thường, phần vận chuyển đã chốt, lý do chia theo Hz). Số liệu: docs/03, mục 3.13; nhật ký, vòng 70–80.
 
 ```
 Câu văn ──► dãy ký hiệu
@@ -212,7 +212,8 @@ Câu văn ──► dãy ký hiệu
   ▼            ▼                                              │ trải theo độ dài từng ký hiệu
 ② Qwen đọc [câu | dãy] ──► độ dài clip, độ dài từng ký hiệu ──┤
                                                               ▼
-③ Qwen, MỘT lần ─────────► BẢN ƯỚC LƯỢNG = dáng đã trải + phần sửa cho câu này
+③ Qwen, không ODE ───────► BẢN ƯỚC LƯỢNG = dáng đã trải + phần sửa cho câu này
+                              (tay và bàn tay: hỏi ở mức ký rõ; thân, cổ, đầu: hỏi như thường)
                                                               │ + nhiễu 0,3
                                                               ▼
 ④ FLOW VẬN CHUYỂN (bốn luồng, 16 bước): chỉ thấy trạng thái của chính nó
@@ -229,7 +230,8 @@ Câu văn ──► dãy ký hiệu
 | Phần | Việc | Đối chứng |
 |---|---|---|
 | ① Người viết dáng | Ký hiệu trông thế nào. Hỏi ở mức `signed`: độ chắc trung bình của chính tên đó ở những chỗ nó thật sự được ký (z > 2), tên hiếm dựa vào trung bình chung | Hỏi "như thường": nội dung thấp hơn 2–5 điểm (vòng 71) |
-| ③ Ước lượng một lần | Một lượt Qwen, không ODE, không phản hồi 3D, không mạng phê bình | Bản có flow bên trong: cả hệ như nhau, nội dung bằng hoặc thấp hơn (vòng 71) |
+| Thân hỏi như thường | Độ rõ z được đo từ *tay*. Trên How2Sign clip rõ thường của một vài người ký, nên hỏi rõ thì mạng kéo luôn dáng đứng của họ vào. Thân không mang ký hiệu, nên luồng thân lấy từ lượt hỏi như thường | Hỏi rõ cả thân: How2Sign Body +0,39, hai bộ kia không khác (vòng 80) |
+| ③ Ước lượng một lần | Một lượt Qwen cho mỗi mức hỏi, không ODE, không phản hồi 3D, không mạng phê bình | Bản có flow bên trong: cả hệ như nhau, nội dung bằng hoặc thấp hơn (vòng 71) |
 | ④ Vận chuyển mù | Trả lại độ lớn, nhịp và hình tay của người thật | Cùng flow nhưng được thấy bản ước lượng: nội dung 37,5 → 22,2 % (vòng 70) |
 | Mốc Hz | Phần chậm của tay là *tư thế và chỗ đứng của người ký*, câu không nói tới, nên giữ ở trung bình. Phần nhanh và ngón tay thì vận chuyển | Vận chuyển hết: Body +1,0 (vòng 70). Chỉ giữ tư thế trung bình của clip, vận chuyển mọi cử động nhanh lẫn chậm: biên độ gần bằng người thật (0,94 / 0,96) nhưng Body 5,29 thay vì 4,65 (vòng 73) |
 | Giữ phần chậm trên cả đường | Phần nhanh và bàn tay đi cùng phần chậm thật sự được dùng | Chỉ trộn ở cuối: đắt hơn 0,01–0,04 ở cùng độ giống người (vòng 71) |
@@ -242,15 +244,25 @@ Câu văn ──► dãy ký hiệu
 |---|---|---:|---|
 | 1. Ước lượng trên latent | 5 lượt | 32 | MSE của bản ước lượng và của dáng; độ dài clip (Poisson) và độ dài từng ký hiệu |
 | 2. Ước lượng trên cơ thể 3D | 3 lượt | 32 | Sai số của bài toán, mỗi bàn tay chấm thêm một lần sau khi xoay hai lòng bàn tay trùng nhau; giữ các loss của chặng 1 |
-| 3. Vận chuyển | 4.000 bước (vòng 73 thử lâu hơn) | 64 | Flow matching từ bản ước lượng của mạng đã đóng băng tới clip thật, trên cùng dòng thời gian |
+| 3. Vận chuyển | 4.000 bước, tốc độ học không đổi (12.000 bước, tốc độ học giảm dần, hay chỉnh thẳng đường lần hai đều không hơn: vòng 73) | 64 | Flow matching từ bản ước lượng của mạng đã đóng băng tới clip thật, trên cùng dòng thời gian |
 
-Điểm bắt đầu của chặng 1: một checkpoint của V23 học trên tập train của cả ba bộ; mạng viết dáng và các phần mới bắt đầu từ ngẫu nhiên. Đã thử cho mạng viết dáng học một mình 3.000 bước trước chặng 1: nội dung tăng 2–4,6 điểm nhưng Body tăng 0,11–0,15, nên bỏ (vòng 72).
+Điểm bắt đầu của chặng 1: một checkpoint của V23 học trên tập train của cả ba bộ; mạng viết dáng và các phần mới bắt đầu từ ngẫu nhiên. Đã thử cho mạng viết dáng học một mình 3.000 bước trước chặng 1: nội dung tăng 2–4,6 điểm nhưng Body tăng 0,11–0,15, nên bỏ (vòng 72). Câu hỏi này *đang mở lại*: ở cùng tổng sai số, bản đó hơn khoảng 3 điểm nội dung (nhật ký, phần chẩn đoán ngày 27/12).
 
 Chặng 1 và 2 giữ bộ trọng số có loss thấp nhất trên khoảng 256 clip train để riêng cùng mọi clip của các câu đó. Chặng 2 chỉ so loss của chuyển động, không so loss độ dài clip.
 
-**Lúc sinh.** Hai lượt Qwen (đọc, ước lượng) và 31 lượt của mạng nhỏ ④. Chưa đo thời gian.
+**Lúc sinh.** Ba lượt Qwen (đọc câu; ước lượng ở mức ký rõ; ước lượng như thường, chỉ lấy phần thân) và 31 lượt của mạng nhỏ ④. Chưa đo thời gian.
 
 **Núm duy nhất** của công thức là mốc Hz: hạ mốc thì giống người hơn và sai số lớn hơn, không phải học lại. Một con số dùng chung cho ba bộ, chọn trên validation. Mọi điểm đều chấm ở độ dài clip tự nhiên.
+
+**Vì sao chia theo Hz chứ không trộn đều.** Với sai số bình phương, đường tốt nhất từ bản chính xác tới bản giống thật là [đoạn thẳng nối hai bản](https://arxiv.org/abs/2107.02555): mọi khớp, mọi tốc độ đi cùng một phần đường. Điều đó giả định "giống thật" cũng được đo bằng sai số bình phương. Người xem lại nhìn *phần cử động bị thiếu ở từng dải so với người thật*. Khi đó phần đường phải đi ở tần số f là
+
+    a(f) = m / (m + S(f)),    S(f) = phổ của chuyển động thật, tính bằng cm² sai số mỗi Hz
+
+Phần chậm của cánh tay lớn và đắt nên để yên, phần nhanh nhỏ và rẻ nên chở. Đo trên clip train của cả ba bộ (`audit/water.py`): góc của ngón tay làm sai số đổi ít hơn góc của cánh tay cả nghìn lần, nên ngón tay được chở trọn; cánh tay qua điểm giữa (a = 0,5) ở 0,6–0,9 Hz với cùng một m. Hai quy tắc này đã được tìm ra bằng thử nghiệm trước khi có công thức. Ở cùng độ giống người, chia theo Hz thấp hơn trộn đều 0,45 Body và 0,17 Hand trên PHOENIX, 0,37 và 0,18 trên CSL.
+
+![Mốc Hz so với trộn đều](figures/moc_hz_so_voi_tron_deu.png)
+
+**Hạn chế nhìn thấy được.** Flow không biết câu, nên khi bản ước lượng của bàn tay nằm giữa hai dáng, nó có thể chọn sai dáng (PHOENIX clip 88: GUT thành dấu OK thay vì bàn tay phẳng). Tính trung bình thì nội dung không giảm.
 
 **Ranh giới công bằng.** Như mục 2.8: lúc sinh chỉ có câu văn. Flow vận chuyển không tra kho chuyển động nào; nó là một mạng 22 triệu tham số học trên tập train.
 
