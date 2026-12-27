@@ -113,8 +113,9 @@ def bands(estimate: Tensor, carried: Tensor, mask: Tensor, slow: tuple[float, fl
     return out
 
 
-def learn(pairs: list[tuple[Tensor, Tensor]], steps: int, seed: int = 0, batch: int = 64, lr: float = 3e-4, spread: float = 0.3, device: str = "cuda", log=print, **shape) -> Carrier:
-    """pairs of (estimate, real clip) [M,D] on one time line -> the flow with the running mean of its weights"""
+def learn(pairs: list[tuple[Tensor, Tensor]], steps: int, seed: int = 0, batch: int = 64, lr: float = 3e-4, spread: float = 0.3, device: str = "cuda", log=print, aside: list[tuple[Tensor, Tensor]] = (), **shape) -> Carrier:
+    """pairs of (estimate, real clip) [M,D] on one time line -> the flow with the running mean of its weights; `aside`: pairs of clips
+    that neither the network nor the flow has learned from, their loss is printed, always with the same noise and times"""
     torch.manual_seed(seed)
     dev, rng = torch.device(device), np.random.default_rng(seed)
     net = Carrier(pairs[0][0].shape[-1], **shape).to(dev)
@@ -122,11 +123,27 @@ def learn(pairs: list[tuple[Tensor, Tensor]], steps: int, seed: int = 0, batch: 
     opt = torch.optim.AdamW(net.parameters(), lr, betas=(0.9, 0.99), weight_decay=0.01)
     size, t0, seen = np.array([len(a) for a, _ in pairs]), time.monotonic(), []
     order, near = size.argsort(kind="stable"), 4 * batch  # clips of about one length
+    aside = sorted(aside, key=lambda q: len(q[0]))
+
+    def together(some: list[tuple[Tensor, Tensor]]) -> tuple[Tensor, Tensor, Tensor]:
+        tok = torch.arange(max(len(a) for a, _ in some), device=dev)[None] < torch.tensor([len(a) for a, _ in some], device=dev)[:, None]
+        return *(pad_sequence([q[s] for q in some], batch_first=True).to(dev).float() for s in (0, 1)), tok
+
+    @torch.no_grad()
+    def left_out() -> float:
+        mine = {k: v.detach().clone() for k, v in net.state_dict().items()}
+        net.load_state_dict(ema)
+        net.eval()
+        with torch.random.fork_rng(devices=[dev] if dev.type == "cuda" else []), torch.autocast(dev.type, torch.bfloat16, enabled=dev.type == "cuda"):
+            torch.manual_seed(0)
+            out = [float(carry_loss(net, *together(aside[i : i + batch]), spread)) for _ in range(4) for i in range(0, len(aside), batch)]
+        net.load_state_dict(mine)
+        net.train()
+        return sum(out) / len(out)
+
     for it in range(1, steps + 1):
         k = int(rng.integers(0, max(1, len(order) - near + 1)))
-        at = rng.choice(order[k : k + near], batch)
-        tok = torch.arange(int(size[at].max()), device=dev)[None] < torch.tensor(size[at], device=dev)[:, None]
-        x, y = (pad_sequence([pairs[i][s] for i in at], batch_first=True).to(dev).float() for s in (0, 1))
+        x, y, tok = together([pairs[i] for i in rng.choice(order[k : k + near], batch)])
         with torch.autocast(dev.type, torch.bfloat16, enabled=dev.type == "cuda"):
             loss = carry_loss(net, x, y, tok, spread)
         opt.param_groups[0]["lr"] = lr * min(1.0, it / 300)
@@ -139,7 +156,7 @@ def learn(pairs: list[tuple[Tensor, Tensor]], steps: int, seed: int = 0, batch: 
                 ema[n].lerp_(v, 1 - min(0.998, it / (it + 10)))
         seen.append(loss.detach())
         if it % 1000 == 0 or it == steps:
-            log(f"step {it} carry {torch.stack(seen).mean():.4f} ({time.monotonic() - t0:.0f} s)")
+            log(f"step {it} carry {torch.stack(seen).mean():.4f}" + (f" left out {left_out():.4f}" if aside else "") + f" ({time.monotonic() - t0:.0f} s)")
             seen = []
     net.load_state_dict(ema)
     return net.eval().requires_grad_(False)
@@ -148,9 +165,10 @@ def learn(pairs: list[tuple[Tensor, Tensor]], steps: int, seed: int = 0, batch: 
 def fit(path: str | Path, out: str | Path | None = None, corpus: str | None = None, clips: int = 0, steps: int = 4000, ask: str | float | None = "signed", calm: bool = False, slow: tuple[float, float, float] = (1.0, 0.0, 0.0),
         hold: bool = False, seed: int = 0, device: str = "cuda", **how) -> Path:
     """learns the transport for the network stored at `path` and stores both. ask, calm: how clear signs are asked for, in use and
-    therefore here too; clips > 0: only so many training clips, drawn at random"""
+    therefore here too; clips > 0: only so many training clips, drawn at random. The clips that the network was watched on while it
+    learned stay out here too"""
     from .infer import Generator
-    from .train import ROOT, atomic_save
+    from .train import ROOT, atomic_save, hold_out
 
     g = Generator(path, device, corpus)
     if g.carrier is not None:
@@ -158,15 +176,17 @@ def fit(path: str | Path, out: str | Path | None = None, corpus: str | None = No
     s = torch.load(path, map_location="cpu", weights_only=True)
     d = torch.load(ROOT / f"v20/cache_caget/{g.corpus}/train.pt", map_location="cpu", weights_only=True)
     plan = json.loads(Path(str(s["args"]["plans"]).format(corpus=g.corpus)).read_text())["train"]
-    ids = [i for i, n in enumerate(d["names"]) if plan[n]]
+    left = set(hold_out(d["texts"], int(s["args"].get("watch", 0)), np.random.default_rng(0)).tolist())
+    ids = [i for i, n in enumerate(d["names"]) if plan[n] and i not in left]
     if 0 < clips < len(ids):
         ids = np.random.default_rng(seed).choice(ids, clips, replace=False).tolist()
-    ids.sort(key=lambda i: len(d["y"][i]))
+    ids = sorted(ids + [i for i in left if plan[d["names"][i]]], key=lambda i: len(d["y"][i]))
     p, t0 = [plan[d["names"][i]] for i in ids], time.monotonic()
     x = g([dict(text=d["texts"][i], name=d["names"][i]) for i in ids], [[w for w, *_ in q] for q in p], [np.array([z[1:] for z in q]).reshape(-1, 2) for q in p],
           [4 * len(d["y"][i]) for i in ids], sure=ask, calm=calm, latents=True)
     print(f"{len(ids)} estimates of training clips ({time.monotonic() - t0:.0f} s)", flush=True)
-    net = learn([(v, d["y"][i]) for v, i in zip(x, ids, strict=True)], steps, seed, device=device, log=lambda q: print(q, flush=True), **how)
+    pairs = {i: (v, d["y"][i]) for v, i in zip(x, ids, strict=True)}
+    net = learn([q for i, q in pairs.items() if i not in left], steps, seed, device=device, log=lambda q: print(q, flush=True), aside=[q for i, q in pairs.items() if i in left], **how)
     s["carrier"] = dict(shape=net.shape, net={k: v.cpu() for k, v in net.state_dict().items()}, spread=how.get("spread", 0.3), slow=tuple(slow), hold=hold, ask=ask, calm=calm)
     out = Path(out or Path(path).with_name(Path(path).stem + "_carried.pt"))
     atomic_save(s, out)
