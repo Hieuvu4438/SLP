@@ -2125,3 +2125,15 @@ Hình `review/rhythm/how2sign.png` (bản trong docs: `figures/nhip_16_khung_how
 **Cách làm.** `train.py all form1_a`: đúng công thức pha 1 của `form1`, 10 lượt qua cả ba bộ (17.600 bước, lô 32), xem các clip để riêng của từng bộ mỗi 750 bước (bằng 0,43 lượt, như bản CSL), tự dừng sau 6 lần không khá hơn. Tốn bằng ba lượt riêng cộng lại.
 **Quy tắc.** So loss tốt nhất trên cùng các clip để riêng với bản học riêng: dùng mạng chung nếu PHOENIX tốt hơn ≥ 0,005 ở bản phác hoặc flow, và CSL không kém quá 0,005. Trượt: học riêng từng bộ, chạy How2Sign riêng. Đạt: pha 2 vẫn đi riêng từng bộ từ mạng chung, rồi mới thử pha 2 chung.
 **Thứ tự hàng đợi (đổi 07:40):** `v23loss` và `scales` trên CSL (chọn loss) → pha 1 riêng của PHOENIX → pha 1 chung ba bộ. Lượt dropout của vòng 57 lùi xuống cuối: `--hide-words` nhắm đúng chỗ học thuộc mà gần như không đổi loss, nên dropout chung khó hơn được.
+
+## Vòng 59, kết quả (dừng 07:44 ở khoảng bước 3.700) → **bỏ `--hide-words` khỏi công thức**
+
+| Bước | Bản phác: `form1_a` / che từ | Flow: `form1_a` / che từ |
+|---:|---:|---:|
+| 1.500 | 0,656 / 0,660 | 0,384 / 0,389 |
+| 2.250 | **0,646** / 0,650 | 0,373 / 0,374 |
+| 3.000 | 0,650 / 0,647 | 0,372 / 0,369 |
+| 3.500 | 0,649 / **0,645** | 0,371 / 0,368 |
+
+Che từ chặn được việc học thuộc (loss không tăng lại sau bước 2.250), nhưng điểm thấp nhất chỉ khá hơn 0,0004 ở bản phác và 0,003 ở flow; cần 0,010. Dưới 0,005 thì bỏ, theo quy tắc. Tự dừng sớm đã đủ để tránh hại.
+**Ý nghĩa.** Nhớ câu là *triệu chứng*, không phải *nguyên nhân* làm loss trên câu mới dừng ở 0,646. Ba cách khác hẳn nhau (dáng theo hàng xóm, che từ, và trước đó là lấy trung bình hai lượt) đều dừng ở cùng một chỗ, nên con số này nhiều khả năng là giới hạn của lượng dữ liệu. Việc còn lại đáng thử ở pha 1 chỉ là thêm dữ liệu: học chung ba bộ (vòng 63).
