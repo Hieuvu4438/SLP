@@ -31,6 +31,7 @@ from .cascade import PARTS, PartBlock
 from .language import sample_smooth_gp_noise, timestep_embed
 
 WEIGHT = (1.0, 1.5, 1.35, 1.35)  # of the four streams in the error, as in train.py
+FPS = 25.0
 
 
 class Carrier(nn.Module):
@@ -76,18 +77,24 @@ def carry_loss(net: Carrier, start: Tensor, real: Tensor, tok: Tensor, spread: f
 
 
 @torch.no_grad()
-def carry(net: Carrier, start: Tensor, tok: Tensor, noise: Tensor, steps: int = 16) -> Tensor:
-    """start [B,M,D] and noise of that shape -> real motion, with steps of second order that are short at both ends"""
+def carry(net: Carrier, start: Tensor, tok: Tensor, noise: Tensor, steps: int = 16, hold: float = 0.0) -> Tensor:
+    """start [B,M,D] and noise of that shape -> real motion, with steps of second order that are short at both ends.
+    hold > 0: what is slower than so many Hz in the streams of trunk and arms stays that of the start on the whole way, and the fast
+    part and the hands are carried to go with it"""
     y = (start + noise).float() * tok[..., None]
     ts = [math.sin(math.pi / 2 * k / steps) ** 2 for k in range(steps + 1)]
     f = lambda y, t: net(y, torch.full(tok.shape, t, device=y.device), tok, start).float()  # noqa: E731
+    arms = y.shape[-1] // 2
     for a, b in zip(ts[:-1], ts[1:]):
         v = f(y, a)
         y = y + (b - a) * (v if b == 1 else (v + f(y + (b - a) * v, b)) / 2)
+        if hold:
+            off = y[..., :arms] - start[..., :arms] - (1 - b) * noise[..., :arms]
+            y = torch.cat([y[..., :arms] - slower(off, tok, hold, FPS / 4), y[..., arms:]], -1)
     return y
 
 
-def slower(x: Tensor, tok: Tensor, hz: float, fps: float = 25.0) -> Tensor:
+def slower(x: Tensor, tok: Tensor, hz: float, fps: float = FPS) -> Tensor:
     """what is slower than `hz` in x [B,T,D]: a Gaussian low-pass that halves the amplitude there"""
     m, s = tok[..., None].float(), math.sqrt(2 * math.log(2)) / (2 * math.pi * hz) * fps
     r = math.ceil(3 * s)
@@ -139,7 +146,7 @@ def learn(pairs: list[tuple[Tensor, Tensor]], steps: int, seed: int = 0, batch: 
 
 
 def fit(path: str | Path, out: str | Path | None = None, corpus: str | None = None, clips: int = 0, steps: int = 4000, ask: str | float | None = "signed", calm: bool = False, slow: tuple[float, float, float] = (1.0, 0.0, 0.0),
-        seed: int = 0, device: str = "cuda", **how) -> Path:
+        hold: bool = False, seed: int = 0, device: str = "cuda", **how) -> Path:
     """learns the transport for the network stored at `path` and stores both. ask, calm: how clear signs are asked for, in use and
     therefore here too; clips > 0: only so many training clips, drawn at random"""
     from .infer import Generator
@@ -160,7 +167,7 @@ def fit(path: str | Path, out: str | Path | None = None, corpus: str | None = No
           [4 * len(d["y"][i]) for i in ids], sure=ask, calm=calm, latents=True)
     print(f"{len(ids)} estimates of training clips ({time.monotonic() - t0:.0f} s)", flush=True)
     net = learn([(v, d["y"][i]) for v, i in zip(x, ids, strict=True)], steps, seed, device=device, log=lambda q: print(q, flush=True), **how)
-    s["carrier"] = dict(shape=net.shape, net={k: v.cpu() for k, v in net.state_dict().items()}, spread=how.get("spread", 0.3), slow=tuple(slow), ask=ask, calm=calm)
+    s["carrier"] = dict(shape=net.shape, net={k: v.cpu() for k, v in net.state_dict().items()}, spread=how.get("spread", 0.3), slow=tuple(slow), hold=hold, ask=ask, calm=calm)
     out = Path(out or Path(path).with_name(Path(path).stem + "_carried.pt"))
     atomic_save(s, out)
     return out
@@ -178,6 +185,7 @@ if __name__ == "__main__":
     p.add_argument("--ask", default="signed", help="how clear signs are asked for, as in infer.clearness; none = the network is not told")
     p.add_argument("--calm", action="store_true")
     p.add_argument("--slow", type=float, nargs=3, default=(1.0, 0.0, 0.0), help="Hz; trunk + arms, fingers, face")
+    p.add_argument("--hold", action="store_true", help="the slow part of trunk and arms stays that of the estimate on the whole way, not only at its end")
     p.add_argument("--spread", type=float, default=0.3, help="noise on the estimate, where the flow starts")
     p.add_argument("--second", type=float, default=0.25, help="share of the tokens at a second time of the flow")
     p.add_argument("--window", type=int, default=8)
@@ -186,4 +194,4 @@ if __name__ == "__main__":
     p.add_argument("--out", type=Path, default=Path("outputs/caf_improve/ckpt"))
     a = p.parse_args()
     ask = None if a.ask == "none" else a.ask if a.ask[0].isalpha() else float(a.ask)
-    print(fit(a.out / a.corpus / f"{a.run}.pt", a.out / a.corpus / f"{a.name or a.run + '_carried'}.pt", a.corpus, a.clips, a.steps, ask, a.calm, a.slow, a.seed, "cuda" if torch.cuda.is_available() else "cpu", spread=a.spread, second=a.second, window=a.window, told=a.told))
+    print(fit(a.out / a.corpus / f"{a.run}.pt", a.out / a.corpus / f"{a.name or a.run + '_carried'}.pt", a.corpus, a.clips, a.steps, ask, a.calm, a.slow, a.hold, a.seed, "cuda" if torch.cuda.is_available() else "cpu", spread=a.spread, second=a.second, window=a.window, told=a.told))

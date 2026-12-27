@@ -693,3 +693,26 @@ def test_slow_movement_stays_as_estimated():
     out = bands(estimate, carried, mask, (1.0, 0.0, 0.0))
     assert torch.allclose(out[..., :30], (estimate + 0.1 * wave(8.0))[..., :30], atol=1e-2) and torch.equal(out[..., 30:], carried[..., 30:])
     assert not out[1, 120:].any() and torch.equal(bands(estimate, carried, mask, (0, 0, 0)), carried)
+
+
+def test_what_is_held_stays_on_the_way():
+    from methods.articulator_flow.transport import Carrier, carry, slower
+
+    torch.manual_seed(0)
+    net = Carrier(16, width=24, depth=1, heads=2, window=2).eval()
+    for q in net.parameters():
+        q.data.normal_(0, 0.1) if q.dim() > 1 else None
+    tok = torch.arange(40)[None] < torch.tensor([40, 25])[:, None]
+    start, noise = torch.randn(2, 40, 16), 0.1 * torch.randn(2, 40, 16)
+    free, held = carry(net, start, tok, noise, 8), carry(net, start, tok, noise, 8, hold=1.0)
+    off = [slower((y - start)[..., :8], tok, 0.3, 25 / 4).abs().mean() for y in (free, held)]
+    assert float(off[1]) < 0.2 * float(off[0]) and not torch.allclose(free[..., 8:], held[..., 8:], atol=1e-4)
+    assert not held[1, 25:].any()
+
+
+def test_the_clip_length_does_not_decide_which_motion_is_best():
+    from methods.articulator_flow.train import judged
+
+    early, late = dict(units=0.257, length=0.0, dtw=1.1955, error=1.0317), dict(units=0.2768, length=0.0, dtw=1.1891, error=1.0231)
+    assert judged(late, True) < judged(early, True) and judged(late, False) > judged(early, False)
+    assert judged(dict(dtw=1.0, size=0.1, caught=0.4, error=0.9), True) == 1.1

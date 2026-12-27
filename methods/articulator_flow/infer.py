@@ -76,12 +76,12 @@ class Generator:
         if c:
             self.carrier = Carrier(**c["shape"]).to(self.dev).eval()
             self.carrier.load_state_dict(c["net"])
-            self.start, self.slow = c["spread"], tuple(c["slow"])
+            self.start, self.slow, self.hold = c["spread"], tuple(c["slow"]), c.get("hold", False)
 
     @torch.no_grad()
     def __call__(self, inputs: list[dict], plans: list[list[str]] | None = None, borders: list[np.ndarray] | None = None, frames: list[int] | None = None,
                  noise: float = 1.0, batch: int = 32, crowd: int = 0, together: int = 6, bare: bool = False, stretch: float = 1.0, sure: float | str | None = 3.0, calm: bool = False,
-                 carried: bool = True, slow: tuple[float, float, float] | None = None, latents: bool = False) -> list[np.ndarray] | list[torch.Tensor]:
+                 carried: bool = True, slow: tuple[float, float, float] | None = None, hold: bool | None = None, latents: bool = False) -> list[np.ndarray] | list[torch.Tensor]:
         """plans: signs per sentence; borders: their fractions of the clip (default: told by the network); frames: given lengths;
         crowd: show the mean of the so many signers with most training clips (0 = nobody in particular); the drafts of a cascade are
         averaged with the share of every signer in the training clips, before the flow, the others at every step and evenly;
@@ -89,7 +89,7 @@ class Generator:
         stretch: factor on the clip lengths that the network tells, not on given `frames`;
         sure (networks that know evidence): ask for signs as clear as this, see `clearness`; None = say nothing; calm: trunk, neck and head are asked for the usual evidence, only the arms for `sure`;
         bare (cascade: the draft of the language model): show the prototypes themselves, without the flow;
-        carried (networks with a transport): False = show the estimate; slow: other borders in Hz than the stored ones, see transport.bands;
+        carried (networks with a transport): False = show the estimate; slow: other borders in Hz than the stored ones, see transport.bands; hold: keep to that of trunk and arms on the whole way, not only at its end (default: as stored);
         latents: the estimates as latents [M,D] on the processor"""
         out: list = [None] * len(inputs)
         most = [k + 1 for k in sorted(range(len(self.share)), key=lambda k: -self.share[k])[:crowd]]
@@ -157,7 +157,7 @@ class Generator:
                 if self.carrier is not None and carried and not bare:
                     seeds = [torch.Generator(self.dev).manual_seed(stable_seed(f"carry:{self.corpus}:{inputs[i]['name']}")) for i in ids]
                     z = pad_sequence([sample_smooth_gp_noise((1, k, y.shape[-1]), device=self.dev, ell=1.15, generator=g)[0] for g, k in zip(seeds, n.tolist())], batch_first=True)
-                    x = bands(x, show(carry(self.carrier, y.float(), tm, self.start * z)), tm.repeat_interleave(4, 1), slow or self.slow)
+                    x = bands(x, show(carry(self.carrier, y.float(), tm, self.start * z, hold=(slow or self.slow)[0] if (self.hold if hold is None else hold) else 0.0)), tm.repeat_interleave(4, 1), slow or self.slow)
             for i, q, k in zip(ids, x.cpu().numpy(), n.tolist()):
                 out[i] = q[: 4 * k].copy()
         return out

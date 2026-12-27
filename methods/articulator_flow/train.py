@@ -74,6 +74,13 @@ def hold_out(texts: list[str], n: int, rng: np.random.Generator) -> np.ndarray:
     return np.array(sorted(out), dtype=int)
 
 
+def judged(seen: dict[str, float], roll: bool) -> float:
+    """what decides which weights are the best, from the losses on the clips left out: in the rollout phase only what the shown motion
+    costs, since the clip length and the matching losses would outvote it by their noise; before, everything that is learned"""
+    aside = ("error", "caught") + (("units", "length", "form", "draft", "flow") if roll else ())
+    return sum(v for n, v in seen.items() if n not in aside)
+
+
 def hide_words(mask: torch.Tensor, share: float) -> tuple[torch.Tensor, torch.Tensor]:
     """mask [B,T] of the words of every sentence -> the same with holes, and which sentences are still whole. A share of the clips
     loses a part of its sentence, any part from nothing to all but one word: a sentence cannot be learned by heart by its words"""
@@ -422,7 +429,7 @@ def train_network(a: argparse.Namespace) -> Path:
                 for c, q in zip(corpora, left):
                     seen = watch(roll, q)
                     print(f"watch {step} " + " ".join(f"{n} {v:.4f}" for n, v in seen.items()) + f" ({c}, {time.monotonic() - t0:.0f} s)", flush=True)
-                    now += sum(v for n, v in seen.items() if n not in ("error", "caught")) / len(left)
+                    now += judged(seen, bool(roll)) / len(left)
                 if a.keep_best and not (roll and critic):
                     if best is None or now < best[0]:
                         best = now, step, {n: q.cpu().clone() for n, q in ema.items()}
