@@ -2671,3 +2671,9 @@ Phần đắt là *cử động chậm* (đưa tay từ vùng này sang vùng kh
 **Đề xuất: một luật thay cho hai con số.** Khi cả một lượt qua dữ liệu không cho loss để riêng thấp hơn, quay về trọng số tốt nhất và giảm tốc độ học còn một phần ba; sau hai lần như vậy mà vẫn không khá hơn thì dừng pha (`--cuts 2`, `--passes` chỉ còn là mức trần). Kỹ thuật cũ, không phải đóng góp; cái được là một công thức thật sự chung cho ba bộ có cỡ chênh nhau 4,4 lần.
 **Phép thử.** PHOENIX, hạt giống 1, mọi thứ khác như `draft53_s1`, nhìn clip để riêng mỗi phần tư lượt.
 **Quy tắc.** Dùng nếu trên PHOENIX không kém `draft53_s1` quá 0,02 ở tổng Body + Hand và quá 1 điểm nội dung, *và* trên How2Sign sai số để riêng của pha 2 thấp hơn bản 5 + 3 lượt ít nhất 0,3 %. Nếu PHOENIX kém hơn thì bỏ, giữ 5 + 3 lượt và chịu phần thiệt trên How2Sign.
+
+## Vòng 76. Tốc độ học của mô hình ngôn ngữ có quá cao không? (viết 27/12, 18:35, trước khi chạy)
+
+**Vì sao.** Trên How2Sign phần sửa của Qwen có đóng góp ở 500 bước đầu, tắt hẳn từ bước 960 tới 3.000, rồi sống lại khi tốc độ học của nó xuống khoảng 3e-5 (đỉnh là 9e-5, lấy từ V23, chưa từng kiểm trong công thức này). Tín hiệu từ câu trên How2Sign rất yếu (dáng ký hiệu giải thích 9 % phương sai, cả câu thêm 1 %), nên với bước học lớn nhiễu của gradient lấn át.
+**Phép thử, chỉ pha 1** (loss để riêng của bản ước lượng, chưa cần DTW): Qwen 3e-5 thay cho 9e-5, các phần khác giữ 3e-4, 5 lượt, cùng hạt giống. PHOENIX so với 0,9315 (tốt nhất, bước 777); How2Sign so với 0,8994.
+**Quy tắc.** Dùng 3e-5 cho cả ba bộ nếu How2Sign thấp hơn ít nhất 0,002 và PHOENIX không cao hơn quá 0,001. Sau đó mới chạy lại cả công thức.
