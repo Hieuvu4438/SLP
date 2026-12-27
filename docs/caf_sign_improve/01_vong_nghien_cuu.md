@@ -2059,3 +2059,15 @@ Loss trên câu để riêng, cùng số bước:
 
 Người viết dáng khá hơn đúng như dự đoán trên CPU (0,718 → 0,666), nhưng bản phác **không khá theo**, ở mọi lần xem đều bằng hoặc kém 0,001–0,012. Lo ngại (1) đúng: Qwen đã thấy cả dãy nên phần ngữ cảnh này nó tự làm được; còn hàng xóm sai trong lúc học làm nền cho nó bẩn hơn. Dừng ở bước 2.400 vì quy tắc cần 0,631, không còn đường tới.
 **Bài học:** đo riêng từng phần (dáng) không dự báo được cả mạng; lần thứ hai sau vòng 42b. Từ nay phép thử CPU trên dáng chỉ dùng để loại ý, không dùng để nhận ý. Mã `--beside` giữ lại làm một hàng ablation. Vòng 59 (`--hide-words`) chạy trên nền không có `--beside`, so với `form1_a`.
+
+**Kết quả vòng 60** (07:13; CSL, 1.077 clip, cùng một checkpoint `form1`):
+
+| Mức xin | Body | Hand | Hình học / bộ đọc | Biên độ T / P |
+|---|---:|---:|---:|---:|
+| z = 2 cho tay (thấp hơn thường gặp) | 5,251 | 6,813 | 39,1 / 39,1 | 0,90 / 0,91 |
+| **như thường** (trung bình 3,5) | 5,274 | 6,830 | 43,5 / 43,4 | 0,93 / 0,93 |
+| rõ hơn thường 1 cho tay | 5,309 | 6,885 | 45,0 / 45,1 | 0,95 / 0,94 |
+| rõ hơn thường 1 cho cả thân | 5,319 | 6,884 | 45,2 / 45,1 | 0,95 / 0,94 |
+
+→ **Trượt** (Hand +0,055, cho phép 0,03). Mức z là một núm chỉnh thật sự: đi một chiều ở cả nội dung lẫn DTW. Từ z = 2 lên mức thường gặp, nội dung +4,4 mà Hand chỉ +0,017; từ mức thường gặp lên thêm 1, nội dung +1,6 mà Hand +0,055. Mức thường gặp nằm ở khuỷu của đường này nên giữ làm mặc định trên CSL. Tứ phân vị trên không cài.
+Dùng cho bài báo: một hình "núm độ rõ", trục ngang Hand, trục dọc nội dung, một đường cho mỗi bộ.
