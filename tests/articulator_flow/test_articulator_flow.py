@@ -541,6 +541,18 @@ def test_the_critic_sees_movement_but_not_where_somebody_sits_nor_padding():
     assert not torch.allclose(c.scores(c.look(slow, m), m)[0][m], seen[0][m], atol=1e-2)
 
 
+def test_the_critic_does_not_see_shaking():
+    from methods.articulator_flow.critic import smooth
+
+    m = torch.ones(2, 9, 1)
+    m[1, 6:] = 0
+    turns = (-1.0) ** torch.arange(9).view(1, 9, 1).repeat(2, 1, 1)  # to and fro from one state to the next
+    ramp = torch.arange(9.0).view(1, 9, 1).repeat(2, 1, 1)
+    assert smooth(turns, m)[0, 1:-1].abs().max() < 1e-6 and smooth(turns, m)[1, 1:5].abs().max() < 1e-6
+    assert torch.allclose(smooth(ramp, m)[0, 1:-1], ramp[0, 1:-1])
+    assert float(smooth(ramp, m)[0, -1]) == 7.75 and float(smooth(ramp, m)[1, 5]) == 4.75  # the last state stands in for the next one
+
+
 def test_what_the_critic_holds_against_small_movements_makes_them_larger():
     from methods.articulator_flow.critic import Critic
 
