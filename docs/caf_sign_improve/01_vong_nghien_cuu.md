@@ -2542,3 +2542,49 @@ Hỏi ở mức `signed` đáng 6 điểm nội dung. Loss để riêng thấp n
 
 **Tay trái chiếm hơn một phần tư Body** (`left_arm.py`): 1,33–1,42 cm trong 4,5–5,3. Trong đó 0,42–0,55 là *sai trạng thái* (giơ khi phải nghỉ, hoặc nghỉ khi phải giơ); ở CSL các trạng thái này chiếm 14 % khung nhưng 30 % giá của tay trái. Vận chuyển trên 1 Hz không đổi trạng thái (+0,02 tới 0,04), vận chuyển hết thì làm sai thêm (+0,25).
 
+**`draft`, CSL (16:15).** Học 1.260 bước. So cả hệ với cả hệ, cùng phép vận chuyển trên 1 Hz:
+
+| | Body | Hand | Hình học / bộ đọc | FGD hai bộ chấm |
+|---|---:|---:|---:|---:|
+| `draft`, như thường | 5,243 | 6,853 | 42,1 / 42,4 | |
+| `draft`, `signed` | 5,265 | 6,884 | 44,1 / 44,2 | 42,8 / 35,3 |
+| **`draft` + vận chuyển** | **5,393** | **7,099** | **45,8 / 45,6** | **12,7 / 10,5** |
+| `form1` (có flow bên trong) + vận chuyển | 5,392 | 7,102 | 44,5 / 44,6 | 12,5 / 10,2 |
+
+- **Bỏ được flow khỏi mạng ước lượng**: trên hai bộ, cả hệ có và không có nó khác nhau không quá 0,025 ở mỗi cột DTW, nội dung bằng hoặc cao hơn khi không có. (Câu chữ của quy tắc 1, viết cho riêng bộ ước lượng, thì không đạt ở Hand của PHOENIX.) Mạng còn một lượt Qwen thay vì một lượt và sáu bước ODE có phản hồi 3D.
+- Quy tắc 2 đạt trên CSL: `signed` tăng Body 0,022, Hand 0,031, nội dung +2.
+- **Lỗi trong cách chọn bản tốt nhất, đã sửa:** loss để riêng cộng cả độ dài clip, vốn dao động 0,257–0,284, nên chọn bước 560 trong khi sai số chuyển động thấp nhất ở bước 1.120 (1,0231 so với 1,0317). Từ nay pha 2 chỉ so loss của chuyển động (`train.judged`).
+
+**Đường đi của flow vận chuyển dài hơn mức cần 30–55 %** (`audit/way_length.py`, PHOENIX, 200 câu; bình phương mỗi số của latent; cận dưới = khoảng cách Wasserstein giữa hai phân bố Gauss cùng mômen, cửa sổ 8 token):
+
+| Luồng | Đường đi từ bản ước lượng | từ điểm đầu đã thêm nhiễu | Cận dưới |
+|---|---:|---:|---:|
+| thân, đầu | 0,748 | 0,573 | 0,573 |
+| cánh tay | 0,465 | 0,359 | 0,301 |
+| tay trái | 0,700 | 0,540 | 0,478 |
+| tay phải | 0,664 | 0,492 | 0,492 |
+
+Giả thuyết: phần thừa do nhiễu 0,3 ở điểm đầu. Thử nhiễu 0,1: ở 1 Hz 4,650 / 6,542 với FGD 50,7, so với 4,644 / 6,566 với FGD 46,0; chỉ trượt dọc đường cong. **Bác bỏ**, giữ 0,3. Bỏ mức nhiễu thứ hai (`second = 0`): 4,650 / 6,568, FGD 47,2, không khác gì, nên **bỏ thành phần này** khỏi method.
+
+**Giữ phần chậm trên cả đường, không chỉ ở cuối (`--hold`).** Sau mỗi bước của flow, phần chậm của thân + tay được đặt lại theo bản ước lượng, để phần nhanh và ngón tay đi *cùng* phần chậm thật sự được dùng.
+
+| | Body | Hand | Hình học / bộ đọc | FGD hai bộ chấm |
+|---|---:|---:|---:|---:|
+| PHOENIX, trộn ở cuối, 1 Hz | 4,644 | 6,566 | 39,6 / 40,1 | 46,0 / 36,9 |
+| **PHOENIX, giữ, 0,7 Hz** | **4,632** | **6,533** | 39,8 / 39,6 | **46,0 / 36,5** |
+| PHOENIX, giữ, 1 Hz | 4,570 | 6,452 | 38,9 / 38,9 | 57,3 / 46,5 |
+| PHOENIX, trộn ở cuối, 2 Hz | 4,561 | 6,473 | 39,5 / 40,4 | 64,3 / 52,2 |
+| CSL, trộn ở cuối, 1 Hz | 5,393 | 7,099 | 45,8 / 45,6 | 12,7 / 10,5 |
+| **CSL, giữ, 0,7 Hz** | **5,355** | **7,067** | 45,7 / 45,8 | **12,7 / 10,4** |
+| CSL, giữ, 1 Hz | 5,305 | 7,006 | 45,7 / 45,4 | 16,9 / 14,3 |
+
+Ở cùng FGD rẻ hơn 0,01–0,04 trên cả hai bộ. Nhỏ nhưng cùng dấu ở cả bốn cột, không thêm tham số học nào. **Giữ**, mốc 0,7 Hz cho cả ba bộ. PHOENIX qua mức cần để ngang SEEL (4,68 / 6,54); CSL còn thiếu 0,125 Body và 0,067 Hand (5,23 / 7,00).
+
+**Body sai ở đâu** (`body_joints.py`, cm, dọc đường ghép của thước): CSL 3,64, chuyển hai bên về cùng tư thế trung bình còn 3,28: chủ yếu là *động tác*, 9,8 cm ở cổ tay, 6,2 ở khuỷu. How2Sign 4,01, chuyển về cùng tư thế còn 2,89: chủ yếu là *tư thế riêng của người ký*; đứng yên sau khi chuyển chỉ 2,56. Trên How2Sign, theo thước này, mọi hệ cử động đều "sai" hơn đứng yên.
+
+## Vòng 72. Lịch học chung cho ba bộ, và pha 0 cho mạng viết dáng (viết 27/12, 16:45, trước khi có số)
+
+**Vì sao.** (a) Pha 1 của cả PHOENIX lẫn CSL đều tốt nhất ở 3,5–4 lượt qua dữ liệu, khi tốc độ học còn cao; dừng sớm thì không bao giờ được học ở tốc độ thấp. Lịch chung: 5 lượt + 3 lượt, tốc độ học giảm hết, giữ bản có loss để riêng thấp nhất. (b) Trong 5 lượt đó mạng viết dáng ký hiệu chưa học xong, còn mô hình ngôn ngữ đã bắt đầu thuộc lòng: mạng viết cần nhiều bước hơn. `--forms-first 3000`: 3.000 bước chỉ dạy mạng viết (khoảng một phút), rồi mới tới pha 1.
+**Các lượt chạy (PHOENIX, hạt giống 1, học từ đầu không có flow):** `draft53_s1` và `draft53f_s1` (thêm pha 0), hỏi ở mức `signed`.
+**Quy tắc.** Lịch mới dùng cho cả ba bộ nếu `draft53_s1` không kém `draft_s1` (4,516 / 6,284; 38,8 / 38,7) quá 0,02 ở cột nào và nội dung không thấp hơn quá 1 điểm. Pha 0 vào method nếu so với `draft53_s1` nội dung cao hơn ≥ 1 điểm theo cả hai cách đo và Body, Hand không tăng quá 0,02. Không thì bỏ.
+
