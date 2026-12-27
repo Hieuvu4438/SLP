@@ -35,7 +35,17 @@ if g.planned:
         plans = json.load(open(f"outputs/caf_improve/plans/{c}_{kind}.json"))["val"]
     if kind == "shuffled":  # the plan of another sentence: what does the text alone still carry?
         plans = [plans[i] for i in np.random.default_rng(0).permutation(len(plans))]
-if ask:
+if ask and ask[0].startswith("signed"):  # "signed2": as clear as the sign is on average where it is signed at all, z > 2; a rare name leans on the mean of all names
+    args = torch.load(path, map_location="cpu", weights_only=True)["args"]
+    over, own = float(ask[0][6:] or 2), json.load(open(f"outputs/caf_improve/plans/{c}.json"))["train"]
+    told = json.load(open(args["evidence"].format(corpus=c)))
+    use = [(g.book.index.get(w, 0), z) for n, q in own.items() if told.get(n) for (w, *_), z in zip(q, told[n], strict=True) if z > over]
+    at, z = (torch.tensor(v) for v in zip(*use))
+    total, count = torch.zeros(len(g.book)).index_add_(0, at, z.float()), torch.bincount(at, minlength=len(g.book)).float()
+    print(f"usual z {g.net.usual.mean():.2f}, where signed {z.float().mean():.2f}", flush=True)
+    g.net.usual.copy_((total + 5 * z.float().mean()) / (count + 5))
+    who["sure"] = "usual"
+elif ask:
     who["sure"] = None if ask[0] == "none" else ask[0] if ask[0].startswith(("usual", "least")) else float(ask[0])
 if "calm" in sys.argv:
     who["calm"] = True

@@ -6,9 +6,11 @@ squared error of a draw is twice that of the mean. Told nothing, a flow from the
 from one distribution to the other (posterior-mean rectified flow, arXiv 2410.00418; same finding in plan_render_refine, docs/slp_redesign).
 
 usage: carry.py <corpus> <run> <variant> ...        the network <run> is not changed; its estimates of the training clips are cached
+clips=<n> before the variants: only so many training clips
 A variant is a comma-separated list of  told=1 (control: the flow also sees the estimate)   second=0.25 (share of the tokens at a second noise
-level)   spread=0.3 (starting noise)   window=8 (tokens seen on both sides)   steps=4000   sure=usual (evidence asked for, training and use)
-Rows: the estimates; everything carried; arms and trunk only faster than 0.5, 1, 2 Hz, fingers and face carried whole."""
+level)   spread=0.3 (starting noise)   window=8 (tokens seen on both sides)   steps=4000   sure=usual (evidence asked for, training and use;
+none for a network without)
+Stored: everything carried (_0); trunk and arms only faster than 0.5, 1, 2 Hz, fingers and face carried whole."""
 
 import json
 import math
@@ -16,19 +18,15 @@ import sys
 import time
 from pathlib import Path
 
-import kit
 import numpy as np
 import torch
-from common import split
+from common import load, split
 from torch import nn
 from torch.nn.utils.rnn import pad_sequence
 
 from methods.articulator_flow.cascade import PARTS, PartBlock, attend
-from methods.articulator_flow.infer import Generator, clearness
+from methods.articulator_flow.infer import Generator
 from methods.articulator_flow.language import sample_smooth_gp_noise, timestep_embed
-from methods.articulator_flow.plans import END, GAP, START
-from methods.articulator_flow.prototypes import bridge
-from methods.articulator_flow.train import CORPORA
 from methods.plan_render_refine.renderer import slower
 
 dev = "cuda" if torch.cuda.is_available() else "cpu"
@@ -79,32 +77,16 @@ class Carrier(nn.Module):
         return torch.cat([f(z[:, k]) for k, f in enumerate(self.leave)], -1) * tok[..., None]
 
 
-@torch.no_grad()
-def estimates(g, c, d, sure, batch=32):
-    """what the network shows for every training clip that has a plan, on the clip's own time line, asked as in use -> latents by clip"""
-    args = torch.load(f"outputs/caf_improve/ckpt/{c}/{run}.pt", map_location="cpu", weights_only=True)["args"]
-    plan, net, out = json.load(open(args["plans"].format(corpus=c)))["train"], g.net, {}
+def estimates(g, c, d, plan, many, **ask):
+    """what the network shows for the training clips that have a plan, on the clips' own time lines, asked as in use -> latents by clip"""
     ids = [i for i in range(len(d["y"])) if plan[d["names"][i]]]
+    if many and many < len(ids):
+        ids = np.random.default_rng(0).choice(ids, many, replace=False).tolist()
     ids.sort(key=lambda i: len(d["y"][i]))
-    for q in range(0, len(ids), batch):
-        at = ids[q : q + batch]
-        n = torch.tensor([len(d["y"][i]) for i in at], device=dev)
-        tm = torch.arange(int(n.max()), device=dev)[None] < n[:, None]
-        p = [plan[d["names"][i]] for i in at]
-        text, mask = g.tok.encode_batch([d["texts"][i] for i in at], device=dev)
-        lang = torch.full((len(at),), CORPORA[c][1], device=dev)
-        by = torch.zeros_like(lang) if g.share else None
-        with torch.autocast(dev, torch.bfloat16, enabled=dev == "cuda"):
-            P = g.book.batch([[w for w, *_ in x] for x in p], [np.array([z[1:] for z in x]).reshape(-1, 2) for x in p], dev)
-            R = net.read(text, mask, lang, P["sign"], P["pieces"], P["item"], who=by)
-            a, e = (P["cut"] * n[:, None, None]).unbind(-1)
-            z = clearness(sure, net.usual[P["sign"]]).masked_fill((P["sign"] == START) | (P["sign"] == END) | (P["sign"] == g.book.index.get(GAP, -1)), float("nan"))
-            src = net.source(bridge(net.prototypes(P["sign"], P["pieces"], z, lang, a, e, P["item"]), P["sign"], g.book.index.get(GAP)), a, e, P["item"], tm)
-            noise = sample_smooth_gp_noise((*tm.shape, net.latent_dim), device=dev, ell=net.gp_ell)
-            y = net.rollout(text, mask, lang, tm, noise, net.anchors(R["state"], a, e, P["item"], tm, z), g.feel, by, base=src)
-        for i, v, k in zip(at, y.float().cpu(), n.tolist()):
-            out[i] = v[:k].half().clone()
-    return out
+    p = [plan[d["names"][i]] for i in ids]
+    seen.clear()
+    g([dict(text=d["texts"][i], name=d["names"][i]) for i in ids], [[w for w, *_ in x] for x in p], [np.array([z[1:] for z in x]).reshape(-1, 2) for x in p], [4 * len(d["y"][i]) for i in ids], **ask)
+    return dict(zip(ids, [x.half() for b in seen for x in b], strict=True))
 
 
 def train(pairs, v):
@@ -168,33 +150,41 @@ if __name__ == "__main__":
     codec_out = torch.no_grad()(lambda y, tok: g.codec.decode(inverse(y, tok), tok, g.fk).pose_133.float().cpu().numpy())
     g = Generator(f"outputs/caf_improve/ckpt/{c}/{run}.pt", dev)
     d = torch.load(f"outputs/chereme_anchor_flow/v20/cache_caget/{c}/train.pt", map_location="cpu", weights_only=True)
-    va, S = split(c), kit.Scorer(c)
-    plans = json.load(open(f"outputs/caf_improve/plans/{c}.json"))["val"]
-    seen, inverse = [], g.scale.inverse
-    g.scale.inverse = lambda y, tm: (seen.append([v[:k].float().cpu().clone() for v, k in zip(y, tm.sum(1).tolist())]), inverse(y, tm))[1]
-    cache, small = Path("outputs/caf_improve/carry"), int(next((a[6:] for a in variants if a.startswith("small=")), 0))
+    va = split(c)
+    stored = json.load(open(f"outputs/caf_improve/plans/{c}.json"))
+    plans = stored["val"]
+    seen, inverse, rollout = [], g.scale.inverse, g.net.rollout
+
+    def noted(*a, **k):
+        y = rollout(*a, **k)
+        seen.append([v[:n].float().cpu().clone() for v, n in zip(y, a[3].sum(1).tolist())])
+        return y
+
+    g.net.rollout = noted
+    cache, (small, many) = Path("outputs/caf_improve/carry"), (int(next((a[6:] for a in variants if a.startswith(k)), 0)) for k in ("small=", "clips="))
     cache.mkdir(exist_ok=True)
-    free = [len(np.asarray(x)) for x in np.load(f"outputs/caf_improve/pred/{c}_anchor_{run}_usual.npz").values()]
+    free = load(f"{c}_free")  # the clip lengths of V23, as in score.py
+    free = [len(free[i]) for i in range(len(va.inputs))]
     if small:
         va.inputs, plans, free = va.inputs[:small], plans[:small], free[:small]
         d = {k: v[: 4 * small] for k, v in d.items() if isinstance(v, list)}
     start, shown = {}, {}
-    for q in [a for a in variants if not a.startswith("small=")]:
+    for q in [a for a in variants if not a.startswith(("small=", "clips="))]:
         v = dict(told=0, second=0.25, spread=0.3, window=8, steps=4000, sure="usual") | {k: (x if k == "sure" else float(x)) for k, x in (z.split("=") for z in q.split(",") if z != "-")}
         ask = v["sure"]
+        told = dict(sure=None if ask == "none" else ask if ask[0].isalpha() else float(ask))
         if ask not in start:
             t0, file = time.time(), cache / f"{c}_{run}_{ask}{small or ''}.pt"
             if not file.exists():
-                torch.save(estimates(g, c, d, ask), file)
+                torch.save(estimates(g, c, d, stored["train"], many, **told), file)
             seen.clear()
-            shown[ask] = g(va.inputs, plans, frames=free, sure=ask)
+            shown[ask] = g(va.inputs, plans, frames=free, **told)
             start[ask] = torch.load(file, weights_only=True), [x for b in seen for x in b]
             old, new = start[ask]
+            assert [4 * len(x) for x in new] == [len(x) for x in shown[ask]]
             spread = lambda L: torch.cat([x.float() - x.float().mean(0) for x in L]).std(0).unflatten(0, (4, -1)).mean(-1).tolist()  # noqa: E731
             print(f"{c} {run} asked {ask}: {len(old)} estimates of training clips ({time.time() - t0:.0f} s); movement in a clip, by stream: training", " ".join(f"{x:.2f}" for x in spread(old.values())),
                   "| validation", " ".join(f"{x:.2f}" for x in spread(new)), "| real", " ".join(f"{x:.2f}" for x in spread([d["y"][i] for i in old])), flush=True)
-            if not small:
-                S(f"{run} {ask}: estimates", shown[ask])
         old, new = start[ask]
         net = train([(x, d["y"][i]) for i, x in old.items()], v)
         out = []
@@ -212,5 +202,4 @@ if __name__ == "__main__":
                 mix.append(x)
             name = f"anchor_{run}_carry_{tag}_{hz}"
             np.savez(f"outputs/caf_improve/pred/{c}_{name}.npz", **{str(i): x for i, x in enumerate(mix)})
-            if not small:
-                S(name, mix)
+        print(f"{c} {run} {tag} stored", flush=True)  # scored on the processor by stored.py
