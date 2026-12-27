@@ -763,8 +763,22 @@ def test_the_clip_length_does_not_decide_which_motion_is_best():
     from methods.articulator_flow.train import judged
 
     early, late = dict(units=0.257, length=0.0, dtw=1.1955, error=1.0317), dict(units=0.2768, length=0.0, dtw=1.1891, error=1.0231)
-    assert judged(late, True) < judged(early, True) and judged(late, False) > judged(early, False)
+    assert judged(late, True) < judged(early, True)
     assert judged(dict(dtw=1.0, size=0.1, caught=0.4, error=0.9), True) == 1.1
+    early, late = dict(units=0.1294, length=0.0343, form=0.9517, draft=0.9333), dict(units=0.1402, length=0.0362, form=0.9488, draft=0.9315)  # PHOENIX, first phase
+    assert judged(late, False) < judged(early, False)
+
+
+def test_a_phase_goes_back_to_its_best_weights_and_ends_by_itself():
+    from methods.articulator_flow.train import Cuts
+
+    plan = Cuts(patience=20, cuts=2)
+    assert plan.rate(0) == pytest.approx(1 / 150) and plan.rate(149) == plan.rate(5000) == 1
+    assert [plan.look(s, x) for s, x in ((10, 1.0), (20, 0.9), (30, 0.95), (40, 0.93))] == ["better", "better", "on", "back"]  # a pass = 20 steps
+    assert plan.rate(40) == pytest.approx(1 / 150) and plan.rate(40 + 49) == pytest.approx(1 / 3)  # short warm-up after a cut
+    assert [plan.look(s, x) for s, x in ((50, 0.92), (60, 0.89), (70, 0.891), (80, 0.9))] == ["on", "better", "on", "back"]
+    assert plan.rate(80 + 49) == pytest.approx(1 / 9)
+    assert [plan.look(s, x) for s, x in ((90, 0.9), (100, 0.9))] == ["on", "end"] and (plan.best, plan.at) == (0.89, 60)
 
 
 def test_a_second_transport_learns_the_ways_that_the_first_one_takes():

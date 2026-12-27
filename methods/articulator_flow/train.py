@@ -75,10 +75,36 @@ def hold_out(texts: list[str], n: int, rng: np.random.Generator) -> np.ndarray:
 
 
 def judged(seen: dict[str, float], roll: bool) -> float:
-    """what decides which weights are the best, from the losses on the clips left out: in the rollout phase only what the shown motion
-    costs, since the clip length and the matching losses would outvote it by their noise; before, everything that is learned"""
-    aside = ("error", "caught") + (("units", "length", "form", "draft", "flow") if roll else ())
+    """what decides which weights are the best, from the losses on the clips left out: only what the motion costs, since the losses of
+    the clip length and of the lengths of the signs would outvote it by their noise; in the rollout phase only the shown motion"""
+    aside = ("error", "caught", "units", "length") + (("form", "draft", "flow") if roll else ())
     return sum(v for n, v in seen.items() if n not in aside)
+
+
+class Cuts:
+    """The length of a phase, found on the clips left out: when `patience` steps in a row brought nothing better, the best weights come
+    back and the learning rate falls to a third; when that has happened `cuts` times and still nothing is better, the phase ends. One
+    rule for corpora of all sizes: a small one is learned by heart after a few passes, a large one still gains after five"""
+
+    def __init__(self, patience: int, cuts: int):
+        self.patience, self.cuts = patience, cuts
+        self.best, self.at, self.since, self.cut = float("inf"), 0, 0, 0
+
+    def rate(self, step: int, warm: int = 150) -> float:
+        """factor on the learning rate of this step, counted from 0; it also rises slowly after a cut, when the optimizer starts anew"""
+        return min(1.0, (step + 1 - self.since) / (warm // 3 if self.cut else warm)) * 3.0**-self.cut
+
+    def look(self, steps: int, loss: float) -> str:
+        """after so many steps: better | on | back = take the best weights and go on more slowly | end"""
+        if loss < self.best:
+            self.best, self.at = loss, steps
+            return "better"
+        if steps - max(self.at, self.since) < self.patience:
+            return "on"
+        if self.cut == self.cuts:
+            return "end"
+        self.cut, self.since = self.cut + 1, steps
+        return "back"
 
 
 def hide_words(mask: torch.Tensor, share: float) -> tuple[torch.Tensor, torch.Tensor]:
@@ -140,6 +166,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--watch-every", type=float, default=250, help="steps between two looks at the clips left out; below 1: this share of a pass over the training clips, so that one setting fits corpora of all sizes")
     p.add_argument("--keep-best", action="store_true", help="--watch: every phase hands on the averaged weights with the lowest loss on the clips left out, so a phase may be too long for a corpus but not harm it; not the phase with a critic, whose aim is not the lowest error: it hands on its last weights")
     p.add_argument("--patience", type=int, default=0, help="--keep-best: a phase ends when so many looks in a row at the clips left out were no better")
+    p.add_argument("--cuts", type=int, default=0, help="--keep-best: > 0: no fixed length and no fixed fall of the learning rate; when a whole pass over the training clips brought nothing better on the clips left out, the best weights come back and the rate falls to a third, so many times. --passes is then the most that a phase may take")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", type=Path, default=Path("outputs/caf_improve/ckpt"))
     return p
@@ -151,6 +178,8 @@ def train_network(a: argparse.Namespace) -> Path:
         raise SystemExit("--cascade: the forms of the signs are what the draft corrects (--residual)")
     if a.keep_best and not a.watch or a.patience and not a.keep_best:
         raise SystemExit("--keep-best needs clips to --watch, --patience needs --keep-best")
+    if a.cuts and (not a.keep_best or a.patience or a.critic):
+        raise SystemExit("--cuts needs --keep-best, and takes the place of --patience; a critic has no loss to be judged by")
     if any(k < 2 or k % 2 for k in a.size_lags) or a.size_lags and not a.size:
         raise SystemExit("--size-lags: even numbers of frames, and only with --size")
     if a.hide_words and a.clip_length != "poisson":
@@ -434,8 +463,18 @@ def train_network(a: argparse.Namespace) -> Path:
     if a.forms_first:
         learn_forms(a.forms_first, np.random.default_rng(a.seed + 1))
     t0, log, step = time.monotonic(), {}, 0
+
+    @torch.no_grad()
+    def take(weights: dict[str, torch.Tensor]) -> None:
+        """go on from these weights"""
+        for n, q in named:
+            ema[n].copy_(weights[n])
+            q.copy_(weights[n])
+        opt.state.clear()
+
     for roll, total in enumerate((a.aligned, a.rollout)):
         best, roll = None, bool(roll)
+        plan = Cuts(round(len(train["y"]) / a.batch[roll]), a.cuts) if a.cuts else None
         if roll and total and a.critic:
             some = [train["state3d"][i][None].to(dev) for i in np.random.default_rng(0).choice(kept, min(512, len(kept)), replace=False)]
             with torch.random.fork_rng(devices=[dev] if dev.type == "cuda" else []):
@@ -445,7 +484,7 @@ def train_network(a: argparse.Namespace) -> Path:
                     q.p = 0.0
         for k in range(total):
             for g, lr in zip(opt.param_groups, a.lr):
-                g["lr"] = lr * cosine_warmup(k, 150, total, 0.1)
+                g["lr"] = lr * (plan.rate(k) if plan else cosine_warmup(k, 150, total, 0.1))
             L = losses(kept[_sample_bucket_indices(size[kept], a.batch[roll], rng)].tolist(), roll, rng)
             opt.zero_grad(set_to_none=True)
             sum(L.values()).backward()
@@ -474,15 +513,16 @@ def train_network(a: argparse.Namespace) -> Path:
                     if best is None or now < best[0]:
                         best = now, step, {n: q.cpu().clone() for n, q in ema.items()}
                     last = last or bool(a.patience and step - best[1] >= a.patience * a.watch_every)
+                    now = plan.look(k + 1, now) if plan and not last else ""
+                    last = last or now == "end"
+                    if now == "back":
+                        print(f"back to step {best[1]}, learning rate / {3**plan.cut}", flush=True)
+                        take(best[2])
             if last:
                 break
         if best:
             print(f"best after {best[1]} steps", flush=True)
-            with torch.no_grad():
-                for n, q in named:
-                    ema[n].copy_(best[2][n])
-                    q.copy_(best[2][n])
-            opt.state.clear()
+            take(best[2])
         if a.save_aligned and total and not roll:
             save(a.out / a.corpus / f"{a.name}_aligned.pt")
     save(a.out / a.corpus / f"{a.name}.pt")
