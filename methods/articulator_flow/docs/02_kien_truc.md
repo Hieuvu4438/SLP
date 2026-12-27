@@ -236,14 +236,15 @@ Câu văn ──► dãy ký hiệu
 
 **Mạng của ④** (`transport.Carrier`): bốn luồng 32 số, rộng 384, sáu khối, mỗi khối có attention theo thời gian trong ±8 token (khoảng 1,3 giây mỗi bên), attention giữa bốn luồng cùng thời điểm, mạng truyền thẳng; điều khiển bằng thời điểm của flow. Đầu ra là vận tốc, khởi tạo bằng 0, nên lúc chưa học thì bản ước lượng giữ nguyên.
 
-**Train, ba chặng nối tiếp, cùng một lịch cho cả ba bộ**
+**Train, ba chặng nối tiếp, cùng một lịch cho cả ba bộ** (cấu hình mặc định, `config.yaml`)
 
 | Chặng | Độ dài | Lô | Loss |
 |---|---|---:|---|
-| 0. Người viết dáng học một mình (đang thử, vòng 72) | 3.000 bước | 64 | MSE giữa dáng đã trải và latent thật |
 | 1. Ước lượng trên latent | 5 lượt | 32 | MSE của bản ước lượng và của dáng; độ dài clip (Poisson) và độ dài từng ký hiệu |
 | 2. Ước lượng trên cơ thể 3D | 3 lượt | 32 | Sai số của bài toán, mỗi bàn tay chấm thêm một lần sau khi xoay hai lòng bàn tay trùng nhau; giữ các loss của chặng 1 |
-| 3. Vận chuyển | 4.000 bước | 64 | Flow matching từ bản ước lượng của mạng đã đóng băng tới clip thật, trên cùng dòng thời gian |
+| 3. Vận chuyển | 4.000 bước (vòng 73 thử lâu hơn) | 64 | Flow matching từ bản ước lượng của mạng đã đóng băng tới clip thật, trên cùng dòng thời gian |
+
+Điểm bắt đầu của chặng 1: một checkpoint của V23 học trên tập train của cả ba bộ; mạng viết dáng và các phần mới bắt đầu từ ngẫu nhiên. Đã thử cho mạng viết dáng học một mình 3.000 bước trước chặng 1: nội dung tăng 2–4,6 điểm nhưng Body tăng 0,11–0,15, nên bỏ (vòng 72).
 
 Chặng 1 và 2 giữ bộ trọng số có loss thấp nhất trên khoảng 256 clip train để riêng cùng mọi clip của các câu đó. Chặng 2 chỉ so loss của chuyển động, không so loss độ dài clip.
 

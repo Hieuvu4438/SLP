@@ -613,7 +613,8 @@ Cùng mạng ước lượng đóng băng (`form1e`, PHOENIX), cùng dữ liệu
 | `form1` + phê bình 0,5 | 5,422 | 7,115 | 44,3 / 44,3 | 19,6 / 15,8 |
 | **`draft` + vận chuyển, 0,7 Hz** | **5,355** | **7,067** | **45,7 / 45,8** | **12,7 / 10,4** |
 
-- **Trên cả hai bộ, bản mới hơn MaDiS và SignNMFlow ở mọi cột cùng lúc**: Body, Hand, nội dung, và độ giống người. Trước đây ta thắng DTW nhưng xa người thật nhất.
+- **Trên cả hai bộ, bản mới hơn MaDiS và SignNMFlow ở mọi cột của bảng này cùng lúc.** Trước đây ta thắng DTW nhưng xa người thật nhất.
+- **Nhưng hai bộ chấm FGD ở đây là của ta.** Một bộ chấm của người ngoài (SiCLIP do MaDiS công bố, khoảng cách Fréchet × 1.000) xếp khác: PHOENIX ta 29,8 (trước vận chuyển 150,2), SignNMFlow 20,9; CSL ta 24,1 (trước 37,7), SignNMFlow 20,3, MaDiS 37,7. Vì vậy chỉ được viết "ngang SignNMFlow về độ giống người", chưa được viết "hơn".
 - So với SEEL chỉ ước lượng được, vì bài đó chỉ in số test. Theo độ dời validation → test thường thấy, mức ngang SEEL trên validation là 4,68 / 6,54 (PHOENIX) và 5,23 / 7,00 (CSL). PHOENIX đã qua, CSL còn thiếu 0,12 Body và 0,07 Hand.
 - *Còn kém:* biên độ cổ tay bên trong clip 0,69 / 0,73 lần người thật trên PHOENIX (SignNMFlow 0,78 / 0,79).
 - *Chưa biết:* How2Sign (đang học); dao động giữa các seed.
