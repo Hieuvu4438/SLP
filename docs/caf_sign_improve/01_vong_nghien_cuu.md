@@ -2441,3 +2441,56 @@ Lợi ở mọi cột nhưng nhỏ: Body −0,02…−0,03, Hand −0,02…−0,
 - Cơ chế chỉ được nói là đúng nếu bản đối chứng `told=1` mất ít nhất 3 điểm nội dung so với bản không được nhìn, ở cùng cách đọc.
 - Biên độ bên trong clip dưới 0,70 thì chưa đủ để làm hàng chính, dù các cột khác tốt.
 - Đạt trên PHOENIX thì thử trên CSL với `form1`, so với "nửa phần phê bình" (5,276 / 6,905; FGD 25,3) và phê bình 0,5 (5,422 / 7,115; 19,6).
+
+**Vòng 69, kết luận (27/12, 15:05).** Loss bản phác trên 256 clip để riêng (`audit/signer_use.py`): không dùng người ký 0,9357; train có người ký rồi sinh với "không ai" 0,9321 (−0,0036), với trung bình chín người 0,9285 (−0,0072), với đúng người ký 0,8574. Rơi vào khoảng giữa của quy tắc nên xét bằng DTW ở bảng trên: lợi 0,02–0,03.
+- **Không đưa người ký vào công thức chính.** Lợi nhỏ, trong khi phải dùng thêm một nhãn mà MaDiS, SEEL và SignNMFlow không dùng. Mã `--signers` và `crowd` giữ lại cho hàng ablation.
+- **Trần nếu biết ai ký** (chẩn đoán, `audit/true_signer.py`): cùng mạng, cùng câu, chỉ báo đúng người ký của clip validation: 4,489 / 6,449 → **4,034 / 6,011**, nội dung không đổi (32,9 / 33,1). Khoảng 0,45 Body và 0,44 Hand của DTW là dáng riêng của người ký, thứ câu văn không nói. Không hệ nào được phép dùng nó khi so sánh.
+
+**Vòng 70, PHOENIX (27/12, 14:20–14:55).** Bộ ước lượng `form1e_s1` giữ nguyên; bên dưới, "trên f Hz" là chỉ lấy phần nhanh hơn f của thân và tay, ngón và mặt lấy trọn. Biên độ là bên trong clip.
+
+| | Body | Hand | Hình học / bộ đọc | Biên độ T / P | Cử động cổ tay / ngón | Cách người thật, tay / ngón (cm) | FGD hai bộ chấm |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Bản ước lượng | 4,478 | 6,136 | 31,6 / 32,0 | 0,48 / 0,47 | 0,41 / 0,56 | 4,93 / 1,74 | 273,7 / 249,9 |
+| Vận chuyển hết | 5,521 | 7,166 | 35,3 / 36,0 | | | | **24,1 / 18,5** |
+| Trên 0,5 Hz | 4,767 | 6,671 | 36,6 / 37,4 | 0,76 / 0,80 | 0,87 / 1,01 | 3,03 / 0,37 | 41,0 / 32,8 |
+| **Trên 1 Hz** | 4,616 | 6,541 | 37,5 / 37,7 | 0,65 / 0,68 | 0,71 / 1,01 | 3,80 / 0,37 | 53,7 / 44,0 |
+| Trên 2 Hz | 4,526 | 6,436 | 37,8 / 37,9 | 0,56 / 0,56 | 0,53 / 1,01 | 4,42 / 0,38 | 77,1 / 64,2 |
+| **Trên 1 Hz, hỏi rõ hơn thường lệ 1,5** | **4,625** | **6,541** | **38,7 / 40,3** | 0,68 / 0,70 | 0,75 / 1,01 | 3,60 / 0,37 | **49,4 / 40,2** |
+| Trên 0,5 Hz, hỏi rõ hơn thường lệ 1,5 | 4,765 | 6,668 | 37,8 / 39,0 | 0,76 / 0,79 | 0,88 / 1,01 | 2,95 / 0,37 | 39,4 / 31,5 |
+| *Đối chứng được nhìn bản ước lượng*: hết | 5,731 | 7,593 | **16,4 / 17,4** | | | | |
+| *Đối chứng*, trên 1 Hz | 4,543 | 6,540 | **22,2 / 22,6** | | | | 96,0 / 80,1 |
+| Phê bình 0,5 (`form1c_s1`) | 4,705 | 6,469 | 36,7 / 37,4 | 0,77 / 0,77 | 0,78 / 0,96 | 2,83 / 0,79 | 108,2 / 89,0 |
+| SignNMFlow (train lại) | 5,173 | 6,980 | 23,4 / 24,6 | 0,79 / 0,78 | 0,74 / 0,95 | 2,63 / 0,68 | 51,2 / 40,3 |
+| MaDiS | 5,186 | 6,942 | 18,0 / 17,3 | 0,67 / 0,65 | 0,59 / 0,84 | 3,06 / 0,80 | 101,5 / 82,7 |
+
+- **Cơ chế đúng.** Cùng dữ liệu, cùng điểm đầu, cùng mạng, chỉ khác "được nhìn bản ước lượng": nội dung 37,5 → 22,2 ở mốc 1 Hz, 35,3 → 16,4 khi lấy trọn. Flow được nhìn thì rút mẫu và làm mất ký hiệu; flow không được nhìn thì *thêm* 6 điểm so với bản ước lượng, vì động tác nhỏ được trả lại cỡ thật nên đọc ra được.
+- **Bản đầu tiên hơn cả MaDiS và SignNMFlow ở mọi cột chính cùng lúc trên PHOENIX** (Body, Hand, nội dung, FGD), không rút ngắn clip. Còn kém ở biên độ cánh tay (0,68 / 0,70 so với 0,79 / 0,78 của SignNMFlow) và khoảng cách cánh tay tới người thật.
+- **So với quy tắc:** ở 1 Hz Body thấp hơn, FGD thấp hơn hẳn, nội dung cao hơn; Hand cao hơn 0,07 nên câu chữ của quy tắc chưa đạt. Ở 2 Hz đạt cả Body, Hand, FGD, nội dung nhưng biên độ 0,56 < 0,70.
+- **Ngón tay phải lấy trọn** (`audit/bands.py`, tay luôn lấy trên 1 Hz): không vận chuyển ngón 6,332, FGD 183,9; ngón trên 0,5 Hz 6,428, FGD 114,7; trọn 6,541, FGD 53,7. Trung bình của các hình tay là bàn tay nửa khép không ai dùng, và đó là phần *chậm* của ngón. Giá 0,2 Hand.
+- **Hai đầu clip** nay đúng như người thật: cổ tay phải ở khung đầu / cuối −15,6 / −16,2 cm (người thật −17,0 / −17,3; `residual` −31,8 / −24,4).
+- Không cần chia fold để làm cặp học: bản ước lượng cử động trên clip train bằng trên validation (PHOENIX 0,37 0,48 0,48 0,51 so với 0,37 0,49 0,48 0,53 theo bốn luồng; CSL 0,40 0,78 0,66 0,76 so với 0,39 0,78 0,66 0,76).
+
+**Vòng 70, CSL (14:56).** Bộ ước lượng `form1` (có số hạng cỡ), 9.000 clip train, mọi thứ khác giữ nguyên:
+
+| | Body | Hand | Hình học / bộ đọc | Biên độ cả clip T / P | FGD hai bộ chấm |
+|---|---:|---:|---:|---:|---:|
+| Bản ước lượng | 5,274 | 6,830 | 43,5 / 43,4 | 0,93 / 0,93 | 38,9 / 32,3 |
+| Vận chuyển hết | 6,137 | 7,590 | 43,6 / 43,8 | 0,99 / 0,99 | 6,9 / 5,4 |
+| Trên 0,5 Hz | 5,529 | 7,223 | 44,1 / 44,4 | 0,95 / 0,93 | 9,8 / 7,9 |
+| **Trên 1 Hz** | **5,392** | **7,102** | **44,5 / 44,6** | 0,94 / 0,92 | **12,5 / 10,2** |
+| Phê bình 0,5 | 5,422 | 7,115 | 44,3 / 44,3 | 0,94 / 0,89 | 19,6 / 15,8 |
+| Trộn một nửa phê bình | 5,276 | 6,905 | 44,6 / 44,1 | 0,93 / 0,89 | 25,3 / 21,0 |
+| SignNMFlow (train lại) | 5,719 | 7,381 | 33,2 / 33,4 | 0,95 / 0,88 | 13,4 / 11,1 |
+
+- Ở 1 Hz hơn phê bình 0,5 ở cả ba phía, và hơn SignNMFlow ở mọi cột. **Quyết định: vận chuyển thay mạng phê bình trong công thức chung**, mốc 1 Hz cho thân và tay, ngón và mặt lấy trọn, cho cả ba bộ. Mạng phê bình ở lại làm hàng so sánh trên đường DTW–độ giống người.
+- Sửa một câu đã viết ở tài liệu: pha 1 của `form1` **không** phải PMRF, vì flow của nó được nhìn bản phác. Chỉ bước vận chuyển này mới là PMRF.
+
+## Vòng 71. Công thức mới từ đầu tới cuối: một mạng chỉ ước lượng, một flow chỉ vận chuyển (viết 27/12, 15:10, trước khi có số)
+
+**Vì sao.** Nếu độ giống người là việc của bước vận chuyển thì mạng ước lượng không cần ODE nào bên trong: một lượt Qwen cho ra bản phác, loss DTW dạy thẳng bản phác. Bớt được sáu bước ODE, phản hồi 3D và mạng phê bình.
+**Các lượt chạy.** `--cascade draft`, pha 2 học tới khi loss trên 256 clip để riêng thôi giảm (lô 32); `transport.py`; hỏi ký hiệu ở mức `signed` = độ chắc trung bình của chính ký hiệu đó ở những chỗ nó *thật sự được ký* (z > 2). Kế hoạch đã quyết là sẽ ký từ đó, nên hỏi như lúc nó được ký; không có con số nào chọn riêng cho từng bộ. PHOENIX và CSL đi tiếp từ pha 1 đã có, How2Sign làm từ đầu.
+**Quy tắc.**
+1. *Bỏ flow khỏi mạng ước lượng* nếu trên PHOENIX `draft_s1` không kém `form1e_s1` (4,478 / 6,136; 31,6 / 32,0) quá 0,03 ở mỗi cột và nội dung không thấp hơn quá 1 điểm.
+2. *Mức `signed`* dùng cho cả ba bộ nếu so với "như thường" Body và Hand tăng ≤ 0,05 và nội dung không giảm (How2Sign: Uni-Sign tăng).
+3. *Hàng chính* (sau vận chuyển, mốc 1 Hz) phải thấp hơn MaDiS và SignNMFlow ở Body, Hand và có nội dung cao hơn trên cả ba bộ; FGD thấp hơn trên PHOENIX và CSL. Mức cần có trên validation để ngang SEEL sau độ dời validation → test thường thấy: PHOENIX 4,68 / 6,54, CSL 5,23 / 7,00, How2Sign 5,50 / 8,88.
+
