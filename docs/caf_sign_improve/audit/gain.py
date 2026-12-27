@@ -18,13 +18,14 @@ p, S = [f[str(i)] for i in range(len(f.files))], kit.Scorer(c)
 
 
 def enlarged(x, g, hz):
+    x = kit.angles(S.fk, x)
     y = x.copy()
     for j in range(10):
         q = R.from_rotvec(x[:, 3 * j : 3 * j + 3])
         v = (q.mean().inv() * q).as_rotvec()  # way from the mean of the clip
         w = slower(torch.from_numpy(v[None].astype(np.float32)), torch.ones(1, len(v)), hz)[0].numpy() if hz else v
         y[:, 3 * j : 3 * j + 3] = (q.mean() * R.from_rotvec(v + (g - 1) * w)).as_rotvec()
-    return y.astype(np.float32)
+    return kit.numbers(S.fk, y)
 
 
 for a in asks:

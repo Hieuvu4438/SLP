@@ -31,6 +31,31 @@ def joints(fk, x):
     return j[..., BODY76, :] - j[..., :1, :], hands
 
 
+def angles(fk, x):
+    """stored poses [T,133], which are normalised numbers -> true axis-angle of 41 joints (neck to fingertips, jaw), 10 numbers of the
+    face. Only these may be turned as rotations"""
+    a = np.asarray(x, np.float64) * fk.std.cpu().numpy() + fk.mean.cpu().numpy()
+    a[:, :123] += fk.pose_mean41.cpu().numpy().reshape(-1)
+    return a
+
+
+def numbers(fk, a):
+    """the way back"""
+    a = np.array(a, np.float64)
+    a[:, :123] -= fk.pose_mean41.cpu().numpy().reshape(-1)
+    return ((a - fk.mean.cpu().numpy()) / fk.std.cpu().numpy()).astype(np.float32)
+
+
+def between(fk, x, y, w):
+    """w of the way from x to y, every joint along the shortest rotation, the face in its numbers"""
+    from scipy.spatial.transform import Rotation as R
+
+    a, b = angles(fk, x), angles(fk, y)
+    p, q = (R.from_rotvec(z[:, :123].reshape(-1, 3)) for z in (a, b))
+    turned = (p * R.from_rotvec(w * (p.inv() * q).as_rotvec())).as_rotvec().reshape(len(a), 123)
+    return numbers(fk, np.concatenate([turned, (1 - w) * a[:, 123:] + w * b[:, 123:]], 1))
+
+
 def _body76():
     from slp.evaluation.smplx_fk import UPPER_BODY_IDX
 

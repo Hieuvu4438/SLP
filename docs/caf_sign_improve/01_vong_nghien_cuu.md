@@ -2684,9 +2684,9 @@ Phần đắt là *cử động chậm* (đưa tay từ vùng này sang vùng kh
 
 | Bản | Body | Hand | Hình học / bộ đọc | FGD (hai bộ chấm của ta) | SiCLIP-Fréchet |
 |---|---:|---:|---:|---:|---:|
-| trộn thẳng α = 0,3 | 4,660 | 6,397 | 39,4 / 39,9 | 124,6 / 103,4 | 95,5 |
-| trộn thẳng α = 0,5 | 4,864 | 6,564 | 38,3 / 39,0 | 83,2 / 68,5 | 60,5 |
-| trộn thẳng α = 0,7 | 5,162 | 6,828 | 35,4 / 36,2 | 59,5 / 48,7 | 34,5 |
+| trộn thẳng α = 0,3 | 4,637 | 6,361 | 41,9 / 41,4 | 125,9 / 103,6 | đang đo |
+| trộn thẳng α = 0,5 | 4,821 | 6,494 | 41,8 / 41,5 | 79,3 / 64,2 | đang đo |
+| trộn thẳng α = 0,7 | 5,080 | 6,703 | 40,9 / 40,4 | 45,4 / 35,8 | đang đo |
 | **giữ dưới 1 Hz** | 4,570 | 6,452 | 38,9 / – | 57,3 / 46,5 | – |
 | **giữ dưới 0,7 Hz** | 4,632 | 6,533 | 39,8 / 39,6 | 46,0 / 36,5 | 29,8 |
 | **giữ dưới 0,5 Hz** | 4,702 | 6,618 | 40,1 / 39,8 | 40,4 / 31,6 | 26,7 |
@@ -2694,7 +2694,9 @@ Phần đắt là *cử động chậm* (đưa tay từ vùng này sang vùng kh
 | **chỉ giữ tư thế trung bình** | 5,290 | 7,032 | 37,6 / 37,9 | 27,7 / 21,2 | 17,5 |
 | *SignNMFlow* | *5,173* | *6,980* | *23,4 / 24,6* | *51,2 / 40,3* | *20,9* |
 
-Ở cùng DTW, giữ theo tần số cho khoảng cách tới người thật bằng nửa cách trộn thẳng (4,63 / 6,53 → 46 so với 4,86 / 6,56 → 83), theo cả ba bộ chấm. Lý do: đường thẳng chỉ tối ưu cho sai số bình phương *tính đều trên mọi dải*. Ở đây cái giá nằm ở phần chậm, còn cái làm chuyển động giống người nằm ở phần nhanh và ở ngón tay, nên chở trọn phần nhanh tốt hơn chở một nửa của tất cả. Trộn thẳng còn làm nhòe ký hiệu (nội dung 39,9 → 36,2) vì nó cộng hai tư thế khác nhau.
+Ở cùng khoảng cách tới người thật (FGD 45–46), giữ theo tần số thấp hơn trộn thẳng 0,45 Body và 0,17 Hand (4,632 / 6,533 so với 5,080 / 6,703). Lý do: đường thẳng chỉ tối ưu khi độ giống người cũng được đo bằng chính sai số bình phương, *đều trên mọi dải*. Ở đây cái giá nằm ở phần chậm, còn cái làm chuyển động giống người nằm ở phần nhanh và ở ngón tay, nên chở trọn phần nhanh tốt hơn chở một nửa của tất cả. Ngược lại, trộn thẳng giữ nội dung tốt hơn một chút (41–42 so với 39–40).
+
+**Đính chính (19:05).** Bảng đầu tiên của vòng này (18:51) sai ở ba dòng trộn thẳng: tư thế lưu trên đĩa là số *đã chuẩn hóa*, còn `straight_mix.py` coi chúng là góc quay. Đã đổi sang góc thật (`kit.angles`, `kit.numbers`, `kit.between`) và chạy lại. Câu "trộn thẳng làm nhòe ký hiệu" là do lỗi đó, bỏ. Bốn script cũ có cùng lỗi: `mix.py` (vòng 8), `reward.py` (chẩn đoán 25/12), `average.py` (vòng 45b), `gain.py`; đang chạy lại từng cái, kết quả ghi ở vòng 79.
 
 **Phần chậm của nhóm khớp nào đáng giữ?** (bắt đầu từ bản không giữ gì, giữ thêm phần dưới 0,7 Hz của từng nhóm)
 

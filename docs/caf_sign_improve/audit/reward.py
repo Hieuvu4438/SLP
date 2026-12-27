@@ -27,13 +27,13 @@ ids = np.random.default_rng(0).permutation(sorted(other))[:n].tolist()
 
 
 def scaled(x, s):
-    z = np.array(x, np.float32)
+    z = kit.angles(fk, x)
     for k in range(40):
         q = R.from_rotvec(z[:, 3 * k : 3 * k + 3])
         m = q.mean()
         z[:, 3 * k : 3 * k + 3] = (m * R.from_rotvec(s * (m.inv() * q).as_rotvec())).as_rotvec()
     z[:, 120:] = z[:, 120:].mean(0) + s * (z[:, 120:] - z[:, 120:].mean(0))
-    return z
+    return kit.numbers(fk, z)
 
 
 @torch.no_grad()

@@ -20,11 +20,11 @@ for n in names:
 
 
 def mean(xs):
-    t = len(xs[0])
+    t, xs = len(xs[0]), [kit.angles(S.fk, x) for x in xs]
     M = np.mean([Rotation.from_rotvec(x[:, :123].reshape(-1, 3)).as_matrix() for x in xs], 0)
     u, _, v = np.linalg.svd(M)
     u[:, :, -1] *= np.sign(np.linalg.det(u @ v))[:, None]
-    return np.concatenate([Rotation.from_matrix(u @ v).as_rotvec().reshape(t, -1), np.mean([x[:, 123:] for x in xs], 0)], 1).astype(np.float32)
+    return kit.numbers(S.fk, np.concatenate([Rotation.from_matrix(u @ v).as_rotvec().reshape(t, -1), np.mean([x[:, 123:] for x in xs], 0)], 1))
 
 
 R, L = [], []
