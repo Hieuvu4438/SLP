@@ -67,6 +67,6 @@ method:
     cut: law                   # probability above which a hand is shown as out of sight: law = so that this is as frequent as in real clips; null = mix by probability
     steps: 25                  # of the transport; 0 = the rendering as it is
     hold: 0.7                  # Hz: slower movement of trunk and arms stays as rendered; null = all is transported
-    meet: [0.12, 0.22]         # but not where the wrists come closer than this (metres: wholly, not at all): hands that meet in different places never meet in the mean; null = off
+    meet: null                 # ablation: [0.12, 0.22] = not where the wrists come closer than this (metres: wholly free, not at all). It finds a few more meetings on PHOENIX and too many on CSL-Daily
     seed: 0
     batch: 32
