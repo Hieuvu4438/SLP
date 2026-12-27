@@ -2664,7 +2664,7 @@ Phần đắt là *cử động chậm* (đưa tay từ vùng này sang vùng kh
 **Phép thử.** PHOENIX, hạt giống 1, mọi thứ như `draft53_s1`, chỉ đổi loss pha 2; rồi vận chuyển và chấm như nhau. Đo thêm độ duỗi ngón (`audit/curl.py`) trước và sau vận chuyển.
 **Quy tắc.** Đổi sang `protocol` nếu cả hệ ở 0,7 Hz có Body + Hand thấp hơn ít nhất 0,05 so với `draft53_s1` cùng cách vận chuyển, nội dung không thấp hơn quá 1 điểm, FGD không cao hơn quá 3, và độ duỗi ngón sau vận chuyển trong khoảng 97–103 % người thật. Đạt thì lặp lại trên CSL từ cùng pha 1.
 
-## Vòng 75. Lịch học tự tìm độ dài (viết 27/12, 18:30, trước khi chạy)
+## Vòng 75. Lịch học tự tìm độ dài (viết 27/12, 18:24, trước khi chạy)
 
 **Quan sát trên How2Sign (`draft53`, pha 1, 256 clip để riêng).** Suốt 3 lượt đầu, loss của bản ước lượng bằng đúng loss của dáng ký hiệu đã trải (0,9106 và 0,9106 ở bước 2.160): mô hình ngôn ngữ chưa thêm được gì. Nó chỉ bắt đầu học khi tốc độ học đã giảm (0,9063 ở bước 3.360, 0,9000 ở bước 4.560, dáng 0,9080), và loss để riêng còn đang giảm lúc pha 1 kết thúc. PHOENIX thì thuộc lòng sau 3,5 lượt, CSL sau 4. "5 + 3 lượt cho mọi bộ" vì vậy ngắn với How2Sign và dài với PHOENIX.
 **Lỗi nhỏ đã sửa cùng lúc.** Ở pha 1, bước tốt nhất được chọn bằng tổng mọi loss, trong đó loss độ dài clip dao động ±0,01, lớn hơn mức chênh cần nhìn (0,002). PHOENIX vì vậy chọn bước 555 thay vì 777. Từ nay cả hai pha chỉ so loss của chuyển động.
@@ -2672,8 +2672,40 @@ Phần đắt là *cử động chậm* (đưa tay từ vùng này sang vùng kh
 **Phép thử.** PHOENIX, hạt giống 1, mọi thứ khác như `draft53_s1`, nhìn clip để riêng mỗi phần tư lượt.
 **Quy tắc.** Dùng nếu trên PHOENIX không kém `draft53_s1` quá 0,02 ở tổng Body + Hand và quá 1 điểm nội dung, *và* trên How2Sign sai số để riêng của pha 2 thấp hơn bản 5 + 3 lượt ít nhất 0,3 %. Nếu PHOENIX kém hơn thì bỏ, giữ 5 + 3 lượt và chịu phần thiệt trên How2Sign.
 
-## Vòng 76. Tốc độ học của mô hình ngôn ngữ có quá cao không? (viết 27/12, 18:35, trước khi chạy)
+## Vòng 76. Tốc độ học của mô hình ngôn ngữ có quá cao không? (viết 27/12, 18:25, trước khi chạy)
 
 **Vì sao.** Trên How2Sign phần sửa của Qwen có đóng góp ở 500 bước đầu, tắt hẳn từ bước 960 tới 3.000, rồi sống lại khi tốc độ học của nó xuống khoảng 3e-5 (đỉnh là 9e-5, lấy từ V23, chưa từng kiểm trong công thức này). Tín hiệu từ câu trên How2Sign rất yếu (dáng ký hiệu giải thích 9 % phương sai, cả câu thêm 1 %), nên với bước học lớn nhiễu của gradient lấn át.
 **Phép thử, chỉ pha 1** (loss để riêng của bản ước lượng, chưa cần DTW): Qwen 3e-5 thay cho 9e-5, các phần khác giữ 3e-4, 5 lượt, cùng hạt giống. PHOENIX so với 0,9315 (tốt nhất, bước 777); How2Sign so với 0,8994.
 **Quy tắc.** Dùng 3e-5 cho cả ba bộ nếu How2Sign thấp hơn ít nhất 0,002 và PHOENIX không cao hơn quá 0,001. Sau đó mới chạy lại cả công thức.
+
+## Vòng 77. Nút chỉnh: mốc Hz so với đường trộn thẳng của lý thuyết (đối chứng, CPU, 27/12 18:28–18:50; không có quy tắc viết trước)
+
+**Câu hỏi.** Với sai số bình phương, [Freirich và cộng sự](https://arxiv.org/abs/2107.02555) chứng minh rằng đường tốt nhất từ bản chính xác tới bản giống thật là đoạn thẳng nối bản ước lượng với bản vận chuyển của nó. Ta không đi đường đó mà giữ phần chậm, chở phần nhanh. Phải chỉ ra là cách này hơn. `audit/straight_mix.py`: mỗi khớp quay đi một phần α của góc giữa hai bản (`draft_s1`, PHOENIX).
+
+| Bản | Body | Hand | Hình học / bộ đọc | FGD (hai bộ chấm của ta) | SiCLIP-Fréchet |
+|---|---:|---:|---:|---:|---:|
+| trộn thẳng α = 0,3 | 4,660 | 6,397 | 39,4 / 39,9 | 124,6 / 103,4 | 95,5 |
+| trộn thẳng α = 0,5 | 4,864 | 6,564 | 38,3 / 39,0 | 83,2 / 68,5 | 60,5 |
+| trộn thẳng α = 0,7 | 5,162 | 6,828 | 35,4 / 36,2 | 59,5 / 48,7 | 34,5 |
+| **giữ dưới 1 Hz** | 4,570 | 6,452 | 38,9 / – | 57,3 / 46,5 | – |
+| **giữ dưới 0,7 Hz** | 4,632 | 6,533 | 39,8 / 39,6 | 46,0 / 36,5 | 29,8 |
+| **giữ dưới 0,5 Hz** | 4,702 | 6,618 | 40,1 / 39,8 | 40,4 / 31,6 | 26,7 |
+| **giữ dưới 0,25 Hz** | 4,888 | 6,785 | 38,7 / 39,1 | 33,0 / 25,4 | đang đo |
+| *SignNMFlow* | *5,173* | *6,980* | *23,4 / 24,6* | *51,2 / 40,3* | *20,9* |
+
+Ở cùng DTW, giữ theo tần số cho khoảng cách tới người thật bằng nửa cách trộn thẳng (4,63 / 6,53 → 46 so với 4,86 / 6,56 → 83), theo cả ba bộ chấm. Lý do: đường thẳng chỉ tối ưu cho sai số bình phương *tính đều trên mọi dải*. Ở đây cái giá nằm ở phần chậm, còn cái làm chuyển động giống người nằm ở phần nhanh và ở ngón tay, nên chở trọn phần nhanh tốt hơn chở một nửa của tất cả. Trộn thẳng còn làm nhòe ký hiệu (nội dung 39,9 → 36,2) vì nó cộng hai tư thế khác nhau.
+
+**Phần chậm của nhóm khớp nào đáng giữ?** (bắt đầu từ bản không giữ gì, giữ thêm phần dưới 0,7 Hz của từng nhóm)
+
+| Giữ phần chậm của | Body | Hand | FGD | FGD mất cho mỗi đơn vị Body + Hand lấy lại |
+|---|---:|---:|---:|---:|
+| không nhóm nào | 5,584 | 7,158 | 23,6 | – |
+| cổ, vai đòn, đầu | 5,094 | 7,086 | 26,7 | 5,5 |
+| vai, khuỷu | 5,096 | 7,010 | 34,4 | 17 |
+| cổ tay | 5,584 | 7,008 | 31,7 | 54 (18,6 khi đã giữ hai nhóm trên) |
+| cả ba (bản đang dùng) | 4,632 | 6,533 | 46,0 | 14 |
+| *so sánh: nâng mốc 0,7 → 1 Hz* | *4,570* | *6,452* | *57,3* | *79* |
+
+Giữ phần chậm của cả ba nhóm đều rẻ hơn 4–14 lần so với nâng mốc. Thiết kế hiện tại đứng vững, không thêm nút nào.
+
+**SiCLIP nhìn thấy gì.** Trả ngón tay về bản ước lượng: 149,8, bằng chính bản ước lượng (150,2). Trả vai và khuỷu: 29,8, không đổi. Vậy bộ chấm ngoài này gần như chỉ nhìn ngón tay và phần chậm của tay; nó không thấy cử động nhanh của cánh tay.
