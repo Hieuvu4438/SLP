@@ -15,7 +15,7 @@ from common import load, split
 
 from methods.articulator_flow.infer import Generator
 
-bands = [a[5:].split(",") for a in sys.argv[1:] if a.startswith("slow=")]  # networks with a transport: borders in Hz of trunk + arms/fingers/face, "1/1/0,0.5/0.5/0,x"; x = the estimate itself; default: as stored
+bands = [a[5:].split(",") for a in sys.argv[1:] if a.startswith("slow=")]  # networks with a transport: borders in Hz of trunk + arms/fingers/face, "1/1/0,0.5/0.5/0h,x"; h = the slow part of trunk and arms is held on the whole way; x = the estimate itself; default: as stored
 ask = [a[5:] for a in sys.argv[1:] if a.startswith("sure=")]  # how clear the signs should be, for networks that know evidence: 3 | usual | least2 | none
 c, run, kind = ([a for a in sys.argv[1:] if not a.startswith(("sure=", "slow=")) and a not in ("calm", "ownlength")] + ["own"])[:3]
 va = split(c)
@@ -55,7 +55,7 @@ free = [len(free[i]) for i in range(len(va.inputs))]
 name = f"anchor_{run}" + ("" if kind == "own" else f"_{kind}") + (f"_{ask[0]}" if ask else "") + ("_ownlength" if "ownlength" in sys.argv else "")
 real, s = sum(map(len, va.targets)), kit.Scorer(c)
 for band in bands[0] if bands else [None]:
-    how = {} if band is None else dict(carried=False) if band == "x" else dict(slow=tuple(map(float, band.split("/"))))
+    how = {} if band is None else dict(carried=False) if band == "x" else dict(slow=tuple(map(float, band.rstrip("h").split("/"))), hold=band.endswith("h"))
     p = g(va.inputs, plans, frames=None if "ownlength" in sys.argv else free, **who, **how)
     this = name + ("" if band is None else "_estimate" if band == "x" else f"_b{band.replace('/', '-')}")
     print(f"total length against the real clips {sum(map(len, p)) / real:.3f} (V23 {sum(free) / real:.3f})", flush=True)
