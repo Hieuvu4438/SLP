@@ -577,3 +577,55 @@ Nhìn đường cổ tay của `form1` trên PHOENIX thì thấy clip nào cũng
 ### đ) Đích học của pha 1 bị nhoè
 
 V23 làm clip train nhanh chậm ±8 % bằng cách nội suy latent giữa các token kề nhau. Khoảng 3/4 số clip bị đổi; độ trải trong clip chỉ còn 87–91 % (CSL) và 82–87 % (PHOENIX); mạng nhỏ phân biệt được đích nhoè với đích thật (AUC 74 và 79; `audit/blur.py`). `--speed 0` tắt việc này. **Nhận** (vòng 65): trên clip để riêng của CSL, loss flow 0,371 → 0,3645, bản phác 0,646 → 0,644.
+
+## 3.13 Tách "đúng" và "giống người": một mạng ước lượng, một flow vận chuyển (27/12, vòng 70–72, validation, 1 seed)
+
+Kiến trúc: docs/02, mục 2.9. Mọi điểm chấm ở độ dài clip tự nhiên (tỉ số độ dài: PHOENIX 1,015, CSL 0,969). FGD: khoảng cách Fréchet tới chuyển động thật trong đặc trưng của hai bộ nhận dạng đóng băng; thấp là tốt.
+
+### a) Flow có điều kiện làm mất ký hiệu, flow mù thì không
+
+Cùng mạng ước lượng đóng băng (`form1e`, PHOENIX), cùng dữ liệu, cùng mạng flow; khác đúng một điều là flow có được thấy bản ước lượng hay không.
+
+| | Body | Hand | Hình học / bộ đọc % | FGD hai bộ chấm |
+|---|---:|---:|---:|---:|
+| Bản ước lượng | 4,478 | 6,136 | 31,6 / 32,0 | 273,7 / 249,9 |
+| Flow mù, vận chuyển hết | 5,521 | 7,166 | 35,3 / 36,0 | 24,1 / 18,5 |
+| **Flow được thấy bản ước lượng**, vận chuyển hết | 5,731 | 7,593 | **16,4 / 17,4** | 58,9 / 47,2 |
+| Flow mù, trên 1 Hz | 4,616 | 6,541 | 37,5 / 37,7 | 53,7 / 44,0 |
+| **Flow được thấy bản ước lượng**, trên 1 Hz | 4,543 | 6,540 | **22,2 / 22,6** | 96,0 / 80,1 |
+
+Được thấy bản ước lượng thì flow học *lấy mẫu*: vẽ ra một chuyển động khác cũng hợp với bản ước lượng, và ký hiệu mất gần một nửa. Không được thấy gì thì nó chỉ học được đường ngắn tới chuyển động thật, và ký hiệu còn nguyên. Chú ý hàng cuối: DTW của nó *không xấu hơn*, chỉ thước nội dung mới thấy ký hiệu đã mất. Vì vậy bảng nào cũng phải có cột nội dung.
+
+### b) Cả hệ so với các hệ khác
+
+| | Body | Hand | Hình học / bộ đọc % | FGD hai bộ chấm |
+|---|---:|---:|---:|---:|
+| **PHOENIX** | | | | |
+| MaDiS | 5,186 | 6,942 | 18,0 / 17,3 | 101,5 / 82,7 |
+| SignNMFlow (train lại) | 5,173 | 6,980 | 23,4 / 24,6 | 51,2 / 40,3 |
+| `residual` (đã báo cáo) | 4,680 | 6,134 | 39,4 / 39,2 | 170,2 / 140,2 |
+| `residual` + vận chuyển trên 2 Hz, không học lại mạng | 4,679 | 6,373 | 40,4 / 40,4 | 62,6 / 50,3 |
+| **`draft` + vận chuyển, 0,7 Hz** | **4,632** | **6,533** | **39,8 / 39,6** | **46,0 / 36,5** |
+| **CSL** | | | | |
+| MaDiS | 5,781 | 7,650 | 14,6 / 15,0 | 44,1 / 37,4 |
+| SignNMFlow (train lại) | 5,719 | 7,381 | 33,2 / 33,4 | 13,4 / 11,1 |
+| `residual` (đã báo cáo) | 5,265 | 6,774 | 45,2 / 45,1 | 46,0 / 38,5 |
+| `form1` + phê bình 0,5 | 5,422 | 7,115 | 44,3 / 44,3 | 19,6 / 15,8 |
+| **`draft` + vận chuyển, 0,7 Hz** | **5,355** | **7,067** | **45,7 / 45,8** | **12,7 / 10,4** |
+
+- **Trên cả hai bộ, bản mới hơn MaDiS và SignNMFlow ở mọi cột cùng lúc**: Body, Hand, nội dung, và độ giống người. Trước đây ta thắng DTW nhưng xa người thật nhất.
+- So với SEEL chỉ ước lượng được, vì bài đó chỉ in số test. Theo độ dời validation → test thường thấy, mức ngang SEEL trên validation là 4,68 / 6,54 (PHOENIX) và 5,23 / 7,00 (CSL). PHOENIX đã qua, CSL còn thiếu 0,12 Body và 0,07 Hand.
+- *Còn kém:* biên độ cổ tay bên trong clip 0,69 / 0,73 lần người thật trên PHOENIX (SignNMFlow 0,78 / 0,79).
+- *Chưa biết:* How2Sign (đang học); dao động giữa các seed.
+
+### c) Những gì đã thử quanh bước vận chuyển
+
+| Câu hỏi | Trả lời |
+|---|---|
+| Có cần flow *bên trong* mạng ước lượng không? | Không. Cả hệ chênh không quá 0,025 ở mỗi cột DTW trên hai bộ; nội dung bằng hoặc cao hơn khi bỏ. Riêng bộ ước lượng thì flow giúp Hand 0,14 trên PHOENIX, nhưng phần đó mất khi ngón tay được vận chuyển |
+| Ngón tay có thể giữ phần chậm như cánh tay không? | Không. FGD 184 nếu không vận chuyển ngón, 115 nếu giữ phần dưới 0,5 Hz, 54 nếu vận chuyển trọn. Trung bình của các hình tay là bàn tay nửa khép không ai dùng |
+| Giữ phần chậm trên cả đường hay chỉ ở cuối? | Trên cả đường: rẻ hơn 0,01–0,04 ở cùng FGD, trên cả hai bộ |
+| Ít nhiễu hơn ở điểm đầu (0,1 thay vì 0,3)? | Không hơn, chỉ trượt dọc đường cong |
+| Mức nhiễu thứ hai trong lúc học flow? | Không có tác dụng, đã bỏ khỏi mã |
+| Flow có đi đường ngắn nhất không? | Chưa. Bình phương quãng đường dài hơn cận dưới lý thuyết 30–55 % (`audit/way_length.py`) |
+

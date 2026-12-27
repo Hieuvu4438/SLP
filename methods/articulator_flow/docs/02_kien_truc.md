@@ -1,6 +1,6 @@
 # 2. Kiến trúc và cách train
 
-> **Đọc phần nào?** Công thức đang thử là mục **2.8** (`form1`), ghép người viết dáng của mục 2.7 với kiến trúc phác–hoàn thiện của mục 2.1–2.5. Mục 2.6 (`told`) là bước trước đó. Mục 2.7 mô tả bản chạy Qwen sáu lần, nay là một hàng ablation. Bản đã báo cáo và đã chấm test là `residual` ([`methods/sign_residual_flow/`](../../sign_residual_flow/README.md)).
+> **Đọc phần nào?** Công thức hiện tại là mục **2.9**: *viết dáng → ước lượng → vận chuyển*. Các mục trước là những bước dẫn tới nó và nay là hàng ablation: 2.1–2.5 (phác rồi flow có điều kiện), 2.6 (`told`), 2.8 (`form1`). Mục 2.7 mô tả bản chạy Qwen sáu lần, nay là một hàng ablation. Bản đã báo cáo và đã chấm test là `residual` ([`methods/sign_residual_flow/`](../../sign_residual_flow/README.md)).
 
 ## 2.1 Toàn cảnh
 
@@ -156,7 +156,7 @@ Về lý thuyết, nghiệm của loss này là trung bình có điều kiện `
 
 **Bắt đầu từ bản chung ba bộ.** Bản đó chưa có kênh cơ thể 3D; kênh này bắt đầu với tác dụng bằng 0 và học trong hai pha trên.
 
-## 2.8 Công thức đang thử: viết dáng, phác, hoàn thiện (`form1`)
+## 2.8 Bước trước của công thức hiện tại: viết dáng, phác, hoàn thiện (`form1`)
 
 > Viết 27/12/2026, 02:55; loss sửa lúc 03:56. Mã đã xong và có test; **chưa có điểm**. Quy tắc nhận: vòng 55 trong nhật ký, tóm tắt ở docs/05.
 
@@ -200,3 +200,58 @@ Hai số hạng đều ở đơn vị tự nhiên nên hệ số đặt là 1, c
 **Bắt đầu từ** checkpoint học chung ba bộ bằng flow matching (chặng 2 của V23), chưa thấy loss DTW hay phản hồi 3D nào. Bộ giải mã và codec lấy từ V23, đóng băng.
 
 **Ranh giới công bằng.** Lúc sinh chỉ có câu văn. Không có clip, latent hay độ dài thật nào được tra. Dáng ký hiệu do mạng tính ra từ tên, và mạng học trên tập train như mọi trọng số khác.
+
+## 2.9 Công thức hiện tại: viết dáng, ước lượng, vận chuyển (`draft` + `transport`)
+
+> Viết 27/12/2026, 17:00. Số liệu ở nhật ký, vòng 70–72. Bảng tổng hợp vào docs/03 khi có đủ ba bộ.
+
+```
+Câu văn ──► dãy ký hiệu
+  │            │
+  │            ├──► ① NGƯỜI VIẾT DÁNG: tên + độ rõ z ──► dáng thường gặp, 6 nhịp × 128 số
+  ▼            ▼                                              │ trải theo độ dài từng ký hiệu
+② Qwen đọc [câu | dãy] ──► độ dài clip, độ dài từng ký hiệu ──┤
+                                                              ▼
+③ Qwen, MỘT lần ─────────► BẢN ƯỚC LƯỢNG = dáng đã trải + phần sửa cho câu này
+                                                              │ + nhiễu 0,3
+                                                              ▼
+④ FLOW VẬN CHUYỂN (bốn luồng, 16 bước): chỉ thấy trạng thái của chính nó trong ±8 token
+     ▲   không thấy: câu, dãy ký hiệu, bản ước lượng          │
+     └── sau mỗi bước, phần chậm hơn 0,7 Hz của thân + tay ◄──┤
+         được đặt lại theo bản ước lượng                      ▼
+⑤ Bộ giải mã ──► SMPL-X 133 số mỗi khung
+```
+
+**Ý chính.** Một mạng không thể vừa đúng vừa sống động. Học theo sai số thì nó cho ra *trung bình* của mọi chuyển động câu đó có thể có: đúng ký hiệu, nhưng nhỏ và mượt. Học để *lấy mẫu* một chuyển động thì sai số bình phương gấp đôi, và ký hiệu mất gần một nửa (đo được, đối chứng ở dưới). Nên tách thành hai việc: mạng ③ chỉ lo đúng, flow ④ chỉ lo giống người.
+
+**Vì sao flow ④ không làm mất ký hiệu.** Nó không được biết mình đang ký câu nào, nên không thể vẽ ra một chuyển động khác cho câu đó. Thứ duy nhất nó học được là đường ngắn từ "chuyển động bị làm mờ" tới "chuyển động thật" quanh chỗ nó đang đứng.
+
+| Phần | Việc | Đối chứng |
+|---|---|---|
+| ① Người viết dáng | Ký hiệu trông thế nào. Hỏi ở mức `signed`: độ chắc trung bình của chính tên đó ở những chỗ nó thật sự được ký (z > 2), tên hiếm dựa vào trung bình chung | Hỏi "như thường": nội dung thấp hơn 2–5 điểm (vòng 71) |
+| ③ Ước lượng một lần | Một lượt Qwen, không ODE, không phản hồi 3D, không mạng phê bình | Bản có flow bên trong: cả hệ như nhau, nội dung bằng hoặc thấp hơn (vòng 71) |
+| ④ Vận chuyển mù | Trả lại độ lớn, nhịp và hình tay của người thật | Cùng flow nhưng được thấy bản ước lượng: nội dung 37,5 → 22,2 % (vòng 70) |
+| Mốc Hz | Phần chậm của tay là *tư thế và chỗ đứng của người ký*, câu không nói tới, nên giữ ở trung bình. Phần nhanh và ngón tay thì vận chuyển | Vận chuyển hết: Body +1,0 (vòng 70) |
+| Giữ phần chậm trên cả đường | Phần nhanh và bàn tay đi cùng phần chậm thật sự được dùng | Chỉ trộn ở cuối: đắt hơn 0,01–0,04 ở cùng độ giống người (vòng 71) |
+
+**Mạng của ④** (`transport.Carrier`): bốn luồng 32 số, rộng 384, sáu khối, mỗi khối có attention theo thời gian trong ±8 token (khoảng 1,3 giây mỗi bên), attention giữa bốn luồng cùng thời điểm, mạng truyền thẳng; điều khiển bằng thời điểm của flow. Đầu ra là vận tốc, khởi tạo bằng 0, nên lúc chưa học thì bản ước lượng giữ nguyên.
+
+**Train, ba chặng nối tiếp, cùng một lịch cho cả ba bộ**
+
+| Chặng | Độ dài | Lô | Loss |
+|---|---|---:|---|
+| 0. Người viết dáng học một mình (đang thử, vòng 72) | 3.000 bước | 64 | MSE giữa dáng đã trải và latent thật |
+| 1. Ước lượng trên latent | 5 lượt | 32 | MSE của bản ước lượng và của dáng; độ dài clip (Poisson) và độ dài từng ký hiệu |
+| 2. Ước lượng trên cơ thể 3D | 3 lượt | 32 | Sai số của bài toán, mỗi bàn tay chấm thêm một lần sau khi xoay hai lòng bàn tay trùng nhau; giữ các loss của chặng 1 |
+| 3. Vận chuyển | 4.000 bước | 64 | Flow matching từ bản ước lượng của mạng đã đóng băng tới clip thật, trên cùng dòng thời gian |
+
+Chặng 1 và 2 giữ bộ trọng số có loss thấp nhất trên khoảng 256 clip train để riêng cùng mọi clip của các câu đó. Chặng 2 chỉ so loss của chuyển động, không so loss độ dài clip.
+
+**Lúc sinh.** Hai lượt Qwen (đọc, ước lượng) và 31 lượt của mạng nhỏ ④. Chưa đo thời gian.
+
+**Núm duy nhất** của công thức là mốc Hz: hạ mốc thì giống người hơn và sai số lớn hơn, không phải học lại. Một con số dùng chung cho ba bộ, chọn trên validation. Mọi điểm đều chấm ở độ dài clip tự nhiên.
+
+**Ranh giới công bằng.** Như mục 2.8: lúc sinh chỉ có câu văn. Flow vận chuyển không tra kho chuyển động nào; nó là một mạng 22 triệu tham số học trên tập train.
+
+**Cái giá của tính mới.** Ước lượng rồi vận chuyển đã có cho ảnh (PMRF). Phần có thể nhận và phần không được nhận: docs/04, mục 4.14.
+
