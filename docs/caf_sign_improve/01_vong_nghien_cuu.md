@@ -2209,8 +2209,36 @@ Cùng pha 1 (`form1_a`), chỉ khác loss của pha 2; z như thường:
 - **Cái giá đúng là tăng theo bình phương:** nửa đường tốn 0,075 Hand, cả đường 0,285 (tỉ lệ 0,26; lý thuyết 0,25). Trọng số trộn thẳng dùng được làm nút chỉnh.
 - Nội dung tăng 0,6–1,1 điểm ở mọi mức trộn. **Chưa được quy cho mạng phê bình:** bản đó cũng được train thêm 500 bước với đích không nhoè. Đối chứng `form1_more` (đúng lượt ấy, thay mạng phê bình bằng số hạng cỡ) đang xếp hàng.
 - Trong lúc train, mạng phê bình chỉ còn thắng ở 64–66 % số thời điểm từ bước 300, trong khi mạng kiểm tra mới vẫn nhận ra 98 %. Vậy nó đã cân bằng với lực kéo của DTW, train lâu hơn không thêm gì.
-- Bước dài của ngón tay phải ở ranh giới token 0,59 → 0,96 trong khi bên trong token 0,65–0,73: khựng rõ hơn (`stitch.py`).
+- Khựng ở ranh giới token không đỡ: bước của ngón tay ở ranh giới so với bên trong là 1,30 lần (`form1`) và 1,38 lần (có phê bình). Bước nào cũng dài hơn, gần người thật hơn (`stitch.py`).
 
 **Quy tắc tiếp theo** (viết 09:18, trước khi có số của đối chứng): nếu `form1_more` cũng tăng nội dung ≥ 0,5 điểm, mạng phê bình không được tính công và chỉ còn là công cụ vẽ đường đánh đổi. Nếu không, thử một lần lực 2 *sau* lượt pha 1 chung, để lấy đầu "giống người" của đường cong rồi trộn về.
 
 **Vòng 65, số tạm (bước 2.000):** đích không nhoè học nhanh hơn: flow 0,3688 so với 0,3752, bản phác 0,6464 so với 0,6512 ở cùng số bước. Đã đưa `--speed 0` vào hai lượt pha 1 kế tiếp (PHOENIX seed 1 và chung ba bộ).
+
+### Khoảng cách Fréchet tới chuyển động thật (FGD; `docs/slp_redesign/audit/lively.py`, CPU, validation; 27/12, 09:20–09:28)
+
+Đặc trưng lấy từ bộ đọc `judge` (đã đóng băng, không dùng trong huấn luyện). Thấp là tốt.
+
+| | PHOENIX | CSL | How2Sign |
+|---|---:|---:|---:|
+| Clip train thật | 10,2 | 4,1 | 9,4 |
+| Người thật thứ hai | – | 2,3 | – |
+| SignNMFlow (chạy lại) | **51,2** | **13,4** | 52,9 |
+| MaDiS | 101,5 | 44,1 | **39,4** |
+| V23 | 183,0 | 65,8 | 279,3 |
+| `plain` | – | – | 379,2 |
+| `residual` | 170,2 | 46,0 | 210,8 |
+| `told`, z = 2, thân như thường | 143,8 | – | 96,2 |
+| `form1` | – | 38,9 | – |
+| `form1` trộn 0,5 bản có phê bình | – | 25,3 | – |
+| `form1` + mạng phê bình | – | 19,6 | – |
+| `form1` trước pha 2 | – | 32,5 | – |
+
+- Thước đo này nói cùng một điều như `natural.py` nhưng không bị bão hoà: **họ V23 xa phân bố thật nhất, nhất là ở PHOENIX và How2Sign.** Nếu bài báo chỉ báo DTW thì che mất điểm này; FGD phải vào bảng chính.
+- Mạng phê bình hiệu quả hơn hẳn việc lấy mẫu từ flow: `form1` + phê bình hơn `form1` trước pha 2 ở cả hai trục (Hand 7,115 so với 7,341; FGD 19,6 so với 32,5).
+- *Kỷ luật:* quy tắc vòng 64 viết theo AUC, và lượt thử không đạt; kết luận đó giữ nguyên. Từ lượt sau dùng FGD, vì AUC đã bão hoà ở 95–100 và FGD là thước đo các bài khác dùng.
+
+**Vòng 64b (viết 09:29, trước khi có số).** Hai lượt, cùng bắt đầu từ `form1`, 500 bước, đích không nhoè:
+- `form1_more`: không phê bình, có số hạng cỡ (đối chứng). Mạng phê bình chỉ được tính công nếu ở cùng Hand (nội suy theo mức trộn) nó cho FGD thấp hơn đối chứng ≥ 5.
+- `form1_critic2`: lực 2. Câu hỏi: có điểm nào của ta *hơn SignNMFlow ở cả hai trục* (Hand < 7,38 và FGD < 13,4) không?
+- **Chọn lực cho công thức chung:** mức lớn nhất mà Body và Hand trên CSL xấu đi ≤ 0,05 so với đối chứng; sau đó dùng nguyên lực ấy cho PHOENIX và How2Sign, không chỉnh theo bộ.
