@@ -379,6 +379,39 @@ def test_nearness_is_zero_for_the_reference_and_chance_for_others_whatever_the_l
     assert length_ratio([p[0][::2] for p in people], [p[0] for p in people]) == pytest.approx(0.5, abs=0.02)
 
 
+def test_movement_within_a_sign_is_not_the_range_of_the_clip():
+    from slp.evaluation.metrics import movement_within
+
+    t = np.arange(96.0)
+    raised = np.where((t > 8) & (t < 88), 1.0, 0.0)[:, None, None] * np.ones((1, 4, 3))
+    signs = 0.3 * np.sin(2 * np.pi * t / 20)[:, None, None] * np.ones((1, 4, 3))
+    ends = slice(16, 80)
+    assert movement_within(raised[ends]) == 0 and movement_within(signs[ends]) > 0.3  # flat while the arms are up
+    assert movement_within(2 * signs) == pytest.approx(2 * movement_within(signs)) and movement_within(signs + 5) == pytest.approx(movement_within(signs))
+    assert movement_within(signs[:4]) > 0 and movement_within(signs[:1]) == 0
+
+
+def test_a_beat_on_the_frame_grid_is_found_and_other_movement_is_not():
+    from scipy.ndimage import gaussian_filter1d
+
+    from slp.evaluation.metrics import grid_locked
+
+    rng = np.random.default_rng(0)
+    size = [int(n) for n in rng.integers(60, 200, size=200)]
+    free = [gaussian_filter1d(rng.normal(size=(n, 7, 3)), 3, axis=0) for n in size]
+    assert grid_locked(free) < 0.5
+    pose = 0.4 * rng.normal(size=(16, 7, 3))
+    beat = [pose[np.arange(n) % 16] for n in size]
+    assert grid_locked(beat) > 95
+    mixed = grid_locked([a + b for a, b in zip(free, beat)])
+    share = 100 * np.square(pose - pose.mean(0)).mean() / (np.square(pose - pose.mean(0)).mean() + np.mean([(a - a.mean(0)).var() for a in free]))
+    assert mixed == pytest.approx(share, abs=5)
+    late = [pose[(np.arange(n) + rng.integers(16)) % 16] for n in size]  # the same beat, but every clip begins elsewhere: people may do that
+    assert grid_locked(late) < 10
+    with pytest.raises(ValueError):
+        grid_locked([free[0][:12]])
+
+
 @pytest.mark.skipif(not _has_smplx(), reason="licensed SMPL-X model / SOKE stats not available")
 def test_companion_metrics_end_to_end():
     from slp.evaluation import evaluate
@@ -391,3 +424,7 @@ def test_companion_metrics_end_to_end():
     assert [same[k] for k in names[:3]] == pytest.approx([1, 1, 1], abs=1e-6) and all(same[k] == pytest.approx(0, abs=1e-3) for k in names[3:])
     small = evaluate([g.mean(0) + 0.5 * (g - g.mean(0)) for g in gt], gt, names)
     assert small["wrist_range_right"] < 0.75 and small["part_error_all"] > 0 and small["nearness_body"] > 0
+    more = evaluate(gt[:1] * 3, gt[:1] * 3, ["movement_wrists", "movement_fingers"])
+    assert list(more.values()) == pytest.approx([1, 1])
+    long = [np.tile(rng.normal(scale=0.3, size=(16, 133)), (4, 1)).astype(np.float32)] * 2
+    assert all(v > 95 for v in evaluate(long, long, ["grid_locked_arms", "grid_locked_palms", "grid_locked_fingers"]).values())

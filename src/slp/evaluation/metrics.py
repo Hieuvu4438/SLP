@@ -691,6 +691,12 @@ def sign_recall(preds, targets) -> float:
 #   nearness_*       100 x distance to the own reference / distance to the references of other clips,
 #                    mean along the path, both motions at 100 frames (Hong and Kosecka, arXiv
 #                    2606.01643, appendix G). 100 = chance; neither length nor amplitude lowers it
+#   movement_*       how far the wrists (from the pelvis) and the fingers (seen from the palm) get within
+#                    8 frames, a third of a second, predicted / reference, median over clips. The range of
+#                    a whole clip is mostly raising and lowering the arms; this is the movement in the signs
+#   grid_locked_*    share (%) of the movement that the frame number modulo 16 alone tells, whatever the
+#                    sentence: 0 for people. A generator that writes tokens in a fixed pattern can beat time
+#                    with the hands, and no distance to a reference shows it
 # Predictions and references are lists of normalised 133-D sequences.
 # ---------------------------------------------------------------------------
 PARTS = ("arms", "palms", "fingers")
@@ -806,6 +812,46 @@ def _wrist_range(side: int) -> Callable:
     return fn
 
 
+def movement_within(x, lag: int = 8) -> float:
+    """root mean square way of points [T,P,3] within `lag` frames; a clip that is not longer: from its first to its last frame"""
+    x = np.asarray(x, dtype=np.float64)
+    lag = min(lag, max(1, len(x) - 1))
+    return float(np.sqrt(np.square(x[lag:] - x[:-lag]).sum(-1).mean())) if len(x) > 1 else 0.0
+
+
+def grid_locked(clips, period: int = 16, ends: int = 8) -> float:
+    """clips: list of [T,...]. Share (%) of the movement around the mean of every clip that the mean pose at each of `period`
+    places of the frame grid explains. The first and last frames, where the arms are raised and lowered, are left out."""
+    x, at = [], []
+    for c in clips:
+        c = np.asarray(c, dtype=np.float64).reshape(len(c), -1)[ends:-ends or None]
+        if len(c) > 1:
+            x.append(c - c.mean(0))
+            at.append((np.arange(len(c)) + ends) % period)
+    if not x:
+        raise ValueError("no clip is long enough")
+    x, at = np.concatenate(x), np.concatenate(at)
+    means = np.array([x[at == k].mean(0) if (at == k).any() else np.zeros(x.shape[1]) for k in range(period)])
+    return float(100 * np.square(means[at]).sum() / max(np.square(x).sum(), 1e-12))
+
+
+def _movement(part: str) -> Callable:
+    def way(person, side):
+        return movement_within(person[2][:, side : side + 1] if part == "wrists" else person[0]["fingers"][:, 21 * side : 21 * side + 21])
+
+    def fn(preds, targets) -> float:
+        return float(np.median([np.mean([way(p, s) / max(way(t, s), 1e-4) for s in (0, 1)]) for p, t in zip(_persons(preds), _persons(targets))]))
+    fn.__name__ = f"movement_{part}"
+    return fn
+
+
+def _grid_locked(part: str) -> Callable:
+    def fn(preds, targets=None) -> float:
+        return grid_locked([p[0][part] for p in _persons(preds)])
+    fn.__name__ = f"grid_locked_{part}"
+    return fn
+
+
 _COMPANION_CACHE: dict = {}
 
 
@@ -835,6 +881,8 @@ wrist_range_left, wrist_range_right = _wrist_range(0), _wrist_range(1)
 part_error_arms, part_error_palms, part_error_fingers = (_companion("part", i, f"part_error_{k}") for i, k in enumerate(PARTS))
 part_error_all = _companion("part", None, "part_error_all")
 nearness_body, nearness_arms, nearness_hands = (_companion("near", i, f"nearness_{k}") for i, k in enumerate(VIEWS))
+movement_wrists, movement_fingers = _movement("wrists"), _movement("fingers")
+grid_locked_arms, grid_locked_palms, grid_locked_fingers = (_grid_locked(k) for k in PARTS)
 
 
 METRICS: dict[str, Callable] = {
@@ -866,4 +914,9 @@ METRICS: dict[str, Callable] = {
     "nearness_body": nearness_body,
     "nearness_arms": nearness_arms,
     "nearness_hands": nearness_hands,
+    "movement_wrists": movement_wrists,
+    "movement_fingers": movement_fingers,
+    "grid_locked_arms": grid_locked_arms,
+    "grid_locked_palms": grid_locked_palms,
+    "grid_locked_fingers": grid_locked_fingers,
 }
