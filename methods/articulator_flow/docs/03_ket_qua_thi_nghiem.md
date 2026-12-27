@@ -578,9 +578,9 @@ Nhìn đường cổ tay của `form1` trên PHOENIX thì thấy clip nào cũng
 
 V23 làm clip train nhanh chậm ±8 % bằng cách nội suy latent giữa các token kề nhau. Khoảng 3/4 số clip bị đổi; độ trải trong clip chỉ còn 87–91 % (CSL) và 82–87 % (PHOENIX); mạng nhỏ phân biệt được đích nhoè với đích thật (AUC 74 và 79; `audit/blur.py`). `--speed 0` tắt việc này. **Nhận** (vòng 65): trên clip để riêng của CSL, loss flow 0,371 → 0,3645, bản phác 0,646 → 0,644.
 
-## 3.13 Tách "đúng" và "giống người": một mạng ước lượng, một flow vận chuyển (27/12, vòng 70–72, validation, 1 seed)
+## 3.13 Tách "đúng" và "giống người": một mạng ước lượng, một flow vận chuyển (27/12, vòng 70–80, validation, 1 seed)
 
-Kiến trúc: docs/02, mục 2.9. Mọi điểm chấm ở độ dài clip tự nhiên (tỉ số độ dài: PHOENIX 1,015, CSL 0,969). FGD: khoảng cách Fréchet tới chuyển động thật trong đặc trưng của hai bộ nhận dạng đóng băng; thấp là tốt.
+Kiến trúc: docs/02, mục 2.9. Mọi điểm chấm ở độ dài clip tự nhiên (tỉ số độ dài: PHOENIX 1,015, CSL 0,969, How2Sign 0,991). FGD: khoảng cách Fréchet tới chuyển động thật trong đặc trưng của hai bộ nhận dạng đóng băng; thấp là tốt.
 
 ### a) Flow có điều kiện làm mất ký hiệu, flow mù thì không
 
@@ -605,19 +605,38 @@ Cùng mạng ước lượng đóng băng (`form1e`, PHOENIX), cùng dữ liệu
 | SignNMFlow (train lại) | 5,173 | 6,980 | 23,4 / 24,6 | 51,2 / 40,3 |
 | `residual` (đã báo cáo) | 4,680 | 6,134 | 39,4 / 39,2 | 170,2 / 140,2 |
 | `residual` + vận chuyển trên 2 Hz, không học lại mạng | 4,679 | 6,373 | 40,4 / 40,4 | 62,6 / 50,3 |
-| **`draft` + vận chuyển, 0,7 Hz** | **4,632** | **6,533** | **39,8 / 39,6** | **46,0 / 36,5** |
+| `draft` + vận chuyển, 0,7 Hz | 4,632 | 6,533 | 39,8 / 39,6 | 46,0 / 36,5 |
+| **`draft53` (công thức chung 5 + 3 lượt, thân hỏi như thường) + vận chuyển, 0,7 Hz** | **4,566** | **6,473** | **38,5 / 38,6** | **53,8 / 43,0** |
+| … cùng bản đó, 1 Hz | 4,510 | 6,394 | 38,0 / 38,0 | 68,3 / 55,5 |
 | **CSL** | | | | |
 | MaDiS | 5,781 | 7,650 | 14,6 / 15,0 | 44,1 / 37,4 |
 | SignNMFlow (train lại) | 5,719 | 7,381 | 33,2 / 33,4 | 13,4 / 11,1 |
 | `residual` (đã báo cáo) | 5,265 | 6,774 | 45,2 / 45,1 | 46,0 / 38,5 |
 | `form1` + phê bình 0,5 | 5,422 | 7,115 | 44,3 / 44,3 | 19,6 / 15,8 |
 | **`draft` + vận chuyển, 0,7 Hz** | **5,355** | **7,067** | **45,7 / 45,8** | **12,7 / 10,4** |
+| … cùng bản đó, 1 Hz | 5,305 | 7,006 | 45,7 / 45,4 | 16,9 / 14,3 |
 
 - **Trên cả hai bộ, bản mới hơn MaDiS và SignNMFlow ở mọi cột của bảng này cùng lúc.** Trước đây ta thắng DTW nhưng xa người thật nhất.
 - **Nhưng hai bộ chấm FGD ở đây là của ta.** Một bộ chấm của người ngoài (SiCLIP do MaDiS công bố, khoảng cách Fréchet × 1.000) xếp khác: PHOENIX ta 29,8 (trước vận chuyển 150,2), SignNMFlow 20,9; CSL ta 24,1 (trước 37,7), SignNMFlow 20,3, MaDiS 37,7. Vì vậy chỉ được viết "ngang SignNMFlow về độ giống người", chưa được viết "hơn".
 - So với SEEL chỉ ước lượng được, vì bài đó chỉ in số test. Theo độ dời validation → test thường thấy, mức ngang SEEL trên validation là 4,68 / 6,54 (PHOENIX) và 5,23 / 7,00 (CSL). PHOENIX đã qua, CSL còn thiếu 0,12 Body và 0,07 Hand.
 - *Còn kém:* biên độ cổ tay bên trong clip 0,69 / 0,73 lần người thật trên PHOENIX (SignNMFlow 0,78 / 0,79).
-- *Chưa biết:* How2Sign (đang học); dao động giữa các seed.
+- *Chưa biết:* dao động giữa các seed; CSL với đúng công thức chung (đang trong hàng đợi).
+
+**How2Sign** (1.722 câu; không có gloss nên nội dung đo bằng Uni-Sign, một bộ dịch của người ngoài: xếp câu đúng giữa nhiều câu, trung bình của nghịch đảo hạng)
+
+| | Độ dài so với thật | Body | Hand | Uni-Sign ↑ |
+|---|---:|---:|---:|---:|
+| *Một tư thế đứng yên* | *1* | *5,873* | *10,029* | – |
+| MaDiS (đầu ra phát hành) | **0,635** | 6,612 | 9,610 | 0,481 |
+| SignNMFlow (train lại) | 0,942 | 7,499 | 10,851 | 0,476 |
+| `residual` (đã báo cáo) | 1,012 | 6,333 | **8,926** | 0,684 |
+| `draft53`, bản ước lượng, hỏi như thường | 0,991 | 6,039 | 8,980 | 0,545 |
+| `draft53`, bản ước lượng, tay hỏi rõ | 0,991 | 6,157 | 8,999 | 0,808 |
+| **`draft53` + vận chuyển, 0,7 Hz** | 0,991 | **6,208** | 9,364 | **0,854** |
+
+- Hơn MaDiS ở cả Body và Hand dù clip của ta dài bằng thật còn của họ chỉ 0,64 lần; hơn SignNMFlow 1,29 Body và 1,49 Hand.
+- **Một tư thế đứng yên có Body thấp hơn mọi hệ.** Đó là tính chất của thước đo, xem ngay mục 3.8c.
+- SEEL in 5,62 / 8,88 trên test và không nói độ dài clip. Ở độ dài tự nhiên ta chưa tới mức đó. Lấy độ dài clip của MaDiS thì `residual` được 5,46 / 7,68 (chỉ để chẩn đoán, không dùng để nhận hơn).
 
 ### c) Những gì đã thử quanh bước vận chuyển
 
@@ -628,5 +647,11 @@ Cùng mạng ước lượng đóng băng (`form1e`, PHOENIX), cùng dữ liệu
 | Giữ phần chậm trên cả đường hay chỉ ở cuối? | Trên cả đường: rẻ hơn 0,01–0,04 ở cùng FGD, trên cả hai bộ |
 | Ít nhiễu hơn ở điểm đầu (0,1 thay vì 0,3)? | Không hơn, chỉ trượt dọc đường cong |
 | Mức nhiễu thứ hai trong lúc học flow? | Không có tác dụng, đã bỏ khỏi mã |
+| Học flow lâu gấp ba, tốc độ học giảm dần, chỉnh thẳng đường lần hai? | Không hơn: loss để riêng giảm 7 % nhưng FGD đứng yên và nội dung giảm 1–2 điểm (vòng 73). Phần vận chuyển không phải chỗ nghẽn |
+| Trộn đều hai bản thay vì chia theo Hz? | Kém 0,45 Body, 0,17 Hand (PHOENIX) và 0,37 / 0,18 (CSL) ở cùng FGD (vòng 77) |
+| Một mức chung cho mọi khớp theo công thức a(f) = m / (m + S(f))? | Kém mốc Hz 0,08 ở tổng Body + Hand, hơn trộn đều 0,47 (vòng 79). Giữ mốc Hz |
+| Kéo rộng phần chậm của tay sau vận chuyển? | Trượt dọc cùng đường cong, chỉ hơn 0,01–0,06, nội dung không đổi |
+| Hỏi rõ cả thân hay chỉ tay? | Chỉ tay: How2Sign Body −0,39, hai bộ kia không đổi (vòng 80) |
+| Bộ ước lượng học thẳng sai số của bài toán (`protocol`)? | Không hơn: 4,597 / 6,521 so với 4,566 / 6,473, dịch dọc cùng đường cong (vòng 74) |
 | Flow có đi đường ngắn nhất không? | Chưa. Bình phương quãng đường dài hơn cận dưới lý thuyết 30–55 % (`audit/way_length.py`) |
 
