@@ -684,7 +684,9 @@ def sign_recall(preds, targets) -> float:
 # DTW-JPE adds the cost up along the path and measures a hand from its wrist, so a short clip, a small
 # movement and bent fingers all lower it without better signing. To be reported next to it:
 #   length_ratio     all frames of the predictions / all frames of the references
-#   wrist_range_*    spread of a wrist around its mean place, predicted / reference, median over clips
+#   wrist_range_*    spread of a wrist around its mean place, predicted / reference, median over clips. Over the
+#                    whole clip it can be met by lowering the arms at the first and last frame alone;
+#                    wrist_range_inside_* leaves out half a second at both ends, and so does movement_*
 #   part_error_*     arms from the pelvis, direction of the palms, fingers seen from the palm: mean along
 #                    ONE path of the whole person, in units of the distance between two different
 #                    reference clips. 0 = the reference, 1 = another clip
@@ -692,8 +694,8 @@ def sign_recall(preds, targets) -> float:
 #                    mean along the path, both motions at 100 frames (Hong and Kosecka, arXiv
 #                    2606.01643, appendix G). 100 = chance; neither length nor amplitude lowers it
 #   movement_*       how far the wrists (from the pelvis) and the fingers (seen from the palm) get within
-#                    8 frames, a third of a second, predicted / reference, median over clips. The range of
-#                    a whole clip is mostly raising and lowering the arms; this is the movement in the signs
+#                    8 frames, a third of a second, predicted / reference, median over clips: the movement
+#                    in the signs, without raising the arms at the start and lowering them at the end
 #   grid_locked_*    share (%) of the movement that the frame number modulo 16 alone tells, whatever the
 #                    sentence: 0 for people. A generator that writes tokens in a fixed pattern can beat time
 #                    with the hands, and no distance to a reference shows it
@@ -807,11 +809,21 @@ def _persons(seqs) -> list[tuple]:
     return out
 
 
-def _wrist_range(side: int) -> Callable:
+def inside(x, ends: int = 12):
+    """x without its first and last `ends` frames (half a second), where the arms are raised and lowered; a clip of less than
+    4 x `ends` frames loses a quarter at each end"""
+    k = min(ends, len(x) // 4)
+    return x[k : len(x) - k]
+
+
+def _wrist_range(side: int, inner: bool = False) -> Callable:
+    def spread(person):
+        w = inside(person[2][:, side]) if inner else person[2][:, side]
+        return np.sqrt(((w - w.mean(0)) ** 2).sum(-1).mean())
+
     def fn(preds, targets) -> float:
-        spread = lambda w: np.sqrt(((w[:, side] - w[:, side].mean(0)) ** 2).sum(-1).mean())
-        return float(np.median([spread(p[2]) / max(spread(t[2]), 1e-4) for p, t in zip(_persons(preds), _persons(targets))]))
-    fn.__name__ = f"wrist_range_{('left', 'right')[side]}"
+        return float(np.median([spread(p) / max(spread(t), 1e-4) for p, t in zip(_persons(preds), _persons(targets))]))
+    fn.__name__ = f"wrist_range_{'inside_' * inner}{('left', 'right')[side]}"
     return fn
 
 
@@ -879,7 +891,7 @@ def _real_distance(part: str) -> Callable:
 
 def _movement(part: str) -> Callable:
     def way(person, side):
-        return movement_within(person[2][:, side : side + 1] if part == "wrists" else person[0]["fingers"][:, 21 * side : 21 * side + 21])
+        return movement_within(inside(person[2][:, side : side + 1] if part == "wrists" else person[0]["fingers"][:, 21 * side : 21 * side + 21]))
 
     def fn(preds, targets) -> float:
         return float(np.median([np.mean([way(p, s) / max(way(t, s), 1e-4) for s in (0, 1)]) for p, t in zip(_persons(preds), _persons(targets))]))
@@ -920,6 +932,7 @@ def _companion(kind: str, column: int | None, name: str) -> Callable:
 
 
 wrist_range_left, wrist_range_right = _wrist_range(0), _wrist_range(1)
+wrist_range_inside_left, wrist_range_inside_right = _wrist_range(0, True), _wrist_range(1, True)
 part_error_arms, part_error_palms, part_error_fingers = (_companion("part", i, f"part_error_{k}") for i, k in enumerate(PARTS))
 part_error_all = _companion("part", None, "part_error_all")
 nearness_body, nearness_arms, nearness_hands = (_companion("near", i, f"nearness_{k}") for i, k in enumerate(VIEWS))
@@ -950,6 +963,8 @@ METRICS: dict[str, Callable] = {
     "length_ratio": length_ratio,
     "wrist_range_left": wrist_range_left,
     "wrist_range_right": wrist_range_right,
+    "wrist_range_inside_left": wrist_range_inside_left,
+    "wrist_range_inside_right": wrist_range_inside_right,
     "part_error_arms": part_error_arms,
     "part_error_palms": part_error_palms,
     "part_error_fingers": part_error_fingers,

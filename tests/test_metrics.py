@@ -432,18 +432,33 @@ def test_averages_are_near_every_clip_but_far_from_real_motion():
         real_distance([real[0][:20]], real)
 
 
+def test_arms_lowered_at_the_ends_are_not_movement_inside_the_clip(monkeypatch):
+    from slp.evaluation import metrics as M
+
+    t = np.arange(100)
+    signs = np.stack([np.sin(t / 5), np.cos(t / 7), 0 * t], -1)[:, None].repeat(2, 1)  # [T, two wrists, 3]
+    ends = 0.6 * signs
+    ends[:4, :, 1] -= 4  # small signs, but the clip begins and ends with the arms far down
+    ends[-3:, :, 1] -= 4
+    person = lambda w: ({"fingers": np.zeros((len(w), 42, 3))}, None, w)  # noqa: E731
+    monkeypatch.setattr(M, "_persons", lambda clips: [person(w) for w in clips])
+    whole, inner = (f([ends], [signs]) for f in (M.wrist_range_left, M.wrist_range_inside_left))
+    assert whole > 0.95 and inner == pytest.approx(0.6, abs=1e-6) and M.movement_wrists([ends], [signs]) == pytest.approx(0.6, abs=1e-6)
+    assert len(M.inside(np.zeros(100))) == 76 and len(M.inside(np.zeros(12))) == 6 and len(M.inside(np.zeros(3))) == 3
+
+
 @pytest.mark.skipif(not _has_smplx(), reason="licensed SMPL-X model / SOKE stats not available")
 def test_companion_metrics_end_to_end():
     from slp.evaluation import evaluate
 
     rng = np.random.default_rng(0)
     gt = [rng.normal(scale=0.3, size=(n, 133)).astype(np.float32) for n in (12, 15, 11)]
-    names = ["length_ratio", "wrist_range_left", "wrist_range_right", "part_error_arms", "part_error_palms",
-             "part_error_fingers", "part_error_all", "nearness_body", "nearness_arms", "nearness_hands"]
+    names = ["length_ratio", "wrist_range_left", "wrist_range_right", "wrist_range_inside_left", "wrist_range_inside_right", "part_error_arms",
+             "part_error_palms", "part_error_fingers", "part_error_all", "nearness_body", "nearness_arms", "nearness_hands"]
     same = evaluate(gt, gt, names)
-    assert [same[k] for k in names[:3]] == pytest.approx([1, 1, 1], abs=1e-6) and all(same[k] == pytest.approx(0, abs=1e-3) for k in names[3:])
+    assert [same[k] for k in names[:5]] == pytest.approx([1] * 5, abs=1e-6) and all(same[k] == pytest.approx(0, abs=1e-3) for k in names[5:])
     small = evaluate([g.mean(0) + 0.5 * (g - g.mean(0)) for g in gt], gt, names)
-    assert small["wrist_range_right"] < 0.75 and small["part_error_all"] > 0 and small["nearness_body"] > 0
+    assert small["wrist_range_right"] < 0.75 and small["wrist_range_inside_right"] < 0.75 and small["part_error_all"] > 0 and small["nearness_body"] > 0
     more = evaluate(gt[:1] * 3, gt[:1] * 3, ["movement_wrists", "movement_fingers"])
     assert list(more.values()) == pytest.approx([1, 1])
     long = [np.tile(rng.normal(scale=0.3, size=(16, 133)), (4, 1)).astype(np.float32)] * 2

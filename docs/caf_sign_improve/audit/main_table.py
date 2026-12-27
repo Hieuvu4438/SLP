@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 COLUMNS = (
-    ("Body ↓", "soke_dtw_jpe_body", 3), ("Hand ↓", "soke_dtw_jpe_hand", 3), ("length", "length_ratio", 3), ("wrist range L/R", ("wrist_range_left", "wrist_range_right"), 2),
+    ("Body ↓", "soke_dtw_jpe_body", 3), ("Hand ↓", "soke_dtw_jpe_hand", 3), ("length", "length_ratio", 3), ("amplitude inside the clip L/R", ("wrist_range_inside_left", "wrist_range_inside_right"), 2),
     ("part errors ↓", "part_error_all", 3), ("nearness arms/hands ↓", ("nearness_arms", "nearness_hands"), 1), ("signs geometry/reader % ↑", ("judge", "reader"), 1),
     ("SiCLIP R@1 ↑", "siclip", 1), ("Uni-Sign MRR ↑", "choice", 3), ("movement wrists/fingers", ("movement_wrists", "movement_fingers"), 2),
     ("beat % ↓", ("grid_locked_arms", "grid_locked_palms", "grid_locked_fingers"), 1), ("to real arms/fingers cm ↓", ("real_distance_arms", "real_distance_fingers"), 2), ("FGD ↓", "fgd_judge", 1),
