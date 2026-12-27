@@ -3046,3 +3046,23 @@ Quy tắc mới cho PHOENIX: *không làm hại* là đủ để thử How2Sign,
 - *So sánh.* PHOENIX, cùng seed, cùng 4.000 bước, một mạng, chưa vận chuyển, cùng độ dài: `told` (tên người ký) với `told style=stats`. Hỏi mức trung bình; dòng `_u` (không báo gì) để đọc thêm.
 - *Quy tắc.* Thay nhãn bằng số đo nếu Body và Hand đều không cao hơn quá 0,02, nội dung không thấp hơn quá 1 điểm, biên độ không thấp hơn quá 0,03. Ghi công riêng nếu Body + Hand giảm ≥ 0,05 hoặc nội dung +1,5 điểm. Trượt vì (i): thử đúng một lần bản báo phần dư (số đo trừ phần đoán được từ câu). Trượt cả hai: giữ nhãn người ký.
 - *Giá.* Khoảng 45 phút GPU khi dùng chung. Chạy trước How2Sign (3 giờ) để How2Sign chạy với cách báo tốt hơn.
+
+**Vòng 81, phép thử 2, PHOENIX (27/12, 23:04; `compact_phoenix_told`, `exit 0`).** Cùng bộ vẽ, cùng hạt giống, cùng 4.000 bước, chỉ thêm bằng chứng z của từng từ. Một mạng, chưa vận chuyển.
+
+| | Body | Hand | Hình học / bộ đọc % | Biên độ T/P |
+|---|---:|---:|---:|---:|
+| Đối chứng (bộ vẽ đã lưu, một mạng) | 4,543 | 6,265 | 43,0 | ,79 / ,71 |
+| Thêm bằng chứng | 4,548 | 6,247 | 45,4 / 45,0 | ,83 / ,72 |
+
+- *Không làm hại*: đạt (nội dung +2,4, Body + Hand −0,013, biên độ không giảm). Theo quy tắc 22:17, thử tiếp trên How2Sign.
+- *Ghi công trên PHOENIX*: không đạt (cần +3 điểm). Một hạt giống, chỉ được nói là "cùng chiều".
+
+**How2Sign, thiếu 0,33 ở Hand đến từ đâu** (`compact_ways_how2sign`, cùng mạng đã lưu, bỏ từng phần khi sinh):
+
+| | Body | Hand |
+|---|---:|---:|
+| như đã dùng | 6,042 | 9,325 |
+| không ép về hình tay dễ nhất | 6,042 | 9,180 |
+| *Bản ước lượng của mốc* | 6,157 | 8,999 |
+
+Gần một nửa là giá của việc *quyết định hình tay* khi mạng chưa biết chắc: trên How2Sign hình tay đoán đúng chỉ khoảng một phần mười.

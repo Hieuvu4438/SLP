@@ -4,11 +4,13 @@ The renderer of plan_render_refine is trained again on the signs and windows of 
 number that comes with every sign changes: not 1, but how clearly the sign is seen in this clip (z of slp.planning.evidence, measured
 by networks that have not seen the clip). A new sentence asks for signs as clear as they are where they are signed at all.
 
-usage: compact_evidence.py <corpus> [told | plain | stored] [style=stats | none] [steps=<n>] [limit=<n>] [carry]
+usage: compact_evidence.py <corpus> [told | plain | stored] [style=stats | none] [steps=<n>] [limit=<n>] [carry] [use] [ways=<way>/<way>...]
   told   with evidence          plain   as before (control), trained again          stored   the same control: the first finished network
   style  what the network is told in training about the way a clip is signed. Without it: the name of the signer, and a new sentence is the
          mean over all signers, stretched to their amplitude. stats: the clip's own mean posture, amplitude and speed, and a new sentence
          asks for the average of them, one rendering (`_u`: asks for nothing). none: nothing
+  use    no training: the networks of the finished test with these words
+  ways   other decodings instead of the usual ones, each a list like shape:0,cut:none (keys of `decode`), without transport unless it is trained
   carry  then two networks for unseen sentences and the transport; without it only the rendering is scored
 -> outputs/caf_improve/compact/<corpus>_<told|plain>/, poses in outputs/caf_improve/pred, scores in outputs/slp_redesign/scores.jsonl
 """
@@ -172,10 +174,16 @@ if kind == "told":
         signs = {k: v for k, v in signs.items() if k in keep}
     m.log = print
     m.set_evidence(json.loads(Path(f"outputs/caf_improve/plans/{c}_winx_evidence.json").read_text()), signs)
-m.fit(tr, va)
+if "use" in sys.argv:
+    m.manner = True if style == "stats" else None
+    if (out / "start" / "plans.json").exists() and not (out / "plans.json").exists():
+        (out / "plans.json").symlink_to((out / "start" / "plans.json").resolve())
+    m.load(out / "checkpoints")
+else:
+    m.fit(tr, va)
 if kind == "stored":
     m.more = []
-else:
+elif "use" not in sys.argv:
     m.save()
 S, texts = kit.Scorer(c), [x["text"] for x in va.inputs]
 plans, frames = m._plans(texts), m.length(m.words.summary(texts))
@@ -184,6 +192,12 @@ if (out / "start" / "plans.json").exists():  # the clip lengths of the finished 
     if all(x["name"] in rows for x in va.inputs):
         frames = [rows[x["name"]]["frames"] for x in va.inputs]
 ways = {"_x": dict(refine_steps=0)} | ({"_u_x": dict(refine_steps=0, signer="hidden")} if style == "stats" else {}) | ({"": {}} if h["refiner"]["steps"] else {})
+if "ways" in opt:
+    value = {"none": None, "true": True, "false": False}
+    ways = {}
+    for w in opt["ways"].split("/"):
+        how = dict(q.split(":") for q in w.split(","))
+        ways["_" + w.replace(":", "").replace(",", "_") + ("_x" if not m.refiner else "")] = {k: value.get(v, v) if not v.replace(".", "").isdigit() else float(v) for k, v in how.items()} | (dict(refine_steps=0) if not m.refiner else {})
 for tag, how in ways.items():
     y = m._generate(plans, texts, frames, m.hparams["decode"] | how)
     this = f"compact_{kind_of}{tag}" + ("" if limit is None else "_smoke")
