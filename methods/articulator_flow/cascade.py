@@ -48,11 +48,11 @@ class PartBlock(nn.Module):
         nn.init.zeros_(self.steer[-1].bias)
 
     def forward(self, x: Tensor, c: Tensor, seen: Tensor) -> Tensor:
-        """x, c [B,P,M,W]; seen [B,M]"""
+        """x, c [B,P,M,W]; seen [B,M], or [B,M,M]: which tokens every token sees"""
         b, p, m, w = x.shape
         s = self.steer(c).chunk(9, -1)
         h = self.norm[0](x) * (1 + s[0]) + s[1]
-        key = seen[:, None, None].expand(b, p, m, m).reshape(b * p, 1, m, m)
+        key = (seen[:, None] if seen.dim() == 3 else seen[:, None, None]).expand(b, p, m, m).reshape(b * p, 1, m, m)
         h = attend(*self.qkv[0](h).reshape(b * p, m, -1).chunk(3, -1), self.heads, key, True).view(b, p, m, w)
         x = x + s[2] * self.drop(self.out[0](h))
         h = (self.norm[1](x) * (1 + s[3]) + s[4]).transpose(1, 2).reshape(b * m, p, w)
@@ -100,19 +100,42 @@ def spread_times(t: Tensor, latent: int) -> Tensor:
     return t.repeat_interleave(latent // PARTS, 1)[:, None]
 
 
-class CascadeFlow(SignAnchorFlow):
-    def __init__(self, signs: int, *, order: tuple[int, ...] = ORDER, spread: float = 0.3, blind: bool = False, width: int = 384, depth: int = 6, **kw):
-        """blind: the streams see the draft and the body but not the language model, so the flow can only carry the draft over to
-        real motion and not sample another reading of the sentence"""
-        super().__init__(signs, **kw)
-        self.order, self.spread, self.blind = tuple(order), spread, blind
-        self.articulators = Articulators(self.dim, self.latent_dim, width, depth, 6 if width % 64 == 0 else 4, kw.get("dropout", 0.1))
+class DraftFlow(SignAnchorFlow):
+    """the language model runs once, and what it makes of the forms of the signs is the estimate. Nothing is drawn; what the estimate
+    lacks of real motion is the work of transport.py"""
 
     def draft(self, text: Tensor, text_mask: Tensor, lang: Tensor, tok: Tensor, anchor: Tensor | None = None, who: Tensor | None = None, base: Tensor | None = None) -> tuple[Tensor, Tensor]:
         """the one pass of the language model: its state [B,M,C] and the draft [B,M,D].
         base = the usual forms of the signs on the time line: the draft is what this sentence makes of them"""
         start = torch.zeros(*tok.shape, self.latent_dim, device=tok.device) if base is None else base
         return self.flow(text, text_mask, lang, start, torch.zeros_like(tok, dtype=torch.float), tok, anchor, None, who, base=base, state=True)
+
+    def settle(self, text: Tensor, text_mask: Tensor, lang: Tensor, tok: Tensor, noise: Tensor, anchor: Tensor | None, who: Tensor | None, base: Tensor | None, calm: Tensor | None, trunk: int, share: Tensor | None):
+        """the draft for `rollout`, whose arguments these are -> state of the language model, that for calm anchors, draft, tok, noise"""
+        state, draft = self.draft(text, text_mask, lang, tok, anchor, who, base)
+        low = None if calm is None else self.draft(text, text_mask, lang, tok, calm, who, base)
+        if share is not None:
+            state, draft = over_signers(state, share), over_signers(draft, share)
+            low = low and tuple(over_signers(x, share) for x in low)
+            tok, noise = tok[:: len(share)], noise[:: len(share)]
+        return state, None if low is None else low[0], draft if low is None else torch.cat([low[1][..., :trunk], draft[..., trunk:]], -1), tok, noise
+
+    def rollout(self, text: Tensor, text_mask: Tensor, lang: Tensor, tok: Tensor, noise: Tensor, anchor: Tensor | None = None,
+                feel: Callable[[Tensor, Tensor], Tensor] | None = None, who: Tensor | None = None, crowd: int = 1, together: int = 6, level: Tensor | None = None, body: Tensor | None = None,
+                base: Tensor | None = None, calm: Tensor | None = None, trunk: int = 32, both: bool = False, share: Tensor | None = None) -> Tensor | tuple[Tensor, Tensor]:
+        """the draft; the arguments are those of CascadeFlow.rollout"""
+        *_, draft, tok, _ = self.settle(text, text_mask, lang, tok, noise, anchor, who, base, calm, trunk, share)
+        y = draft * tok.float()[..., None]
+        return (y, y) if both else y
+
+
+class CascadeFlow(DraftFlow):
+    def __init__(self, signs: int, *, order: tuple[int, ...] = ORDER, spread: float = 0.3, blind: bool = False, width: int = 384, depth: int = 6, **kw):
+        """blind: the streams see the draft and the body but not the language model, so the flow cannot draw another reading of the
+        sentence, only one of the motions that go with the draft"""
+        super().__init__(signs, **kw)
+        self.order, self.spread, self.blind = tuple(order), spread, blind
+        self.articulators = Articulators(self.dim, self.latent_dim, width, depth, 6 if width % 64 == 0 else 4, kw.get("dropout", 0.1))
 
     def finish(self, state: Tensor, y: Tensor, t: Tensor, draft: Tensor, body: Tensor, tok: Tensor) -> Tensor:
         """clean estimate [B,M,D] from y at times t [B,P]"""
@@ -125,22 +148,15 @@ class CascadeFlow(SignAnchorFlow):
         calm = other anchors for trunk, neck and head as in SignAnchorFlow.rollout (`crowd`, `level`, `body` do not exist here);
         share [P]: the batch holds every sentence P times in a row, once per signer `who`; the flow starts from the mean of their
         drafts, in which signer p counts share[p], and only one motion per sentence comes out"""
-        state, draft = self.draft(text, text_mask, lang, tok, anchor, who, base)
-        low = None if calm is None else self.draft(text, text_mask, lang, tok, calm, who, base)
-        if share is not None:
-            state, draft = over_signers(state, share), over_signers(draft, share)
-            low = low and tuple(over_signers(x, share) for x in low)
-            tok, noise = tok[:: len(share)], noise[:: len(share)]
+        state, low, draft, tok, noise = self.settle(text, text_mask, lang, tok, noise, anchor, who, base, calm, trunk, share)
         w = tok.float()[..., None]
-        arms = lambda quiet, x: torch.cat([quiet[..., :trunk], x[..., trunk:]], -1)
-        draft = draft if low is None else arms(low[1], draft)
         plan = torch.tensor(STAGGERED_SCHEDULE_6, device=tok.device)[:, list(self.order)]
         y, x1 = (draft.detach() + self.spread * noise.float()) * w, draft
 
         def step(x: Tensor, y: Tensor, k: int) -> Tensor:
             t, seen = plan[k][None].expand(len(tok), -1), feel(x, tok)
             z = self.finish(state, y, t, draft, seen, tok)
-            return z if low is None else arms(self.finish(low[0], y, t, draft, seen, tok), z)
+            return z if low is None else torch.cat([self.finish(low, y, t, draft, seen, tok)[..., :trunk], z[..., trunk:]], -1)
 
         for k in range(len(plan) - 1):
             t, u = (spread_times(plan[q][None], self.latent_dim) for q in (k, k + 1))

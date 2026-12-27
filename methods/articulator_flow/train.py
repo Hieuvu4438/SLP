@@ -19,7 +19,7 @@ import yaml
 
 from slp.utils.seed import set_seed
 
-from .cascade import ORDER, TOGETHER, CascadeFlow, spread_times
+from .cascade import ORDER, TOGETHER, CascadeFlow, DraftFlow, spread_times
 from .codec import KinemaCheremeCodec, LatentStandardizer
 from .critic import Critic, with_objection
 from .data import CORPORA, _collate_cache, _sample_bucket_indices, atomic_save, cosine_warmup
@@ -119,7 +119,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--spread", type=float, default=0.3, help="noise around the prototypes")
     p.add_argument("--feel-prototype", action="store_true", help="show the first step the 3D body of the prototypes")
     p.add_argument("--residual", action="store_true", help="the network changes the prototypes instead of drawing anew; it starts at no change")
-    p.add_argument("--cascade", choices=("chain", "together"), help="one pass of the language model, then a flow over four articulator streams; chain = body, wrists, hands settle in this order")
+    p.add_argument("--cascade", choices=("chain", "together", "draft"), help="one pass of the language model, then a flow over four articulator streams; chain = body, wrists, hands settle in this order; draft = no flow: the network only estimates, and transport.py carries the estimate to real motion")
+    p.add_argument("--true-time", type=float, default=0.5, help="rollout phase: share of the clips with their own plan whose signs stand where the reference has them; the others stand where the network puts them")
     p.add_argument("--split", action="store_true", help="cascade: the DTW loss teaches the draft only, the flow learns by matching only and does not see the language model")
     p.add_argument("--draft-dtw", type=float, default=0.0, help="cascade: weight of the DTW and envelope losses on the draft, besides those on the result")
     p.add_argument("--hide-signer", type=float, default=0.3)
@@ -146,6 +147,8 @@ def train_network(a: argparse.Namespace) -> Path:
         raise SystemExit("--size-lags: even numbers of frames, and only with --size")
     if a.hide_words and a.clip_length != "poisson":
         raise SystemExit("--hide-words: the clip length is learned from whole sentences only, which V23's loss cannot do (--clip-length poisson)")
+    if a.cascade == "draft" and (a.split or a.draft_dtw):
+        raise SystemExit("--split and --draft-dtw belong to a cascade with a flow")
     if a.critic and (a.loss == "v23" or a.direct or a.split or a.draft_dtw):
         raise SystemExit("--critic: with --loss protocol, shape or chain on the result")
     if (a.contrast or a.size) and a.loss == "v23":
@@ -191,7 +194,7 @@ def train_network(a: argparse.Namespace) -> Path:
         print(f"{len(people)} signers", flush=True)
     order = dict(chain=ORDER, together=TOGETHER).get(a.cascade)
     knows = dict(signers=len(people), phases=a.phases, surety=a.tell_evidence > 0, writes=a.writes, beside=a.beside, tongues=first.get("tongues", len(CORPORA) if len(corpora) > 1 else 0))
-    net = (CascadeFlow(len(book), order=order, spread=a.spread, blind=a.split, **knows) if order else SignAnchorFlow(len(book), **knows)).to(dev)
+    net = (CascadeFlow(len(book), order=order, spread=a.spread, blind=a.split, **knows) if order else (DraftFlow if a.cascade else SignAnchorFlow)(len(book), **knows)).to(dev)
     print(f"{sum(q.numel() for n, q in net.named_parameters() if not n.startswith('qwen.')) / 1e6:.0f} M parameters beside the language model", flush=True)
     if a.start:
         net.load_state_dict(first.pop("net"), strict=False)
@@ -249,7 +252,7 @@ def train_network(a: argparse.Namespace) -> Path:
 
     def save(path: Path) -> None:
         with averaged():
-            atomic_save(dict(net=net.compact_state(), names=book.names, signers=people, share=[who.count(q) for q in people] if who else [], corpus=a.corpus, planned=own is not None, sign_levels=a.sign_levels, phases=a.phases, writes=a.writes, beside=a.beside, spread=a.spread, feel_prototype=a.feel_prototype, residual=a.residual, surety=a.tell_evidence > 0, tongues=knows["tongues"], cascade=list(order or ()), blind=a.split, args={k: str(v) for k, v in vars(a).items()}), path)
+            atomic_save(dict(net=net.compact_state(), names=book.names, signers=people, share=[who.count(q) for q in people] if who else [], corpus=a.corpus, planned=own is not None, sign_levels=a.sign_levels, phases=a.phases, writes=a.writes, beside=a.beside, spread=a.spread, feel_prototype=a.feel_prototype, residual=a.residual, surety=a.tell_evidence > 0, tongues=knows["tongues"], cascade=list(order) if order else a.cascade or [], blind=a.split, args={k: str(v) for k, v in vars(a).items()}), path)
 
     def plans(ids, swap: float, hide: float, rng: np.random.Generator):
         """tensors of the plans, and which clips keep their own; the evidence of a share `hide` of the clips is not told"""
@@ -301,7 +304,7 @@ def train_network(a: argparse.Namespace) -> Path:
                         proto, src = proto.detach(), src.detach()
                     seen = feel(src, tm) if a.feel_prototype else None
                 if roll:  # half of the own plans and all others stand on the time line that the network gives them
-                    told = mine & (torch.rand(len(ids), device=dev) < (0.0 if test else 0.5))
+                    told = mine & (torch.rand(len(ids), device=dev) < (0.0 if test else a.true_time))
                     u, v = layout(R["log_len"].detach(), P["item"], tm)
                     u, v = torch.where(told[:, None], cut[..., 0], u), torch.where(told[:, None], cut[..., 1], v)
                     anchor_roll = net.anchors(R["state"], u, v, P["item"], tm, P.get("evidence"))
@@ -312,8 +315,12 @@ def train_network(a: argparse.Namespace) -> Path:
                     seen_roll = feel(src_roll, tm) if a.feel_prototype else None
             w = tm.float()
             fresh = lambda s: sample_smooth_gp_noise(y.shape, device=dev, ell=net.gp_ell) if s is None else s + a.spread * sample_smooth_gp_noise(y.shape, device=dev, ell=net.gp_ell)
-            if order:
+            if a.cascade:
                 state, draft = net.draft(text, text_mask, lang, tm, anchor, by, src if a.residual else None)
+                need = w * mine[:, None]
+                mean = lambda e: ((e * part).mean(-1) * need).sum() / need.sum().clamp_min(1)
+                L["draft"] = (a.flow if roll else 1.0) * mean((draft - y).square())
+            if order:
                 t = training_times(torch.tensor(order, device=dev).expand(len(ids), -1), 0.0 if a.split else 0.4)
                 now, start = spread_times(t, net.latent_dim), draft.detach()
                 noise = start + a.spread * sample_smooth_gp_noise(y.shape, device=dev, ell=net.gp_ell)
@@ -322,18 +329,15 @@ def train_network(a: argparse.Namespace) -> Path:
                     with torch.no_grad():
                         body = feel(net.finish(state, mid, t, start, body, tm), tm)
                 x1 = net.finish(state, mid, t, start, body, tm)
-                need = w * mine[:, None]
-                mean = lambda e: ((e * part).mean(-1) * need).sum() / need.sum().clamp_min(1)
                 L["flow"] = (a.flow if roll and not a.split else 1.0) * mean((x1 - y).square() * (1 - 0.5 * now))
-                L["draft"] = (a.flow if roll else 1.0) * mean((draft - y).square())
-            else:
+            elif not a.cascade:
                 t = sample_staggered_training_times(len(ids), tm.shape[1], dev) if level is None else training_times(level)
                 noise = fresh(src)
                 x1 = net.flow(text, text_mask, lang, ((1 - t)[..., None] * noise + t[..., None] * y) * w[..., None], t, tm, anchor, seen, by, level, src if a.residual else None)
                 need = (1 - 0.5 * t) * w * mine[:, None]
                 L["flow"] = (a.flow if roll else 1.0) * (((x1 - y).square() * part).mean(-1) * need).sum() / need.sum().clamp_min(1)
             if roll:
-                z = net.draft(text, text_mask, lang, tm, anchor_roll, by, src_roll if a.residual else None)[1] if a.split else net.rollout(text, text_mask, lang, tm, fresh(None if order else src_roll), anchor_roll, feel, by, level=level_roll, body=seen_roll, base=src_roll if a.residual else None, **(dict(both=True) if a.draft_dtw else {}))
+                z = net.draft(text, text_mask, lang, tm, anchor_roll, by, src_roll if a.residual else None)[1] if a.split else net.rollout(text, text_mask, lang, tm, fresh(None if a.cascade else src_roll), anchor_roll, feel, by, level=level_roll, body=seen_roll, base=src_roll if a.residual else None, **(dict(both=True) if a.draft_dtw else {}))
                 z, first = z if a.draft_dtw else (z, None)
                 st, gt = decode_state(codec, scale, fk, z, tm, half), unpack_chereme_state(s3)
                 free = ~told if a.direct and own else torch.ones(len(ids), dtype=torch.bool, device=dev)

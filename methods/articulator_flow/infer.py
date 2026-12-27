@@ -8,7 +8,7 @@ import numpy as np
 import torch
 from torch.nn.utils.rnn import pad_sequence
 
-from .cascade import CascadeFlow, over_signers
+from .cascade import CascadeFlow, DraftFlow, over_signers
 from .codec import KinemaCheremeCodec, LatentStandardizer
 from .geometry import KinemaSMPLX
 from .language import (
@@ -22,6 +22,7 @@ from .model import SignAnchorFlow, layout, sign_levels
 from .plans import END, GAP, START, SignBook
 from .prototypes import bridge
 from .train import CORPORA, ROOT
+from .transport import Carrier, bands, carry
 
 
 def clearness(ask: float | str, usual: torch.Tensor) -> torch.Tensor:
@@ -53,7 +54,9 @@ class Generator:
         self.share, self.sign_levels = s.get("share", []), s.get("sign_levels", False)
         self.drafts = bool(s.get("cascade"))
         knows = dict(signers=len(self.share), phases=s.get("phases", 0), surety=s.get("surety", False), writes=s.get("writes", False), tongues=s.get("tongues", 0), beside=s.get("beside", 0))
-        if self.drafts:
+        if s.get("cascade") == "draft":
+            net = DraftFlow(len(self.book), **knows)
+        elif self.drafts:
             net = CascadeFlow(len(self.book), order=s["cascade"], spread=s["spread"], blind=s.get("blind", False), **knows)
         else:
             net = SignAnchorFlow(len(self.book), **knows)
@@ -64,17 +67,25 @@ class Generator:
         self.feel_prototype = s.get("feel_prototype", False)
         self.residual = s.get("residual", False)
         self.feel = make_proprio_feedback_fn(self.codec, self.scale, self.fk)
+        self.carrier, c = None, s.get("carrier")
+        if c:
+            self.carrier = Carrier(**c["shape"]).to(self.dev).eval()
+            self.carrier.load_state_dict(c["net"])
+            self.start, self.slow = c["spread"], tuple(c["slow"])
 
     @torch.no_grad()
     def __call__(self, inputs: list[dict], plans: list[list[str]] | None = None, borders: list[np.ndarray] | None = None, frames: list[int] | None = None,
-                 noise: float = 1.0, batch: int = 32, crowd: int = 0, together: int = 6, bare: bool = False, stretch: float = 1.0, sure: float | str | None = 3.0, calm: bool = False) -> list[np.ndarray]:
+                 noise: float = 1.0, batch: int = 32, crowd: int = 0, together: int = 6, bare: bool = False, stretch: float = 1.0, sure: float | str | None = 3.0, calm: bool = False,
+                 carried: bool = True, slow: tuple[float, float, float] | None = None, latents: bool = False) -> list[np.ndarray] | list[torch.Tensor]:
         """plans: signs per sentence; borders: their fractions of the clip (default: told by the network); frames: given lengths;
         crowd: show the mean of the so many signers with most training clips (0 = nobody in particular); the drafts of a cascade are
         averaged with the share of every signer in the training clips, before the flow, the others at every step and evenly;
         together: not for a cascade: they share only so many first steps, the others are those of nobody in particular;
         stretch: factor on the clip lengths that the network tells, not on given `frames`;
         sure (networks that know evidence): ask for signs as clear as this, see `clearness`; None = say nothing; calm: trunk, neck and head are asked for the usual evidence, only the arms for `sure`;
-        bare (cascade: the draft of the language model): show the prototypes themselves, without the flow"""
+        bare (cascade: the draft of the language model): show the prototypes themselves, without the flow;
+        carried (networks with a transport): False = show the estimate; slow: other borders in Hz than the stored ones, see transport.bands;
+        latents: the estimates as latents [M,D] on the processor"""
         out: list = [None] * len(inputs)
         most = [k + 1 for k in sorted(range(len(self.share)), key=lambda k: -self.share[k])[:crowd]]
         if crowd and together < 6:
@@ -132,7 +143,16 @@ class Generator:
                 if shares:  # one motion per sentence is left
                     y = over_signers(y, share) if bare else y
                     ids, n, tm = ids[::crowd], n[::crowd], tm[::crowd]
-                x = self.codec.decode(self.scale.inverse(y, tm), tm, self.fk).pose_133.float().cpu().numpy()
-            for i, q, k in zip(ids, x, n.tolist()):
+                if latents:
+                    for i, q, k in zip(ids, y.float().cpu(), n.tolist()):
+                        out[i] = q[:k].clone()
+                    continue
+                show = lambda y: self.codec.decode(self.scale.inverse(y, tm), tm, self.fk).pose_133.float()  # noqa: B023
+                x = show(y)
+                if self.carrier is not None and carried and not bare:
+                    seeds = [torch.Generator(self.dev).manual_seed(stable_seed(f"carry:{self.corpus}:{inputs[i]['name']}")) for i in ids]
+                    z = pad_sequence([sample_smooth_gp_noise((1, k, y.shape[-1]), device=self.dev, ell=1.15, generator=g)[0] for g, k in zip(seeds, n.tolist())], batch_first=True)
+                    x = bands(x, show(carry(self.carrier, y.float(), tm, self.start * z)), tm.repeat_interleave(4, 1), slow or self.slow)
+            for i, q, k in zip(ids, x.cpu().numpy(), n.tolist()):
                 out[i] = q[: 4 * k].copy()
         return out

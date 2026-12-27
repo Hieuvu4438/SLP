@@ -605,3 +605,76 @@ def test_how_clear_a_sign_is_asked_to_be():
     assert torch.equal(clearness(2, usual), torch.full((2, 2), 2.0)) and torch.equal(clearness("usual", usual), usual)
     assert torch.allclose(clearness("usual+1.5", usual), usual + 1.5)
     assert torch.equal(clearness("least2", usual), torch.tensor([[2.0, 3.5], [2.0, 2.0]]))
+
+
+def test_the_network_that_only_estimates_shows_the_draft_of_the_cascade():
+    from methods.articulator_flow.cascade import CascadeFlow, DraftFlow
+
+    torch.manual_seed(0)
+    kw = dict(qwen_config=TINY, latent_dim=128, width=48, depth=2, phases=6)
+    whole = CascadeFlow(6, **kw).eval()
+    kw.pop("width"), kw.pop("depth")
+    alone = DraftFlow(6, **kw).eval()
+    alone.load_state_dict({k: v for k, v in whole.state_dict().items() if not k.startswith("articulators.")})
+    text, mask, lang, tok = batch()
+    base, noise = torch.randn(2, 12, 128), torch.randn(2, 12, 128)
+    for net in (whole, alone):
+        torch.manual_seed(1)
+        for q in net.out_head[-1].parameters():
+            q.data.normal_(0, 0.05)
+    y = alone.rollout(text, mask, lang, tok, noise, base=base)
+    assert torch.allclose(y, whole.draft(text, mask, lang, tok, base=base)[1] * tok[..., None], atol=1e-5)
+    assert torch.equal(y, alone.rollout(text, mask, lang, tok, noise * 3, base=base)) and not torch.allclose(y, base * tok[..., None], atol=1e-3)
+
+
+def test_the_transport_sees_its_own_state_over_a_short_window_and_nothing_else():
+    from methods.articulator_flow.transport import Carrier, carry, carry_loss
+
+    torch.manual_seed(0)
+    make = lambda **kw: Carrier(16, width=24, depth=2, heads=2, window=2, **kw).eval()
+    net, told = make(), make(told=True)
+    tok = torch.arange(20)[None] < torch.tensor([20, 13])[:, None]
+    y, start, t = torch.randn(2, 20, 16), torch.randn(2, 20, 16), torch.rand(2, 20)
+    assert not net(y, t, tok, start).any()  # untrained: the estimate stays
+    assert torch.allclose(carry(net, start, tok, torch.zeros_like(y)), start * tok[..., None])
+    for m in (net, told):
+        for q in m.parameters():
+            q.data.normal_(0, 0.1) if q.dim() > 1 else None
+    v = net(y, t, tok, start)
+    assert v.any() and torch.equal(v, net(y, t, tok, start + 1)) and not torch.allclose(told(y, t, tok, start), told(y, t, tok, start + 1), atol=1e-3)
+    far = y.clone()
+    far[:, 9:] += 1  # two blocks of two tokens reach four tokens
+    w = net(far, t, tok, start)
+    assert torch.allclose(w[:, :5], v[:, :5], atol=1e-5) and not torch.allclose(w[:, 5:9], v[:, 5:9], atol=1e-3)
+    assert not v[1, 13:].any() and torch.allclose(net(y[1:, :13], t[1:, :13], tok[1:, :13], start)[0], v[1, :13], atol=1e-5)
+    net.train()
+    carry_loss(net, start, y, tok, 0.3, 0.25).backward()
+    assert all(q.grad is not None and q.grad.isfinite().all() for q in net.parameters())
+
+
+def test_the_transport_keeps_apart_what_is_far_apart():
+    """two kinds of estimates, each the mean of its clips: blind, the flow gives each kind its spread back and mixes none of them"""
+    from methods.articulator_flow.transport import carry, learn
+
+    rng = torch.Generator().manual_seed(0)
+    kind = (torch.arange(64) % 2 * 2.0 - 1).view(-1, 1, 1) * 2
+    real = kind + 0.5 * torch.randn(64, 6, 16, generator=rng)
+    net = learn([(k.expand(6, 16), y) for k, y in zip(kind, real)], 250, batch=32, lr=3e-3, spread=0.1, second=0.0, device="cpu", log=lambda q: None, width=32, depth=1, heads=2, window=2, dropout=0.0)
+    tok = torch.ones(64, 6, dtype=torch.bool)
+    y = carry(net, kind.expand(-1, 6, 16), tok, 0.1 * torch.randn(64, 6, 16, generator=rng), 8)
+    assert ((y.mean((1, 2)) > 0) == (kind[:, 0, 0] > 0)).all() and 0.25 < float((y - kind).std()) < 0.8
+
+
+def test_slow_movement_stays_as_estimated():
+    from methods.articulator_flow.transport import bands, slower
+
+    mask = torch.arange(200)[None] < torch.tensor([200, 120])[:, None]
+    t = torch.arange(200) / 25
+    wave = lambda hz: torch.sin(2 * torch.pi * hz * t)[None, :, None].expand(2, -1, 133) * mask[..., None]
+    low = slower(wave(1.0), mask, 1.0)
+    assert abs(float(low[0, 60:140].abs().max()) - 0.5) < 0.02 and not low[1, 120:].any()  # half of the amplitude at the border
+    assert torch.allclose(slower(torch.ones(2, 200, 133), mask, 1.0), mask[..., None].float().expand(-1, -1, 133), atol=1e-5)  # a posture is slow
+    estimate, carried = wave(0.2), wave(0.2) + (0.7 + 0.1 * wave(8.0)) * mask[..., None]
+    out = bands(estimate, carried, mask, (1.0, 0.0, 0.0))
+    assert torch.allclose(out[..., :30], (estimate + 0.1 * wave(8.0))[..., :30], atol=1e-2) and torch.equal(out[..., 30:], carried[..., 30:])
+    assert not out[1, 120:].any() and torch.equal(bands(estimate, carried, mask, (0, 0, 0)), carried)
