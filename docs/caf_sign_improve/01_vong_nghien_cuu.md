@@ -2356,3 +2356,36 @@ Cùng pha 1 (`form1_a`), chỉ khác loss của pha 2; z như thường:
 - Loss trên câu để riêng vẫn còn giảm khi hết lượt (1,043 → 1,040 → 1,038 ở bước 400, 500, 591). Pha 2 của PHOENIX chỉ có 591 bước, CSL có 1.533, How2Sign 2.578.
 
 **Vòng 67 (viết 27/12, 11:38, trước khi có số): pha 2 của PHOENIX có quá ngắn không?** `form1_more_s1` = thêm một lượt dữ liệu (591 bước) từ `form1_s1`, mọi thứ khác giữ nguyên. Trên CSL thêm 500 bước không giúp gì (`form1_more`). Nhận "học tới khi loss trên câu để riêng thôi giảm, tối đa 3 lượt" cho cả ba bộ nếu trên PHOENIX Hand giảm ≥ 0,04 và Body không tăng, biên độ không giảm quá 0,03.
+
+**Phát hiện khi nhìn đường cổ tay (27/12, 12:13): số hạng cỡ `--size 1` bị mạng lách bằng hai đầu clip.** Ở `form1_s1` (PHOENIX) cả ba clip mẫu đều bắt đầu với tay buông thõng rồi giật lên trong vài khung. Đo trên mọi clip dài ≥ 48 khung (`audit/ends.py`; độ cao cổ tay phải so với cổ, cm; "bên trong" = bỏ nửa giây ở mỗi đầu):
+
+| | Khung đầu | Khung cuối | Tay phải buông lúc bắt đầu | Biên độ cả clip, trái / phải | Biên độ bên trong, trái / phải |
+|---|---:|---:|---:|---:|---:|
+| **PHOENIX** người thật | −17,0 | −17,3 | 2 % | 1 / 1 | 1 / 1 |
+| MaDiS | −16,0 | −12,1 | 0 % | 0,72 / 0,67 | 0,69 / 0,65 |
+| SignNMFlow | −18,5 | −16,9 | 0 % | 0,82 / 0,82 | 0,78 / 0,79 |
+| V23 | −30,5 | −23,2 | 3 % | 0,94 / 0,76 | 0,83 / 0,70 |
+| `residual` | −31,8 | −24,4 | 2 % | 0,96 / 0,76 | 0,89 / 0,71 |
+| **(A) `form1_s1`**, số hạng cỡ | **−49,8** | −22,9 | **92 %** | 0,94 / **0,91** | 0,79 / **0,73** |
+| (B) `form1c_s1`, phê bình 0,5 | −18,5 | −20,1 | 7 % | 0,77 / 0,76 | 0,74 / 0,75 |
+| **CSL** (500 clip) người thật | −17,0 | −25,6 | 0 % | 1 / 1 | 1 / 1 |
+| SignNMFlow | −19,7 | −26,9 | 0 % | 0,95 / 0,88 | 0,97 / 0,83 |
+| `residual` | −26,3 | −36,1 | 0 % | 1,01 / 0,79 | 1,00 / 0,66 |
+| `protocol` (chỉ sai số) | −17,8 | −23,6 | 0 % | 0,81 / 0,64 | 0,80 / 0,60 |
+| `form1`, số hạng cỡ | −27,0 | −40,7 | 0 % | 0,92 / 0,93 | 0,91 / 0,76 |
+| trộn một nửa phê bình | −23,4 | −31,9 | 0 % | 0,93 / 0,89 | 0,92 / 0,82 |
+| `form1_critic`, phê bình 0,5 | −18,9 | −24,1 | 0 % | 0,94 / 0,89 | 0,93 / **0,90** |
+
+- Hạ tay ở vài khung đầu và cuối làm độ trải của cả clip lớn lên gần như miễn phí, vì DTW chỉ phạt vài khung. Mọi câu trước đây nói "biên độ tay phải 0,91–0,93, gần người thật" của `form1` **phải đọc lại là 0,73–0,76**. Của `residual` (đã báo cáo 0,80 / 0,76) là 0,66 / 0,71. Loss của V23 cũng có một số hạng biên độ và bị lách nhẹ hơn.
+- Mạng phê bình sửa đúng chỗ này trên CSL: hai đầu clip như người thật và biên độ bên trong 0,90, hơn SignNMFlow (0,83).
+- Thước chính thức được sửa: thêm `wrist_range_inside_left/right`; `movement_*` nay cũng bỏ hai đầu (các số `movement_*` đo trước 12:20 còn tính cả hai đầu, không đặt cạnh số mới).
+- **Bỏ `--size`** khỏi công thức. Lượt `form1_more_s1` (vòng 67, học thêm với chính số hạng này) không còn ý nghĩa nên rút khỏi hàng đợi, chưa chạy.
+
+**Vòng 66, (B) `form1c_s1` (12:15; PHOENIX, 1 seed):** 4,705 / 6,469; hình học / bộ đọc 36,7 / 37,4; biên độ 0,78 / 0,78. Theo câu chữ của quy tắc 1 (biên độ cả clip ≥ 0,85 và không thấp hơn (A) quá 0,03) thì **trượt**. Nhưng thước dùng trong quy tắc hoá ra bị (A) lách: bên trong clip (B) 0,74 / 0,75, (A) 0,79 / 0,73. Tôi không gọi đó là đạt: cả hai đều nhỏ hơn người thật khoảng một phần tư.
+
+**`form1_s1` ở các mức hỏi khác (12:20):** z = 2 `calm` 4,650 / 6,215, nội dung 35,1 / 34,6; `least2 calm` 4,650 / 6,209, 37,8 / 37,8. Quy tắc 51b đòi nội dung ≥ +1,5 ở z = 2 so với bản cũ: **trượt**.
+
+**Vòng 68 (viết 27/12, 12:25, trước khi có số): lực phê bình nào?** Ba mạng từ cùng pha 1 (`form1_a_s1`), cùng 591 bước, khác đúng một số: lực 0 (`form1e_s1`, chỉ sai số), 0,25 (`form1d_s1`), 0,5 (`form1c_s1`, đã có).
+- Chọn lực lớn nhất mà Body tăng ≤ 0,05 **và** Hand tăng ≤ 0,10 so với lực 0, trên PHOENIX; rồi phải đúng như vậy trên CSL thì mới là lực chung.
+- Lực được chọn phải làm chuyển động gần người thật hơn lực 0: cả FGD lẫn hai khoảng cách không dùng mạng đều giảm. Nếu lực 0,25 không đạt điều này thì phê bình không đáng có trong công thức.
+- So với đường trộn trọng số giữa lực 0 và lực 0,5: nếu ở cùng Hand, bản học thẳng với lực 0,25 không gần người thật hơn bản trộn quá 5 %, thì "núm chỉnh" có thể làm bằng cách trộn hai mạng, không cần train lại cho từng lực.
