@@ -25,9 +25,14 @@ from .train import CORPORA, ROOT
 from .transport import Carrier, bands, carry
 
 
-def clearness(ask: float | str, usual: torch.Tensor) -> torch.Tensor:
+def clearness(ask: float | str, usual: torch.Tensor, signed: torch.Tensor | None = None) -> torch.Tensor:
     """evidence to ask for, given the average evidence of each sign in the training clips: a number for all signs; "usual"; "usual+1.3" =
-    so much clearer than usual; "least2" = as usual, but no sign less clear than 2"""
+    so much clearer than usual; "least2" = as usual, but no sign less clear than 2; "signed" = as each sign is where it is signed at all,
+    since the plan has decided that it will be"""
+    if ask == "signed":
+        if signed is None or not signed.any():
+            raise ValueError("this network does not know how clear its signs are where they are signed")
+        return signed
     if str(ask).startswith("usual"):
         return usual + float(ask[5:] or 0)
     if str(ask).startswith("least"):
@@ -118,7 +123,7 @@ class Generator:
                         """evidence of every sign to ask for"""
                         if not knows or ask is None:
                             return None
-                        return clearness(ask, self.net.usual[P["sign"]]).masked_fill((P["sign"] == START) | (P["sign"] == END) | (P["sign"] == self.book.index.get(GAP, -1)), float("nan"))
+                        return clearness(ask, self.net.usual[P["sign"]], self.net.signed[P["sign"]]).masked_fill((P["sign"] == START) | (P["sign"] == END) | (P["sign"] == self.book.index.get(GAP, -1)), float("nan"))
 
                     def told(ask, R=R, P=P, a=a, e=e, tm=tm):
                         """anchors and start of the flow for signs as clear as that"""

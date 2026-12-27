@@ -16,6 +16,20 @@ RARE, START, END = 0, 1, 2
 GAP = "<gap>"  # an item of a plan: the way from the core of one sign to the core of the next
 
 
+def evidence_of_names(index: dict[str, int], plans: list[list | None], evidence: list[list[float] | None], over: float = 2.0, lean: float = 5.0) -> tuple[torch.Tensor, torch.Tensor]:
+    """how clearly every sign is signed in the training clips: its mean evidence over all uses, and over those uses where it is signed
+    at all (evidence above `over`). The second leans on the mean of all names as if that had been seen `lean` times more: a name with
+    few such uses is asked for like the others"""
+    use = [(index.get(w, RARE), z) for q, e in zip(plans, evidence, strict=True) if q and e for (w, *_), z in zip(q, e, strict=True)]
+    at, z = torch.tensor([k for k, _ in use], dtype=torch.long), torch.tensor([v for _, v in use], dtype=torch.float)
+    out = []
+    for keep, pull in ((torch.ones_like(z, dtype=torch.bool), 0.0), (z > over, lean)):
+        total = torch.zeros(len(index)).index_add_(0, at[keep], z[keep])
+        count = torch.zeros(len(index)).index_add_(0, at[keep], torch.ones(int(keep.sum())))
+        out.append((total + (pull * z[keep].mean() if pull and keep.any() else 0.0)) / (count + pull).clamp_min(1))
+    return out[0], out[1]
+
+
 def signers(corpus: str, names: list[str], root: str | Path) -> list[str]:
     """who signs a TRAINING clip: from the training annotations (PHOENIX) or the clip name (CSL-Daily, How2Sign)"""
     if corpus == "phoenix":

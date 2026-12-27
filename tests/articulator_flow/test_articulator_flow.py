@@ -605,6 +605,20 @@ def test_how_clear_a_sign_is_asked_to_be():
     assert torch.equal(clearness(2, usual), torch.full((2, 2), 2.0)) and torch.equal(clearness("usual", usual), usual)
     assert torch.allclose(clearness("usual+1.5", usual), usual + 1.5)
     assert torch.equal(clearness("least2", usual), torch.tensor([[2.0, 3.5], [2.0, 2.0]]))
+    assert torch.equal(clearness("signed", usual, usual + 1), usual + 1)
+    with pytest.raises(ValueError):
+        clearness("signed", usual, torch.zeros(2, 2))
+
+
+def test_a_planned_sign_is_as_clear_as_where_it_is_signed():
+    from methods.articulator_flow.plans import RARE, evidence_of_names
+
+    index = {"<rare>": RARE, "a": RARE + 1, "b": RARE + 2, "c": RARE + 3}
+    plans = [[("a", 0, 1), ("b", 1, 2)], [("a", 0, 1)], None, [("a", 0, 1), ("x", 1, 2)]]
+    usual, signed = evidence_of_names(index, plans, [[4.0, 0.0], [-1.0], None, [6.0, 2.5]], over=2.0, lean=5.0)
+    every = (4 + 6 + 2.5) / 3
+    assert torch.allclose(usual[RARE:], torch.tensor([2.5, 3.0, 0.0, 0.0]))
+    assert torch.allclose(signed[RARE:], torch.tensor([(2.5 + 5 * every) / 6, (10 + 5 * every) / 7, every, every]))
 
 
 def test_the_network_that_only_estimates_shows_the_draft_of_the_cascade():

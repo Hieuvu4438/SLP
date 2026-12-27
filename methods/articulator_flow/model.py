@@ -138,6 +138,7 @@ class SignAnchorFlow(nn.Module):
         self.anchor_norm = nn.LayerNorm(dim)
         self.sure = nn.Sequential(nn.Linear(3, 256), nn.SiLU(), nn.Linear(256, dim)) if surety else None
         self.register_buffer("usual", torch.zeros(signs) if surety else None)  # mean evidence of every sign in the training clips
+        self.register_buffer("signed", torch.zeros(signs) if surety else None)  # and where it is signed at all, see plans.evidence_of_names
         for q in (self.length[-1], self.anchor[-1], *((self.sure[-1],) if surety else ()), *((self.form[-1],) if self.form is not None else ()), *((self.form_sure[-1],) if self.form_sure is not None else ())):
             nn.init.zeros_(q.weight)
             nn.init.zeros_(q.bias)
@@ -148,7 +149,7 @@ class SignAnchorFlow(nn.Module):
         if not any(k.startswith("prop_in.") for k in state):
             state = {**state, **{k: v for k, v in own.items() if k.startswith("prop_in.")}}
         state = {k: v for k, v in state.items() if not k.startswith(UNUSED)}
-        missing = [k for k in own if k not in state and k.split(".")[0] not in ("signs", "who", "proto", "plan_sep", "length", "anchor", "anchor_norm", "articulators", "sure", "usual", "form", "form_in", "form_place", "form_sure", "tongue") and "embed_tokens" not in k]
+        missing = [k for k in own if k not in state and k.split(".")[0] not in ("signs", "who", "proto", "plan_sep", "length", "anchor", "anchor_norm", "articulators", "sure", "usual", "signed", "form", "form_in", "form_place", "form_sure", "tongue") and "embed_tokens" not in k]
         extra = [k for k in state if k not in own]
         if missing or extra:
             raise ValueError(f"not a V23 state: missing {missing[:4]}, unknown {extra[:4]}")

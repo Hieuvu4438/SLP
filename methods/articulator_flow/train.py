@@ -34,7 +34,7 @@ from .language import (
 from .losses import another, chain_loss, chance, count_loss, direct_loss, protocol_loss, size_loss
 from .model import SignAnchorFlow, layout, loosen, sign_levels
 from .objectives import chereme_bound_soft_dtw_divergence, full_orientation_envelope_loss
-from .plans import GAP, RARE, SignBook, signers
+from .plans import GAP, SignBook, evidence_of_names, signers
 from .prototypes import Uses, bridge
 
 ROOT = Path("outputs/chereme_anchor_flow")
@@ -203,13 +203,8 @@ def train_network(a: argparse.Namespace) -> Path:
     uses, z = None, {n: q for p in stored(a.evidence) for n, q in p.items()} if a.evidence else {}
     sure = [z.get(n) for n in train["names"]]
     if a.tell_evidence:
-        total, count = torch.zeros(len(book)), torch.zeros(len(book))
-        for q, e in zip(own, sure, strict=True):
-            if e:
-                k = torch.tensor([book.index.get(g, RARE) for g, *_ in q])
-                total.index_add_(0, k, torch.tensor(e))
-                count.index_add_(0, k, torch.ones(len(k)))
-        net.usual.copy_(total / count.clamp_min(1))
+        for q, v in zip((net.usual, net.signed), evidence_of_names(book.index, own, sure), strict=True):
+            q.copy_(v)
     if a.phases and not a.writes:
         uses = Uses(train["y"], own, book, a.phases, [e or [1.0] * len(q) for e, q in zip(sure, own, strict=True)] if z else None)
         net.proto.copy_(uses.mean())

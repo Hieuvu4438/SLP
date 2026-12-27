@@ -7,8 +7,9 @@ time line, and sees nothing but its own state over a second and the times. So al
 of the estimates to that of real motion (posterior-mean rectified flow, Ohayon et al. 2025; Freirich et al. 2021), and the signs that
 the estimate shows stay.
 
-Slow movement is where and in which posture somebody signs, which no sentence tells, and it costs most of the distance; fast movement
-is what makes motion look alive and costs little. So the slow part stays as estimated and the fast part is carried (`bands`).
+Slow movement of the arms is where and in which posture somebody signs, which no sentence tells, and it costs most of the distance;
+fast movement is what makes motion look alive and costs little. So the slow part of trunk and arms stays as estimated and the fast part
+is carried; the fingers, whose mean is a half open hand that nobody shows, and the face are carried whole (`bands`).
 
 It is learned last, from the finished network's estimates of the training clips.     usage: transport.py <corpus> <run> [options]
 """
@@ -137,7 +138,7 @@ def learn(pairs: list[tuple[Tensor, Tensor]], steps: int, seed: int = 0, batch: 
     return net.eval().requires_grad_(False)
 
 
-def fit(path: str | Path, out: str | Path | None = None, corpus: str | None = None, clips: int = 0, steps: int = 4000, ask: str | float | None = "usual", calm: bool = False, slow: tuple[float, float, float] = (1.0, 1.0, 0.0),
+def fit(path: str | Path, out: str | Path | None = None, corpus: str | None = None, clips: int = 0, steps: int = 4000, ask: str | float | None = "signed", calm: bool = False, slow: tuple[float, float, float] = (1.0, 0.0, 0.0),
         seed: int = 0, device: str = "cuda", **how) -> Path:
     """learns the transport for the network stored at `path` and stores both. ask, calm: how clear signs are asked for, in use and
     therefore here too; clips > 0: only so many training clips, drawn at random"""
@@ -174,9 +175,9 @@ if __name__ == "__main__":
     p.add_argument("--name")
     p.add_argument("--clips", type=int, default=0)
     p.add_argument("--steps", type=int, default=4000)
-    p.add_argument("--ask", default="usual", help="how clear signs are asked for, as in infer.clearness; none = the network is not told")
+    p.add_argument("--ask", default="signed", help="how clear signs are asked for, as in infer.clearness; none = the network is not told")
     p.add_argument("--calm", action="store_true")
-    p.add_argument("--slow", type=float, nargs=3, default=(1.0, 1.0, 0.0), help="Hz; trunk + arms, fingers, face")
+    p.add_argument("--slow", type=float, nargs=3, default=(1.0, 0.0, 0.0), help="Hz; trunk + arms, fingers, face")
     p.add_argument("--spread", type=float, default=0.3, help="noise on the estimate, where the flow starts")
     p.add_argument("--second", type=float, default=0.25, help="share of the tokens at a second time of the flow")
     p.add_argument("--window", type=int, default=8)
