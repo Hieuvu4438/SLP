@@ -4,8 +4,8 @@ The renderer of plan_render_refine is trained again on the signs and windows of 
 number that comes with every sign changes: not 1, but how clearly the sign is seen in this clip (z of slp.planning.evidence, measured
 by networks that have not seen the clip). A new sentence asks for signs as clear as they are where they are signed at all.
 
-usage: compact_evidence.py <corpus> [told | plain] [steps=<n>] [limit=<n>] [carry]
-  told   with evidence          plain   as before (control; for PHOENIX and How2Sign the stored first network is the same thing)
+usage: compact_evidence.py <corpus> [told | plain | stored] [steps=<n>] [limit=<n>] [carry]
+  told   with evidence          plain   as before (control), trained again          stored   the same control: the first finished network
   carry  then two networks for unseen sentences and the transport; without it only the rendering is scored
 -> outputs/caf_improve/compact/<corpus>_<told|plain>/, poses in outputs/caf_improve/pred, scores in outputs/slp_redesign/scores.jsonl
 """
@@ -23,7 +23,7 @@ from redecode import config, newest
 import methods.plan_render_refine.method as M
 from slp.tracking.run import RunContext
 
-c, kind = sys.argv[1], "plain" if "plain" in sys.argv else "told"
+c, kind = sys.argv[1], next((k for k in ("plain", "stored") if k in sys.argv), "told")
 opt = dict(a.split("=") for a in sys.argv[2:] if "=" in a)
 limit = int(opt["limit"]) if "limit" in opt else None
 
@@ -88,7 +88,7 @@ if not (out / "start" / "train_plans.json").exists():
     (out / "start" / "train_plans.json").write_text("{}")
 cfg = config(home)
 h = cfg["method"]
-h |= dict(trained=str((out / "start").resolve()), again="renderer", debug_limit=limit, windows=None, save_planner=False)
+h |= dict(trained=str((out / "start").resolve()), again=None if kind == "stored" else "renderer", debug_limit=limit, windows=None, save_planner=False)
 h["renderer"] |= dict(nets=1, steps=int(opt.get("steps", h["renderer"]["steps"])))
 steps = h["refiner"]["steps"]
 h["refiner"]["steps"] = (int(opt.get("carry_steps", steps))) if "carry" in sys.argv else 0
@@ -107,7 +107,10 @@ if kind == "told":
     m.log = print
     m.set_evidence(json.loads(Path(f"outputs/caf_improve/plans/{c}_winx_evidence.json").read_text()), signs)
 m.fit(tr, va)
-m.save()
+if kind == "stored":
+    m.more = []
+else:
+    m.save()
 S, texts = kit.Scorer(c), [x["text"] for x in va.inputs]
 plans, frames = m._plans(texts), m.length(m.words.summary(texts))
 if (out / "start" / "plans.json").exists():  # the clip lengths of the finished run

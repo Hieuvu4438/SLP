@@ -2999,3 +2999,18 @@ PHOENIX, chia ký hiệu của clip thật theo việc câu có từ gọi tên 
 - **Sửa kết luận trên: phép thử 1 không phân biệt được A và B ở PHOENIX.** Bộ vẽ gọn nhận "nghĩa" của mỗi ký hiệu từ chính từ đó trong câu. Ký hiệu đúng mà câu không gọi tên thì ô nghĩa trống, và nó gần như không vẽ (11,6 %). Đó là lỗi của phép đo với bộ vẽ này, chưa phải bằng chứng về nhãn.
 - Phần chắc chắn: với ký hiệu câu có gọi tên, bộ vẽ gọn đạt 62–66 %, bằng 81–86 % mức người thật; mốc đạt 55–58 %. Chỗ còn mất nhiều nhất trên PHOENIX là **40 % ký hiệu mà câu không nói ra**.
 - Trần của chỗ này đã biết từ trước: học bằng gloss rồi *đoán* dãy từ câu được 49–51 % ký hiệu, nhưng sai số không giảm (4,55 / 6,36). Nhãn tốt hơn trên PHOENIX đem lại nội dung, không đem lại DTW.
+
+**Vòng 81, sửa quy tắc của phép thử 2, viết lúc 22:18, trước khi có số nào của nó.** Quy tắc cũ đòi PHOENIX phải hơn đối chứng 3 điểm nội dung thì mới thử How2Sign. Lý do đổi:
+
+- Phép thử 1 cho thấy trên PHOENIX bộ vẽ gọn đã đạt 62 % ở những ký hiệu câu có gọi tên (người thật 76 %). Chỗ để bằng chứng giúp thêm ở đây nhỏ hơn tôi nghĩ khi viết phiếu.
+- Nơi cần bằng chứng nhất là How2Sign: 49 % số từ có z < 0, PHOENIX chỉ 28 %, CSL gần như không.
+
+Quy tắc mới cho PHOENIX: *không làm hại* là đủ để thử How2Sign, tức hình học và bộ đọc không thấp hơn đối chứng quá 1 điểm, Body + Hand không cao hơn quá 0,05, biên độ không thấp hơn quá 0,03. Quy tắc How2Sign giữ nguyên: Uni-Sign ≥ 0,80, và cao hơn chính bộ vẽ đó khi không có bằng chứng ≥ 0,10. Muốn ghi công cho bằng chứng trên PHOENIX thì vẫn cần đúng +3 điểm như cũ.
+
+**Vận chuyển của bộ vẽ gọn: giữ phần chậm trong lúc chở (`audit/compact_hold.py`, CPU, cùng mạng đã lưu, đang chạy).** Bản cũ ghép lại sau khi chở (mốc 1 Hz, luật hai tay gặp nhau, mờ dần hai đầu). Bản `hold` đặt lại phần chậm sau từng bước, không cần luật nào.
+
+| PHOENIX | Body | Hand | Hình học / bộ đọc % | Biên độ T/P | Nhịp |
+|---|---:|---:|---:|---:|---:|
+| ghép lại, như bản cũ | 4,638 | 6,387 | 45,4 / 45,6 | ,88 / ,80 | ,71 |
+| `hold` 0,7 Hz | 4,591 | 6,358 | 44,5 / 44,6 | ,85 / ,77 | ,70 |
+| Mốc `draft53` 0,7 Hz | 4,566 | 6,473 | 38,5 / 38,6 | ,66 / ,70 | |
