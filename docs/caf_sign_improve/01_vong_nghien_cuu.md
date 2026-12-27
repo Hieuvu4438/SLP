@@ -2195,3 +2195,22 @@ Cùng pha 1 (`form1_a`), chỉ khác loss của pha 2; z như thường:
 ## Vòng 65. Đích không nhoè cho pha 1 (viết 27/12, 08:43, trước khi train)
 
 `form1_a_true`: đúng `form1_a`, chỉ thêm `--speed 0`. **Quy tắc:** nhận nếu loss bản phác và flow trên câu để riêng (luôn đo với latent thật) không xấu hơn 0,005; bằng nhau cũng nhận, vì đích đúng là đúng. Xấu hơn: tăng cường tốc độ có tác dụng chống học thuộc, khi đó làm lại nó trên tư thế rồi mới mã hoá.
+
+**Kết quả vòng 64, lượt thử (27/12, 08:58–09:17; CSL validation, 1.077 clip, 1 seed): KHÔNG vào công thức ở lực 0,5.** Trộn trọng số `form1` với bản có mạng phê bình (`audit/soup.py`):
+
+| Phần của bản có phê bình | Body | Hand | Hình học / bộ đọc % | AUC tất cả / một khung / lòng bàn tay / ngón |
+|---:|---:|---:|---:|---:|
+| 0 (`form1`) | 5,274 | 6,830 | 43,5 / 43,4 | 99,7 / 98,9 / 81,7 / 97,5 |
+| 0,25 | **5,258** | 6,846 | 44,2 / 44,0 | 99,5 / 98,6 / 79,4 / 96,2 |
+| 0,5 | 5,276 | 6,905 | **44,6 / 44,1** | 99,2 / 97,5 / 76,8 / 93,4 |
+| 1 | 5,422 | 7,115 | 44,3 / 44,3 | **98,3 / 95,6 / 72,6 / 89,7** |
+
+- Body +0,148, Hand +0,285, vượt ngưỡng 0,05. AUC một khung 95,6, chưa tới 90. Không đạt cả hai vế.
+- **Cái giá đúng là tăng theo bình phương:** nửa đường tốn 0,075 Hand, cả đường 0,285 (tỉ lệ 0,26; lý thuyết 0,25). Trọng số trộn thẳng dùng được làm nút chỉnh.
+- Nội dung tăng 0,6–1,1 điểm ở mọi mức trộn. **Chưa được quy cho mạng phê bình:** bản đó cũng được train thêm 500 bước với đích không nhoè. Đối chứng `form1_more` (đúng lượt ấy, thay mạng phê bình bằng số hạng cỡ) đang xếp hàng.
+- Trong lúc train, mạng phê bình chỉ còn thắng ở 64–66 % số thời điểm từ bước 300, trong khi mạng kiểm tra mới vẫn nhận ra 98 %. Vậy nó đã cân bằng với lực kéo của DTW, train lâu hơn không thêm gì.
+- Bước dài của ngón tay phải ở ranh giới token 0,59 → 0,96 trong khi bên trong token 0,65–0,73: khựng rõ hơn (`stitch.py`).
+
+**Quy tắc tiếp theo** (viết 09:18, trước khi có số của đối chứng): nếu `form1_more` cũng tăng nội dung ≥ 0,5 điểm, mạng phê bình không được tính công và chỉ còn là công cụ vẽ đường đánh đổi. Nếu không, thử một lần lực 2 *sau* lượt pha 1 chung, để lấy đầu "giống người" của đường cong rồi trộn về.
+
+**Vòng 65, số tạm (bước 2.000):** đích không nhoè học nhanh hơn: flow 0,3688 so với 0,3752, bản phác 0,6464 so với 0,6512 ở cùng số bước. Đã đưa `--speed 0` vào hai lượt pha 1 kế tiếp (PHOENIX seed 1 và chung ba bộ).
