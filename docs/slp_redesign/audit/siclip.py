@@ -80,6 +80,7 @@ def score(d, gpu):
             return self.keep[-1]
 
     print(f"{m['corpus']}: {len(text)} clips, batches of {size}", flush=True)
+    real = None
     for k, name in enumerate(m["names"]):
         with np.load(d / f"{k}.npz") as z:
             x = [z[str(i)] for i in m["ids"]]

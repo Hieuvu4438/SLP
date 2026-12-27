@@ -2269,3 +2269,8 @@ Cùng pha 1 (`form1_a`), chỉ khác loss của pha 2; z như thường:
 
 **Thước ngoài: SiCLIP** (bộ chấm của nhóm MaDiS/SEEL). R@1 bản phát hành trên cả 1.077 clip: `form1` 49,7; trộn 0,25 → 49,2; 0,5 → 48,9; đủ 48,6. FGD trong đặc trưng SiCLIP (× 1000, 560 câu có hai clip): SignNMFlow **30,3**, MaDiS 46,6, V23 55,7, `residual` 53,3, `form1` 46,2, trộn 0,5 → 42,5, đủ 41,9.
 - Theo thước ngoài, phần được về FGD nhỏ hơn (−8 % thay vì −35 %) và R@1 giảm 0,8–1,1 điểm. **Không nói "nội dung tăng"**: hai thước trong tăng, thước ngoài giảm nhẹ.
+
+**Vòng 64b, đối chứng (27/12, 09:53; CSL):** `form1_more` (thêm 500 bước, số hạng cỡ, không phê bình): 5,262 / 6,844; hình học / bộ đọc 43,5 / 43,0; biên độ 0,92 / 0,94; FGD 35,5.
+- Nội dung không tăng, vậy +0,7 / +0,6 điểm theo hai thước trong là của mạng phê bình (thước ngoài SiCLIP không thấy).
+- FGD ở cùng Hand: 30,9 (trộn 0,25, Hand 6,846) so với 35,5: thấp hơn **4,6, dưới ngưỡng 5 đã đặt: trượt sát.** Một phần cải thiện FGD (3,4) đến từ việc train thêm. Trộn 0,5: thấp hơn 10,2 với giá +0,061 Hand, +0,014 Body.
+- Chấm lại đúng quy tắc này trên lượt lực 2 khi có số.
