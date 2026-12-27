@@ -2979,3 +2979,23 @@ Tay và bàn tay đều mang nội dung, không phần nào thay được phần
 
 - Trên PHOENIX hình tay của mốc chỉ ngang MaDiS. Phần quyết định hình tay của bộ vẽ gọn hơn 6 điểm mỗi tay.
 - Mốc hơn hẳn `residual` ở phối hợp hai tay trên How2Sign (44 so với 6 %), nhưng kém PRR trên PHOENIX (6 so với 36 %). Hai hệ *biết* như nhau clip nào cần hai tay gặp nhau (AUC 0,66 và 0,68); khác ở chỗ có quyết định hay không.
+
+**Vòng 81, phép thử 1, CSL (22:14) và kiểm lại PHOENIX (22:14, `audit/named.py`).**
+
+| Bộ vẽ gọn không gloss, cả hệ 1 Hz, CSL | Body | Hand | Hình học / bộ đọc % |
+|---|---:|---:|---:|
+| dãy đoán từ câu | 5,416 | 7,016 | 43,3 / 43,6 |
+| dãy *đúng* | 4,805 | 5,902 | **70,4 / 70,7** (người thật 71,5) |
+
+CSL: **A đúng** (≥ 60 %). Trên CSL bộ vẽ gọn đủ sức, nút thắt là dãy ký hiệu đoán từ câu.
+
+PHOENIX, chia ký hiệu của clip thật theo việc câu có từ gọi tên nó hay không (% đọc được):
+
+| | Tỉ lệ | Người thật | Gọn, dãy đoán | Gọn, dãy *đúng* | Mốc, dãy đoán | Mốc, dãy *đúng* |
+|---|---:|---:|---:|---:|---:|---:|
+| Câu có gọi tên | 58,9 | 76,4 | 62,1 | 65,7 | 55,3 | 58,0 |
+| Câu **không** gọi tên | 40,2 | 61,3 | 18,7 | **11,6** | 11,8 | 28,9 |
+
+- **Sửa kết luận trên: phép thử 1 không phân biệt được A và B ở PHOENIX.** Bộ vẽ gọn nhận "nghĩa" của mỗi ký hiệu từ chính từ đó trong câu. Ký hiệu đúng mà câu không gọi tên thì ô nghĩa trống, và nó gần như không vẽ (11,6 %). Đó là lỗi của phép đo với bộ vẽ này, chưa phải bằng chứng về nhãn.
+- Phần chắc chắn: với ký hiệu câu có gọi tên, bộ vẽ gọn đạt 62–66 %, bằng 81–86 % mức người thật; mốc đạt 55–58 %. Chỗ còn mất nhiều nhất trên PHOENIX là **40 % ký hiệu mà câu không nói ra**.
+- Trần của chỗ này đã biết từ trước: học bằng gloss rồi *đoán* dãy từ câu được 49–51 % ký hiệu, nhưng sai số không giảm (4,55 / 6,36). Nhãn tốt hơn trên PHOENIX đem lại nội dung, không đem lại DTW.
