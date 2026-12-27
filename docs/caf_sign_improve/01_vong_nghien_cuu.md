@@ -2909,7 +2909,7 @@ Tay và bàn tay đều mang nội dung, không phần nào thay được phần
 
 **Hàng đợi (21:30).** Gỡ `adapt_s1`, `how2sign_slowlm_a`, `csl_draft53` và các lượt chấm đi kèm: chúng dùng tốc độ học cũ hoặc phụ thuộc kết quả 78a. Lượt đang chạy (`alone_s1`, vòng 78a) giữ nguyên.
 
-## Hoàn tất mốc so sánh: công thức chung trên CSL (viết 27/12, 21:55, trước khi chạy)
+## Hoàn tất mốc so sánh: công thức chung trên CSL (viết 27/12, khoảng 21:40, trước khi chạy)
 
 **Đây không phải biến thể mới.** Công thức `draft53` (5 + 3 lượt, tốc độ học 9e-5, thân như thường, giữ dưới 0,7 Hz) đã chạy trên PHOENIX và How2Sign; CSL mới có lịch cũ. Chạy đúng công thức đó để có **một mốc cùng công thức trên cả ba bộ**, dùng làm đối chứng cho kiến trúc sau. Không chỉnh gì theo kết quả, dù các vòng 76 cho thấy tốc độ học khác tốt hơn chút ít.
 
@@ -3000,7 +3000,7 @@ PHOENIX, chia ký hiệu của clip thật theo việc câu có từ gọi tên 
 - Phần chắc chắn: với ký hiệu câu có gọi tên, bộ vẽ gọn đạt 62–66 %, bằng 81–86 % mức người thật; mốc đạt 55–58 %. Chỗ còn mất nhiều nhất trên PHOENIX là **40 % ký hiệu mà câu không nói ra**.
 - Trần của chỗ này đã biết từ trước: học bằng gloss rồi *đoán* dãy từ câu được 49–51 % ký hiệu, nhưng sai số không giảm (4,55 / 6,36). Nhãn tốt hơn trên PHOENIX đem lại nội dung, không đem lại DTW.
 
-**Vòng 81, sửa quy tắc của phép thử 2, viết lúc 22:18, trước khi có số nào của nó.** Quy tắc cũ đòi PHOENIX phải hơn đối chứng 3 điểm nội dung thì mới thử How2Sign. Lý do đổi:
+**Vòng 81, sửa quy tắc của phép thử 2, viết lúc 22:17, trước khi có số nào của nó.** Quy tắc cũ đòi PHOENIX phải hơn đối chứng 3 điểm nội dung thì mới thử How2Sign. Lý do đổi:
 
 - Phép thử 1 cho thấy trên PHOENIX bộ vẽ gọn đã đạt 62 % ở những ký hiệu câu có gọi tên (người thật 76 %). Chỗ để bằng chứng giúp thêm ở đây nhỏ hơn tôi nghĩ khi viết phiếu.
 - Nơi cần bằng chứng nhất là How2Sign: 49 % số từ có z < 0, PHOENIX chỉ 28 %, CSL gần như không.
@@ -3014,3 +3014,9 @@ Quy tắc mới cho PHOENIX: *không làm hại* là đủ để thử How2Sign,
 | ghép lại, như bản cũ | 4,638 | 6,387 | 45,4 / 45,6 | ,88 / ,80 | ,71 |
 | `hold` 0,7 Hz | 4,591 | 6,358 | 44,5 / 44,6 | ,85 / ,77 | ,70 |
 | Mốc `draft53` 0,7 Hz | 4,566 | 6,473 | 38,5 / 38,6 | ,66 / ,70 | |
+
+**Xem mù bộ vẽ gọn (PRR) và mốc cạnh nhau (27/12, 22:20).** Dải phim 8 clip trong 12 clip đã khóa ID (`outputs/slp_review/{phx,csl}_prr_vs_pilot_v1`), ghi nhận xét trước, mở khóa sau. Người xem không biết ngôn ngữ ký hiệu, nên đây là nhận xét kỹ thuật, không phải đánh giá nội dung.
+
+- PHOENIX, 5 clip: thích bộ vẽ gọn 2 (hình tay rõ hơn, tay đi rộng hơn, hai tay gặp nhau như người thật), ngang 3, thích mốc 0.
+- CSL, 3 clip: ngang 2, thích mốc 1 (đủ ký hiệu hơn ở câu dài).
+- Cùng lỗi ở cả hai hệ: clip 001 của PHOENIX, người thật chuyển sang ký tay trái, cả hai vẫn ký tay phải; clip 003 của CSL, người thật ký chậm gần gấp đôi.
