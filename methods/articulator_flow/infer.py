@@ -8,7 +8,7 @@ import numpy as np
 import torch
 from torch.nn.utils.rnn import pad_sequence
 
-from .cascade import CascadeFlow
+from .cascade import CascadeFlow, over_signers
 from .codec import KinemaCheremeCodec, LatentStandardizer
 from .geometry import KinemaSMPLX
 from .language import (
@@ -69,8 +69,9 @@ class Generator:
     def __call__(self, inputs: list[dict], plans: list[list[str]] | None = None, borders: list[np.ndarray] | None = None, frames: list[int] | None = None,
                  noise: float = 1.0, batch: int = 32, crowd: int = 0, together: int = 6, bare: bool = False, stretch: float = 1.0, sure: float | str | None = 3.0, calm: bool = False) -> list[np.ndarray]:
         """plans: signs per sentence; borders: their fractions of the clip (default: told by the network); frames: given lengths;
-        crowd: show the mean of the so many signers with most training clips (0 = nobody in particular);
-        together: they share only so many first steps, the others are those of nobody in particular;
+        crowd: show the mean of the so many signers with most training clips (0 = nobody in particular); the drafts of a cascade are
+        averaged with the share of every signer in the training clips, before the flow, the others at every step and evenly;
+        together: not for a cascade: they share only so many first steps, the others are those of nobody in particular;
         stretch: factor on the clip lengths that the network tells, not on given `frames`;
         sure (networks that know evidence): ask for signs as clear as this, see `clearness`; None = say nothing; calm: trunk, neck and head are asked for the usual evidence, only the arms for `sure`;
         bare (cascade: the draft of the language model): show the prototypes themselves, without the flow"""
@@ -79,6 +80,8 @@ class Generator:
         if crowd and together < 6:
             most = [0, *most]
         crowd = len(most)
+        share = torch.tensor([float(self.share[k - 1]) for k in most], device=self.dev) if crowd and self.drafts else None
+        share = None if share is None else share / share.sum()
         batch = max(1, batch // max(1, crowd))
         lang = CORPORA[self.corpus][1]
         for s in range(0, len(inputs), batch):
@@ -92,7 +95,7 @@ class Generator:
                 if crowd:  # one time line for all signers
                     for q in ("units", "log_len"):
                         if q in R:
-                            R[q] = R[q].float().unflatten(0, (-1, crowd)).mean(1).repeat_interleave(crowd, 0)
+                            R[q] = (R[q].float().unflatten(0, (-1, crowd)).mean(1) if share is None else over_signers(R[q].float(), share)).repeat_interleave(crowd, 0)
                 n = (stretch * R["units"].float()).round().long().clamp(10, 100) if frames is None else torch.tensor([round(frames[i] / 4) for i in ids], device=self.dev)
                 tm = torch.arange(int(n.max()), device=self.dev)[None] < n[:, None]
                 anchor = level = src = low = None
@@ -124,7 +127,11 @@ class Generator:
                     z.append(noise * sample_smooth_gp_noise((1, k, self.net.latent_dim), device=self.dev, ell=self.net.gp_ell, generator=g)[0])
                 z = pad_sequence(z, batch_first=True)
                 z = z if src is None or self.drafts else src + self.spread * z
-                y = (self.net.draft(text, mask, lg, tm, anchor, by, src)[1] if self.drafts else src) if bare else self.net.rollout(text, mask, lg, tm, z, anchor, self.feel, by, max(1, crowd), together, level, self.feel(src, tm) if self.feel_prototype else None, src if self.residual else None, **({} if low is None else dict(calm=low, trunk=self.codec.latent_dims[0])))
+                shares = {} if share is None else dict(share=share)
+                y = (self.net.draft(text, mask, lg, tm, anchor, by, src)[1] if self.drafts else src) if bare else self.net.rollout(text, mask, lg, tm, z, anchor, self.feel, by, max(1, crowd), together, level, self.feel(src, tm) if self.feel_prototype else None, src if self.residual else None, **shares, **({} if low is None else dict(calm=low, trunk=self.codec.latent_dims[0])))
+                if shares:  # one motion per sentence is left
+                    y = over_signers(y, share) if bare else y
+                    ids, n, tm = ids[::crowd], n[::crowd], tm[::crowd]
                 x = self.codec.decode(self.scale.inverse(y, tm), tm, self.fk).pose_133.float().cpu().numpy()
             for i, q, k in zip(ids, x, n.tolist()):
                 out[i] = q[: 4 * k].copy()

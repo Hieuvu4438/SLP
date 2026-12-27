@@ -76,6 +76,26 @@ def test_a_crowd_of_equal_signers_moves_like_one_of_them():
     assert torch.allclose(y[0], y[2]) and not torch.allclose(y[::3], one, atol=1e-2)
 
 
+def test_the_flow_starts_from_the_mean_draft_of_the_signers():
+    from methods.articulator_flow.cascade import CascadeFlow, over_signers
+
+    torch.manual_seed(0)
+    net = CascadeFlow(9, signers=3, qwen_config=TINY, latent_dim=128, width=48, depth=2).eval()
+    text, mask, lang, tok = batch()
+    noise, seen, share = torch.randn(2, 12, 128), lambda x, m: x[..., :124] * 0.1, torch.tensor([0.5, 0.3, 0.2])
+    many = [q.repeat_interleave(3, 0) for q in (text, mask, lang, tok, noise)]
+    who = torch.tensor([1, 2, 3] * 2)
+    for q in (*net.out_head[-1].parameters(), *(p for f in net.articulators.leave for p in f.parameters())):
+        q.data.normal_(0, 0.05)
+    one = net.rollout(text, mask, lang, tok, noise, feel=seen)
+    assert torch.allclose(net.rollout(*many, feel=seen, who=who, share=share), one, atol=2e-4)  # signers start without an effect
+    torch.nn.init.normal_(net.who.weight)
+    y, draft = net.rollout(*many, feel=seen, who=who, share=share, both=True)
+    each = [net.draft(text, mask, lang, tok, who=torch.full((2,), k))[1] for k in (1, 2, 3)]
+    assert torch.allclose(draft, sum(s * d for s, d in zip(share, each)) * tok[..., None], atol=1e-4) and y.shape == one.shape
+    assert not torch.allclose(y, one, atol=1e-2) and torch.allclose(over_signers(torch.arange(6.0), share), torch.tensor([0.7, 3.7]))
+
+
 def test_direct_loss_sees_place_and_movement_but_not_padding():
     from methods.articulator_flow.losses import direct_loss
 

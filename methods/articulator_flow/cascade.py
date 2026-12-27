@@ -89,6 +89,12 @@ class Articulators(nn.Module):
         return torch.cat([f(x[:, k]) for k, f in enumerate(self.leave)], -1) * tok[..., None]
 
 
+def over_signers(x: Tensor, share: Tensor) -> Tensor:
+    """x [B*P,...] holds every sentence P times in a row, once per signer -> their mean [B,...], in which signer p counts share[p]
+    (the shares add up to one): what to expect of a sentence when nobody says who signs it"""
+    return torch.einsum("bp...,p->b...", x.unflatten(0, (-1, len(share))), share.to(x))
+
+
 def spread_times(t: Tensor, latent: int) -> Tensor:
     """times of the streams [B,P] -> of the latent channels [B,1,D]"""
     return t.repeat_interleave(latent // PARTS, 1)[:, None]
@@ -114,12 +120,18 @@ class CascadeFlow(SignAnchorFlow):
 
     def rollout(self, text: Tensor, text_mask: Tensor, lang: Tensor, tok: Tensor, noise: Tensor, anchor: Tensor | None = None,
                 feel: Callable[[Tensor, Tensor], Tensor] | None = None, who: Tensor | None = None, crowd: int = 1, together: int = 6, level: Tensor | None = None, body: Tensor | None = None,
-                base: Tensor | None = None, calm: Tensor | None = None, trunk: int = 32, both: bool = False) -> Tensor | tuple[Tensor, Tensor]:
+                base: Tensor | None = None, calm: Tensor | None = None, trunk: int = 32, both: bool = False, share: Tensor | None = None) -> Tensor | tuple[Tensor, Tensor]:
         """six steps from the draft. noise: without the forms, which belong to the draft; both: returns the draft too;
-        calm = other anchors for trunk, neck and head as in SignAnchorFlow.rollout (`crowd`, `level`, `body` do not exist here)"""
-        w = tok.float()[..., None]
+        calm = other anchors for trunk, neck and head as in SignAnchorFlow.rollout (`crowd`, `level`, `body` do not exist here);
+        share [P]: the batch holds every sentence P times in a row, once per signer `who`; the flow starts from the mean of their
+        drafts, in which signer p counts share[p], and only one motion per sentence comes out"""
         state, draft = self.draft(text, text_mask, lang, tok, anchor, who, base)
         low = None if calm is None else self.draft(text, text_mask, lang, tok, calm, who, base)
+        if share is not None:
+            state, draft = over_signers(state, share), over_signers(draft, share)
+            low = low and tuple(over_signers(x, share) for x in low)
+            tok, noise = tok[:: len(share)], noise[:: len(share)]
+        w = tok.float()[..., None]
         arms = lambda quiet, x: torch.cat([quiet[..., :trunk], x[..., trunk:]], -1)
         draft = draft if low is None else arms(low[1], draft)
         plan = torch.tensor(STAGGERED_SCHEDULE_6, device=tok.device)[:, list(self.order)]
