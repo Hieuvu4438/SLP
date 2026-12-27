@@ -212,6 +212,18 @@ Uni-Sign là bộ dịch ngôn ngữ ký hiệu do nhóm khác train và công b
    | MaDiS, SignNMFlow (chạy lại) | 0,0 % | 0,0 % | 0,0 % |
 
    Nguyên nhân hợp lý nhất: lịch thô-đến-mịn của V23, trong đó cứ mỗi token thứ tư (16 khung) được quyết định trước. Neo và mẫu ký hiệu làm nhịp này nhỏ đi nhiều nhưng chưa hết, rõ nhất ở How2Sign. DTW gần như không thấy nó: lọc nhịp này khỏi bản rút gọn trên How2Sign, Body và Hand chỉ đổi 0,016 và 0,031, và đổi theo hướng **tốt lên**, nên các điểm DTW trong báo cáo không nhờ nó mà có. Kiến trúc đang phát triển (`methods/articulator_flow`) bỏ lịch này.
+8. **Chuyển động còn xa người thật, và DTW không thấy điều đó (đo ngày 27/12, validation, sau khi báo cáo xong).** Khoảng cách Fréchet (FGD) trong đặc trưng của một bộ nhận dạng ký hiệu đóng băng, thấp là tốt:
+
+   | | PHOENIX | CSL | How2Sign |
+   |---|---:|---:|---:|
+   | V23 | 183 | 66 | 261 |
+   | **`residual`** | 170 | 46 | 211 |
+   | MaDiS | 102 | 44 | 37 |
+   | SignNMFlow (chạy lại) | 51 | 13 | 50 |
+
+   Lý do: mạng học theo sai số nên vẽ gần với *trung bình* của các cách ký có thể có. Trung bình cho DTW thấp nhưng tay nhỏ và mượt hơn người thật. SignNMFlow có DTW cao hơn nhưng giống người hơn.
+9. **Biên độ trong clip nhỏ hơn số đã in.** Số 76–89 % tính trên cả clip, gồm cả động tác đưa tay lên ở đầu và buông tay ở cuối. Bỏ nửa giây ở mỗi đầu thì tay phải chỉ còn 0,72 (PHOENIX), 0,67 (CSL), 0,48 (How2Sign) lần người thật; tay trái 0,90 / 0,99 / 0,70.
+10. **Body thấp chưa chứng tỏ ký đúng.** Một tư thế trung bình đứng yên suốt clip có Body 4,753 trên PHOENIX và 5,873 trên How2Sign, thấp hơn MaDiS và SignNMFlow ở cả hai bộ, và thấp hơn cả `residual` trên How2Sign (6,333). Ba hạn chế 8–10 là lý do nên đọc Body cùng với Hand, tỉ lệ ký hiệu nhận ra và FGD.
 
 ## 9. Hướng tiếp theo
 
