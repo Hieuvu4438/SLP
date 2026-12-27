@@ -40,3 +40,15 @@ Các phép thử dẫn tới thiết kế này (vòng 81) nằm trong [nhật k�
 - **Quy tắc.** Bỏ bước quyết định khỏi bản chính nếu trên **cả hai** bộ: Hand không tăng quá 0,02, nội dung không giảm quá 1 điểm, FGD không tăng quá 3 (tương đương thì chọn bản đơn giản). Giữ quyết định nếu một trong hai bộ có FGD tăng quá 3 hoặc nội dung giảm quá 1. Nếu hai bộ trái chiều: giữ quyết định, ghi là đánh đổi, không chọn riêng cho từng bộ.
 - **Giá.** Khoảng 30 phút GPU mỗi bộ.
 
+## Phiếu 3. Một bộ vẽ cho ba ngôn ngữ, `dat_together` (viết 28/12, 02:05, trước khi có số)
+
+- **Trạng thái:** khám phá, một hạt giống, validation, chỉ bộ vẽ (chưa vận chuyển).
+- **Quan sát.** How2Sign: Hand của bộ vẽ gọn 9,49, của ước lượng pilot A 9,00. Cách sinh chỉ giải thích 0,11–0,15 (quyết định hình tay, trả lại biên độ). Pilot A bắt đầu từ checkpoint học chung ba bộ; trên PHOENIX, bỏ điểm xuất phát đó làm Hand của pilot A kém 0,33 và Body kém 0,12.
+- **Câu hỏi.** Khi giữ nguyên kiến trúc, điều được báo và cách sinh, cho *một* bộ vẽ học từ clip train của cả ba bộ (mỗi bộ có bảng tên ký hiệu và bảng người ký riêng, mọi lớp khác chung) có hạ sai số trên câu mới không?
+- **Các cách giải thích.** (a) *Kiến thức vận động dùng chung:* cánh tay và bàn tay nối nhau theo cùng quy luật ở ba ngôn ngữ ký hiệu; Hand giảm trên cả ba, nhiều nhất ở bộ khó (How2Sign). (b) *Phần hơn của pilot A đến từ Qwen hay codec, không từ dữ liệu chung:* không đổi. (c) *Tranh chỗ:* bộ nhỏ bị kém đi; PHOENIX chỉ còn 14 lượt thay vì 36.
+- **So sánh.** Cùng 14 lượt trên tổng 56.429 clip (12.344 bước, lô 64, mỗi lô một bộ, chọn bộ theo số clip). Đối chứng: bộ vẽ riêng của từng bộ trong `dat_v1` (How2Sign: `compact_told_x`, cùng công thức), cùng `decode.steps=0`, `choose=top`, một mạng, độ dài tự đoán.
+- **Công bằng.** MaDiS học trước trên ba bộ gộp, SOKE và SignNMFlow-M học gộp; SEEL ghi không học trước trên dữ liệu ký hiệu. Nếu giữ, đây là **hàng riêng** ("một mô hình cho ba bộ"); hàng học riêng từng bộ vẫn là hàng chính để so với SEEL. Chỉ dùng tập train của mỗi bộ.
+- **Đoán.** How2Sign Hand −0,15 đến −0,3, PHOENIX và CSL Hand −0,05 đến −0,1; nội dung không đổi.
+- **Quy tắc.** Làm tiếp cả công thức (hai bộ vẽ phụ học chung + vận chuyển từng bộ) nếu Hand trung bình ba bộ giảm ≥ 0,08, không bộ nào có Body hay Hand kém đi quá 0,05, và nội dung không giảm quá 2 điểm (How2Sign: MRR không giảm quá 0,03). Nếu không: dừng hướng học chung, và câu hỏi về Hand của How2Sign chuyển sang số lượt học (loss vẫn còn giảm ở lượt 14).
+- **Giá.** Khoảng 1,5 giờ GPU. Nếu giữ, công thức chung cho cả ba bộ rẻ ngang ba lần học riêng.
+

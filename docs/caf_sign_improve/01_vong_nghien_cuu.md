@@ -3187,3 +3187,17 @@ Hai phần ba khoảng cách nằm ở **ngón tay**. Đo tỉ lệ của 64 hì
 
 - How2Sign: ngay cả khi biết đúng độ dài, ta 5,79, đứng yên 5,87, SEEL in 5,62 (test). Tức là trên bộ này Body gần như không phân biệt được ký với đứng yên; phải đọc kèm nội dung.
 
+**How2Sign: Hand mất ở đâu? (28/12, 01:58, CPU, mạng `compact_how2sign_told` vừa học, chưa vận chuyển).**
+
+| Cách sinh | Body | Hand |
+|---|---:|---:|
+| Như dùng (pha 0,7 hình đã chọn) | 6,126 | 9,489 |
+| Pha 0,35 | 6,126 | 9,424 |
+| Không quyết định hình tay | 6,126 | **9,377** |
+| … và không trả lại biên độ | 6,092 | 9,342 |
+| Ước lượng của pilot A (Qwen, checkpoint học chung ba bộ) | 6,157 | 8,999 |
+
+- Quyết định hình tay tốn 0,11, trả lại biên độ 0,04. Còn 0,34–0,38 không do cách sinh.
+- Giả thuyết: pilot A bắt đầu từ checkpoint học chung cả ba bộ; trên PHOENIX riêng điều đó đáng 0,33 Hand (`alone_s1`). Giả thuyết khác: bộ vẽ gọn học chưa đủ trên How2Sign (loss tư thế mới giảm 1,19 → 1,04 sau 14 lượt và vẫn đang giảm); hoặc Qwen đọc câu tốt hơn.
+- Bối cảnh so sánh (đọc lại toàn văn): MaDiS học trước trên ba bộ gộp rồi tinh chỉnh từng bộ; SOKE và SignNMFlow-M học gộp; SEEL ghi "without pretraining on sign language data".
+
