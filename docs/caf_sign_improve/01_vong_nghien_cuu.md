@@ -2023,3 +2023,39 @@ Câu văn đáng 0,163 ở clip đã học nhưng chỉ 0,051 ở clip chưa th�
 **Giả thuyết.** Nếu không cho nhận mặt câu, mạng buộc phải học quan hệ từ ↔ chuyển động dùng được ở câu khác.
 **Cách làm** (`--hide-words 0.5`): lúc học, một nửa số clip mất một phần câu, phần bất kỳ từ không mất gì tới chỉ còn một từ; dãy ký hiệu vẫn đủ. Độ dài clip chỉ học từ câu đầy đủ. Lúc sinh câu luôn đầy đủ. So với dropout chung trong Qwen (vòng 57), cách này nhắm đúng đường nhớ vừa đo.
 **Quy tắc.** Chạy trên nền tốt nhất sau vòng 58. Loss bản phác tốt nhất trên câu để riêng giảm ≥ 0,010 và flow không xấu hơn: vào công thức. Giảm < 0,005: bỏ. Ở giữa: nhìn `sentence_use.py`, nhận nếu phần đáng giá của câu trên clip chưa thấy tăng ≥ 0,01. Dự đoán: 0,010–0,020. Vòng 57 (`--loose`) chạy sau trên cùng nền; nếu cả hai đạt thì thử chung một lần.
+
+## Vòng 60. Xin mức rõ nào? (viết 27/12, 07:11, trước khi có điểm)
+
+**Quan sát** (`form1` trên CSL, chấm 06:44–06:49): xin z = 2 cho tay làm nội dung **giảm** từ 43,5 xuống 39,1 (hình học và bộ đọc như nhau), Hand 6,830 → 6,813. Trên How2Sign cùng mức đó từng làm nội dung tăng mạnh (Uni-Sign 0,684 → 0,921). Lý do: z thường gặp của một ký hiệu là 3,5 ở CSL, 1,3 ở PHOENIX, 0,4 ở How2Sign, nên một con số chung không cùng nghĩa ở ba bộ.
+**Ý.** Xin mỗi ký hiệu rõ bằng *một phần tư số lần ký rõ nhất của chính nó* trong tập train (tứ phân vị trên của z theo tên). Mức này trung bình là 4,5 / 2,3 / 1,9 ở CSL / PHOENIX / How2Sign: ở hai bộ sau nó gần như trùng mức z = 2 đã đo là tốt, ở CSL thì cao hơn hẳn. Một quy tắc cho cả ba bộ, không có con số riêng.
+**Thử nhanh** trên `form1` (CSL) bằng mức gần đúng `usual+1` (3,5 + 1 = 4,5), có và không có `calm` (thân giữ mức thường gặp).
+**Quy tắc.** So với `usual`: hình học và bộ đọc đều tăng ≥ 1 điểm, Hand không tăng quá 0,03, biên độ không giảm quá 0,03 → cài tứ phân vị vào bộ sinh và dùng làm mức mặc định ở cả ba bộ. Nội dung tăng dưới 1 điểm → dùng `usual`. Dự đoán: nội dung +1 đến +2, Hand +0,01 đến +0,03.
+
+## Vòng 55, kết quả trên CSL (chấm 06:44–06:51; validation, 1.077 clip, 1 seed) → **`form1` chưa đạt**
+
+| | `residual` | `form1`, z như thường | hiệu [95 %] | Quy tắc | |
+|---|---:|---:|---:|---|---|
+| Body | 5,265 | 5,274 | +0,009 [−0,019; 0,036] | ≤ 5,295 | đạt |
+| Hand | 6,774 | 6,830 | +0,056 [0,025; 0,089] | ≤ 6,804 | **trượt**, quá 0,026 |
+| Hình học / bộ đọc | 45,2 / 45,1 | 43,5 / 43,4 | −1,8 / −1,8 | không giảm quá 1 | **trượt** |
+| Biên độ trái / phải | 1,01 / 0,80 | 0,93 / **0,93** | | phải ≥ 0,771 | đạt, gần người thật nhất từ trước tới nay |
+| Tầm với tay phải | 98,9 % | 97,8 % | | ≥ 98 % | trượt sát |
+| Tổng độ dài tự đoán | – | 0,956 | | 0,95–1,05 | đạt |
+| Lòng bàn tay / ngón | 0,652 / 0,633 | 0,666 / 0,630 | +0,014 / −0,003 | | lòng bàn tay kém hơn |
+| Gần câu mình: người / tay / bàn tay | 74,8 / 76,9 / 70,2 | 73,3 / 75,2 / 69,9 | −1,5 / −1,7 / −0,3 | | tốt hơn |
+
+Ở độ dài tự đoán (0,956): 5,244 / 6,794. Đưa `residual` về cùng biên độ trung bình (0,93; docs/03, 3.8h) thì được khoảng 5,30 / 6,81, tức hai bản ngang nhau về DTW.
+**Đọc kết quả.** (1) Số hạng cỡ động tác làm đúng việc của nó: tay phải từ 0,80 lên 0,93, và DTW trả giá đúng như phép phóng to dự báo. (2) Lòng bàn tay kém đi, hợp với việc loss `shape` so mỗi bàn tay một lần sau khi đã xoay lòng bàn tay trùng nhau. Bản đối chứng `form1_v23loss` sẽ cho biết. (3) Nội dung giảm 1,8 điểm: chưa rõ do loss, do mức z, hay do kiến trúc; vòng 60 và bản đối chứng tách hai khả năng đầu.
+
+## Vòng 58, kết quả (dừng 07:11 ở bước 2.400) → **trượt cửa 1, bỏ `--beside` khỏi công thức**
+
+Loss trên câu để riêng, cùng số bước:
+
+| Bước | Dáng: `form1_a` / `beside` | Bản phác: `form1_a` / `beside` | Flow: `form1_a` / `beside` |
+|---:|---:|---:|---:|
+| 750 | 0,732 / 0,695 | 0,680 / 0,681 | 0,408 / 0,407 |
+| 1.500 | 0,722 / 0,672 | 0,656 / 0,661 | 0,384 / 0,387 |
+| 2.250 | 0,718 / **0,666** | **0,646** / 0,655 | 0,373 / 0,378 |
+
+Người viết dáng khá hơn đúng như dự đoán trên CPU (0,718 → 0,666), nhưng bản phác **không khá theo**, ở mọi lần xem đều bằng hoặc kém 0,001–0,012. Lo ngại (1) đúng: Qwen đã thấy cả dãy nên phần ngữ cảnh này nó tự làm được; còn hàng xóm sai trong lúc học làm nền cho nó bẩn hơn. Dừng ở bước 2.400 vì quy tắc cần 0,631, không còn đường tới.
+**Bài học:** đo riêng từng phần (dáng) không dự báo được cả mạng; lần thứ hai sau vòng 42b. Từ nay phép thử CPU trên dáng chỉ dùng để loại ý, không dùng để nhận ý. Mã `--beside` giữ lại làm một hàng ablation. Vòng 59 (`--hide-words`) chạy trên nền không có `--beside`, so với `form1_a`.

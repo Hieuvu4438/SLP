@@ -10,6 +10,7 @@ from pathlib import Path
 
 import kit
 import numpy as np
+import torch
 from common import load, split
 
 from methods.articulator_flow.infer import Generator
@@ -19,7 +20,8 @@ c, run, kind = ([a for a in sys.argv[1:] if not a.startswith("sure=") and a not 
 va = split(c)
 free = load(f"{c}_free")
 path = Path(f"outputs/caf_improve/ckpt/{c}/{run}.pt")
-g = Generator(path) if path.exists() else Generator(f"outputs/caf_improve/ckpt/all/{run}.pt", corpus=c)  # a network of all corpora
+dev = "cuda" if torch.cuda.is_available() else "cpu"
+g = Generator(path, dev) if path.exists() else Generator(f"outputs/caf_improve/ckpt/all/{run}.pt", dev, corpus=c)  # a network of all corpora
 plans, who = None, {}
 if kind.startswith("crowd"):
     who = dict(zip(("crowd", "together"), map(int, kind[5:].split("x"))))
