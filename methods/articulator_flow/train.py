@@ -130,7 +130,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--save-aligned", action="store_true")
     p.add_argument("--watch", type=int, default=0, help="> 0: about so many training clips are left out with all clips of their sentences, and the losses on them are printed: they show when a phase has become too long")
     p.add_argument("--watch-every", type=int, default=250)
-    p.add_argument("--keep-best", action="store_true", help="--watch: every phase hands on the averaged weights with the lowest loss on the clips left out, so a phase may be too long for a corpus but not harm it")
+    p.add_argument("--keep-best", action="store_true", help="--watch: every phase hands on the averaged weights with the lowest loss on the clips left out, so a phase may be too long for a corpus but not harm it; not the phase with a critic, whose aim is not the lowest error: it hands on its last weights")
     p.add_argument("--patience", type=int, default=0, help="--keep-best: a phase ends when so many looks in a row at the clips left out were no better")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", type=Path, default=Path("outputs/caf_improve/ckpt"))
@@ -147,8 +147,8 @@ def train_network(a: argparse.Namespace) -> Path:
         raise SystemExit("--size-lags: even numbers of frames, and only with --size")
     if a.hide_words and a.clip_length != "poisson":
         raise SystemExit("--hide-words: the clip length is learned from whole sentences only, which V23's loss cannot do (--clip-length poisson)")
-    if a.critic and (a.loss == "v23" or a.direct or a.split or a.draft_dtw or a.keep_best):
-        raise SystemExit("--critic: with --loss protocol, shape or chain on the result; it takes the last weights of the phase, not those with the lowest error")
+    if a.critic and (a.loss == "v23" or a.direct or a.split or a.draft_dtw):
+        raise SystemExit("--critic: with --loss protocol, shape or chain on the result")
     if (a.contrast or a.size) and a.loss == "v23":
         raise SystemExit("--contrast and --size belong to --loss protocol or chain")
     if a.writes and a.evidence and not a.tell_evidence:
@@ -425,9 +425,10 @@ def train_network(a: argparse.Namespace) -> Path:
                     seen = watch(roll, q)
                     print(f"watch {step} " + " ".join(f"{n} {v:.4f}" for n, v in seen.items()) + f" ({c}, {time.monotonic() - t0:.0f} s)", flush=True)
                     now += sum(v for n, v in seen.items() if n not in ("error", "caught")) / len(left)
-                if a.keep_best and (best is None or now < best[0]):
-                    best = now, step, {n: q.cpu().clone() for n, q in ema.items()}
-                last = last or bool(a.patience and step - best[1] >= a.patience * a.watch_every)
+                if a.keep_best and not (roll and critic):
+                    if best is None or now < best[0]:
+                        best = now, step, {n: q.cpu().clone() for n, q in ema.items()}
+                    last = last or bool(a.patience and step - best[1] >= a.patience * a.watch_every)
             if last:
                 break
         if best:
