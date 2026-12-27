@@ -31,15 +31,15 @@ for j, q in enumerate(curves):
         for n, text, mark in OTHERS:
             x, y = real[n]["fgd_judge"], (score.get((c, f"sys_{n}")) or score[c, n])[k]
             a.plot(x, y, mark, color=GREY, ms=8, mec="white", mew=1.5, zorder=3)
-            a.annotate(text, (x, y), xytext=(0, 8), textcoords="offset points", ha="center", color=MUTED, fontsize=8.5)
+            a.annotate(text, (x, y), xytext=(8, 0), textcoords="offset points", va="center", color=MUTED, fontsize=8.5)
         if rest:
             other = [at(n) for n in rest[0].split(",")]
             a.plot([x for x, _ in other], [r[k] for _, r in other], "-o", color=GREY, lw=1.5, ms=6, mec="white", mew=1.2, zorder=3)
-            x, r = other[-1]
-            a.annotate(grey, (x, r[k]), xytext=(7, -4), textcoords="offset points", color=MUTED, fontsize=8.5)
+            x, r = other[len(other) // 2]
+            a.annotate(grey, (x, r[k]), xytext=(8, 5), textcoords="offset points", color=MUTED, fontsize=8.5)
         a.plot([x for x, *_ in line], [r[k] for _, r, _ in line], "-o", color=BLUE, lw=2, ms=8, mec="white", mew=1.5, zorder=4, solid_capstyle="round")
-        for x, r, text in line:
-            a.annotate(text, (x, r[k]), xytext=(-7, -9), textcoords="offset points", ha="right", va="center", color=INK, fontsize=8.5)
+        for q, (x, r, text) in enumerate(line):
+            a.annotate(text, (x, r[k]), xytext=(9, 2) if q == 0 else (-7, -9), textcoords="offset points", ha="left" if q == 0 else "right", va="center", color=INK, fontsize=8.5)
         a.set_xscale("log")
         a.set_xticks([t for t in (5, 10, 20, 50, 100, 200, 300)], labels=["5", "10", "20", "50", "100", "200", "300"])
         a.minorticks_off()

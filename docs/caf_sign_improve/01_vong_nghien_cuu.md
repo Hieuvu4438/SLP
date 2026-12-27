@@ -2688,9 +2688,9 @@ Phần đắt là *cử động chậm* (đưa tay từ vùng này sang vùng kh
 
 | Bản | Body | Hand | Hình học / bộ đọc | FGD (hai bộ chấm của ta) | SiCLIP-Fréchet |
 |---|---:|---:|---:|---:|---:|
-| trộn thẳng α = 0,3 | 4,637 | 6,361 | 41,9 / 41,4 | 125,9 / 103,6 | đang đo |
-| trộn thẳng α = 0,5 | 4,821 | 6,494 | 41,8 / 41,5 | 79,3 / 64,2 | đang đo |
-| trộn thẳng α = 0,7 | 5,080 | 6,703 | 40,9 / 40,4 | 45,4 / 35,8 | đang đo |
+| trộn thẳng α = 0,3 | 4,637 | 6,361 | 41,9 / 41,4 | 125,9 / 103,6 | 95,4 |
+| trộn thẳng α = 0,5 | 4,821 | 6,494 | 41,8 / 41,5 | 79,3 / 64,2 | 60,2 |
+| trộn thẳng α = 0,7 | 5,080 | 6,703 | 40,9 / 40,4 | 45,4 / 35,8 | 34,4 |
 | **giữ dưới 1 Hz** | 4,570 | 6,452 | 38,9 / – | 57,3 / 46,5 | – |
 | **giữ dưới 0,7 Hz** | 4,632 | 6,533 | 39,8 / 39,6 | 46,0 / 36,5 | 29,8 |
 | **giữ dưới 0,5 Hz** | 4,702 | 6,618 | 40,1 / 39,8 | 40,4 / 31,6 | 26,7 |
@@ -2698,7 +2698,7 @@ Phần đắt là *cử động chậm* (đưa tay từ vùng này sang vùng kh
 | **chỉ giữ tư thế trung bình** | 5,290 | 7,032 | 37,6 / 37,9 | 27,7 / 21,2 | 17,5 |
 | *SignNMFlow* | *5,173* | *6,980* | *23,4 / 24,6* | *51,2 / 40,3* | *20,9* |
 
-Ở cùng khoảng cách tới người thật (FGD 45–46), giữ theo tần số thấp hơn trộn thẳng 0,45 Body và 0,17 Hand (4,632 / 6,533 so với 5,080 / 6,703). Lý do: đường thẳng chỉ tối ưu khi độ giống người cũng được đo bằng chính sai số bình phương, *đều trên mọi dải*. Ở đây cái giá nằm ở phần chậm, còn cái làm chuyển động giống người nằm ở phần nhanh và ở ngón tay, nên chở trọn phần nhanh tốt hơn chở một nửa của tất cả. Ngược lại, trộn thẳng giữ nội dung tốt hơn một chút (41–42 so với 39–40).
+Ở cùng khoảng cách tới người thật (FGD 45–46), giữ theo tần số thấp hơn trộn thẳng 0,45 Body và 0,17 Hand (4,632 / 6,533 so với 5,080 / 6,703); bộ chấm ngoài còn nghiêng hơn về phía giữ theo tần số (29,8 so với 34,4). Lý do: đường thẳng chỉ tối ưu khi độ giống người cũng được đo bằng chính sai số bình phương, *đều trên mọi dải*. Ở đây cái giá nằm ở phần chậm, còn cái làm chuyển động giống người nằm ở phần nhanh và ở ngón tay, nên chở trọn phần nhanh tốt hơn chở một nửa của tất cả. Ngược lại, trộn thẳng giữ nội dung tốt hơn một chút (41–42 so với 39–40).
 
 **Đính chính (19:05).** Bảng đầu tiên của vòng này (18:51) sai ở ba dòng trộn thẳng: tư thế lưu trên đĩa là số *đã chuẩn hóa*, còn `straight_mix.py` coi chúng là góc quay. Đã đổi sang góc thật (`kit.angles`, `kit.numbers`, `kit.between`) và chạy lại. Câu "trộn thẳng làm nhòe ký hiệu" là do lỗi đó, bỏ. Bốn script cũ có cùng lỗi: `mix.py` (vòng 8), `reward.py` (chẩn đoán 25/12), `average.py` (vòng 45b), `gain.py`; đang chạy lại từng cái, kết quả ghi ở vòng 79.
 
@@ -2727,6 +2727,16 @@ Giữ phần chậm của cả ba nhóm đều rẻ hơn 4–14 lần so với n
 **Cách làm.** Pha 1 học chung ba bộ (`train.py all --init none`): chỉ trọng số ngôn ngữ của Qwen3-0.6B là có sẵn. MaDiS và SOKE cũng học chung ba bộ; SEEL học riêng từng bộ, sẽ có thêm dòng ablation học riêng từ Qwen gốc. Pha 2 và phần vận chuyển vẫn riêng từng bộ, từ mạng chung. Lịch học và tốc độ học theo kết quả vòng 75 và 76.
 **Quy tắc.** So loss của bản ước lượng trên cùng các clip để riêng: PHOENIX 0,9315, CSL 0,646, How2Sign 0,8994 (học riêng từng bộ, từ (b)). Thay điểm bắt đầu nếu không bộ nào kém quá 0,003. Kém từ 0,003 tới 0,010 ở một bộ thì chạy tiếp pha 2 rồi mới quyết bằng DTW và nội dung (không kém quá 0,03 và 1 điểm): một method tự đứng đáng giá hơn một chênh lệch nhỏ như vậy. Kém hơn nữa thì giữ (b) và ghi rõ.
 **Đã thử chạy** 3 + 2 bước trên CPU: chạy được cả ba bộ, mỗi bộ có clip để riêng của mình.
+
+**CSL cho cùng kết quả** (`draft`, 1.077 clip, 19:30; hình `docs/figures/moc_hz_so_voi_tron_deu.png` của method):
+
+| Bản | Body | Hand | Hình học / bộ đọc | FGD |
+|---|---:|---:|---:|---:|
+| trộn thẳng α = 0,3 / 0,5 / 0,7 | 5,368 / 5,518 / 5,725 | 6,957 / 7,073 / 7,248 | 45,6 / 45,9 / 45,9 | 29,0 / 19,8 / 12,5 |
+| giữ dưới 1 / 0,7 / 0,5 / 0,25 Hz | 5,305 / 5,355 / 5,425 / 5,592 | 7,006 / 7,067 / 7,143 / 7,297 | 45,7 / 45,7 / 45,4 / 45,6 | 16,9 / 12,7 / 10,8 / 8,7 |
+| không giữ gì | 6,128 | 7,592 | 44,9 | 6,6 |
+
+Ở FGD 12,5–12,7, giữ dưới 0,7 Hz thấp hơn trộn thẳng 0,37 Body và 0,18 Hand. Trên cả hai bộ, đường gập khúc ở khoảng 0,7 Hz: đi xa hơn thì Body tăng nhanh, dừng sớm hơn thì độ giống người giảm nhanh.
 
 ## Vòng 79. Chạy lại bốn phép đo bị lỗi góc quay, và lý thuyết cho cách chia (CPU, 27/12 19:00–19:20)
 
