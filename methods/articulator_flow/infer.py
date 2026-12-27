@@ -67,7 +67,7 @@ class Generator:
             net = SignAnchorFlow(len(self.book), **knows)
         self.net = net.to(self.dev).eval()
         lost = self.net.load_state_dict(s["net"], strict=False)
-        assert not lost.unexpected_keys and all("embed_tokens" in k for k in lost.missing_keys)
+        assert not lost.unexpected_keys and all("embed_tokens" in k or k == "signed" for k in lost.missing_keys)  # older ones do not know "signed"
         self.spread = s.get("spread", 1.0) if s.get("phases", 0) else 1.0
         self.feel_prototype = s.get("feel_prototype", False)
         self.residual = s.get("residual", False)
