@@ -2646,13 +2646,15 @@ Không nhóm nào rẻ hơn hẳn việc dời mốc, nên một mốc chung cho
 | Giữ ở thân + tay | Body | Hand | Hình học / bộ đọc | Biên độ cả clip T/P | FGD |
 |---|---:|---:|---:|---:|---:|
 | dưới 1 Hz | 4,650 | 6,568 | 39,6 / 39,7 | 0,69 / 0,71 | 47,2 / 37,7 |
-| dưới 0,5 Hz | 4,78 | 6,68 | – | – | 37,8 / 29,6 |
+| dưới 0,5 Hz | 4,807 | 6,692 | 39,1 / 39,0 | 0,77 / 0,80 | 37,8 / 29,6 |
 | chỉ trung bình của clip | 5,290 | 7,032 | 37,6 / 37,9 | 0,94 / 0,96 | 27,7 / 21,2 |
-| không giữ gì | 5,5 | 7,2 | – | – | 23,6 / 18,1 |
+| không giữ gì | 5,584 | 7,158 | 37,8 / 37,3 | 0,95 / 0,97 | 23,6 / 18,1 |
 
-Phần đắt là *cử động chậm* (đưa tay từ vùng này sang vùng khác), không phải chỗ đứng trung bình: 0,64 trong 0,85 của Body. Giữ cả phần chậm là đúng. Mặt khác, ngay ở điểm 5,29 / 7,03 (ngang DTW của SignNMFlow, 5,17 / 6,98) FGD chỉ bằng nửa của nó (27,7 so với 51,2), nên cả đường cong của ta nằm dưới điểm của SignNMFlow theo hai bộ chấm của ta.
+Phần đắt là *cử động chậm* (đưa tay từ vùng này sang vùng khác), không phải chỗ đứng trung bình: 0,64 trong 0,93 của Body. Giữ cả phần chậm là đúng. Mặt khác, ngay ở điểm 5,29 / 7,03 (ngang DTW của SignNMFlow, 5,17 / 6,98) FGD chỉ bằng nửa của nó (27,7 so với 51,2), nên cả đường cong của ta nằm dưới điểm của SignNMFlow theo hai bộ chấm của ta.
 **Độ dài do chính mạng nói ra** (không mượn độ dài của V23): `draft53_s1` + 0,7 Hz 4,577 / 6,454, nội dung 39,0 / 38,7, tỉ lệ độ dài 1,014; như khi mượn (4,581 / 6,465).
-**SiCLIP-Fréchet trên PHOENIX (thêm):** `draft_s1` 0,5 Hz 26,7, 0,7 Hz 29,8; `draft53_s1` 0,7 Hz 32,8; `draft53f_s1` 29,3; MaDiS 50,7; SignNMFlow 20,9.
+**SiCLIP-Fréchet trên PHOENIX (thêm):** `draft_s1` 0,5 Hz 26,7, 0,7 Hz 29,8; `draft53_s1` 0,7 Hz 32,8; `draft53f_s1` 29,3; MaDiS 50,7; SignNMFlow 20,9; `residual` 85,4; bản ước lượng 150,2.
+**Dãy ký hiệu thật của câu** (`draft53_s1` + 0,7 Hz, chỉ để chẩn đoán): 4,526 / 6,343, nội dung 49,1 / 50,0 (dãy đoán được: 4,581 / 6,465; 38,4 / 38,4). Trên PHOENIX, biết đúng dãy gloss cũng chỉ vẽ đúng một nửa số ký hiệu: phần còn lại là tên gloss không nói đủ dáng của lần ký đó.
+*Sai quy trình:* một lượt chấm lẻ của tôi quên tắt GPU nên chạy song song với lượt train How2Sign khoảng 7 phút (18:05–18:12); đã dừng. Không ảnh hưởng số nào.
 
 ## Vòng 74. Khi đã có vận chuyển, bộ ước lượng có nên học đúng sai số của bài toán không? (viết 27/12, 17:55, trước khi chạy)
 

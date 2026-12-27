@@ -30,7 +30,7 @@ def export(c, *names):
     Z = {"GT": outputs(c, "GT", sp), **{a: z for a, z in Z.items() if a != "GT"}}  # real motion comes first: the others are held against it
     tag = {a: tag.get(a, a) for a in Z}
     ids = [i for i in range(len(sp.inputs)) if all(i in z for z in Z.values())]
-    d = TMP / c
+    d = TMP / f"{c}_{os.getpid()}"  # its own folder: several may run at a time
     d.mkdir(parents=True, exist_ok=True)
     for a, z in Z.items():
         np.savez(d / f"{list(tag).index(a)}.npz", **{str(i): np.asarray(z[i], np.float32) for i in ids})
@@ -110,3 +110,4 @@ if __name__ == "__main__":
         subprocess.run([str(Path("third_party/MaDiS/.venv/bin/python").absolute()), "-u", __file__, "score", str(d), *["--gpu"] * gpu], check=True, env=env)
         for f in d.iterdir():
             f.unlink()
+        d.rmdir()
