@@ -2690,7 +2690,8 @@ Phần đắt là *cử động chậm* (đưa tay từ vùng này sang vùng kh
 | **giữ dưới 1 Hz** | 4,570 | 6,452 | 38,9 / – | 57,3 / 46,5 | – |
 | **giữ dưới 0,7 Hz** | 4,632 | 6,533 | 39,8 / 39,6 | 46,0 / 36,5 | 29,8 |
 | **giữ dưới 0,5 Hz** | 4,702 | 6,618 | 40,1 / 39,8 | 40,4 / 31,6 | 26,7 |
-| **giữ dưới 0,25 Hz** | 4,888 | 6,785 | 38,7 / 39,1 | 33,0 / 25,4 | đang đo |
+| **giữ dưới 0,25 Hz** | 4,888 | 6,785 | 38,7 / 39,1 | 33,0 / 25,4 | 23,8 |
+| **chỉ giữ tư thế trung bình** | 5,290 | 7,032 | 37,6 / 37,9 | 27,7 / 21,2 | 17,5 |
 | *SignNMFlow* | *5,173* | *6,980* | *23,4 / 24,6* | *51,2 / 40,3* | *20,9* |
 
 Ở cùng DTW, giữ theo tần số cho khoảng cách tới người thật bằng nửa cách trộn thẳng (4,63 / 6,53 → 46 so với 4,86 / 6,56 → 83), theo cả ba bộ chấm. Lý do: đường thẳng chỉ tối ưu cho sai số bình phương *tính đều trên mọi dải*. Ở đây cái giá nằm ở phần chậm, còn cái làm chuyển động giống người nằm ở phần nhanh và ở ngón tay, nên chở trọn phần nhanh tốt hơn chở một nửa của tất cả. Trộn thẳng còn làm nhòe ký hiệu (nội dung 39,9 → 36,2) vì nó cộng hai tư thế khác nhau.
@@ -2709,3 +2710,7 @@ Phần đắt là *cử động chậm* (đưa tay từ vùng này sang vùng kh
 Giữ phần chậm của cả ba nhóm đều rẻ hơn 4–14 lần so với nâng mốc. Thiết kế hiện tại đứng vững, không thêm nút nào.
 
 **SiCLIP nhìn thấy gì.** Trả ngón tay về bản ước lượng: 149,8, bằng chính bản ước lượng (150,2). Trả vai và khuỷu: 29,8, không đổi. Vậy bộ chấm ngoài này gần như chỉ nhìn ngón tay và phần chậm của tay; nó không thấy cử động nhanh của cánh tay.
+
+**So với SignNMFlow theo bộ chấm ngoài.** Ở đúng mức DTW của nó (5,17 / 6,98), nội suy trên đường của ta giữa mốc 0,25 Hz và "chỉ giữ trung bình" cho khoảng 19,4, còn nó 20,9. Vậy theo SiCLIP hai bên *ngang nhau ở cùng sai số*, theo hai bộ chấm của ta thì ta hơn rõ (khoảng 29 so với 51), và nội dung ta hơn 14 điểm. Câu được viết trong bài: "ở cùng mức giống người, sai số thấp hơn và nội dung đúng hơn"; không viết "giống người hơn SignNMFlow" cho dòng chính 0,7 Hz.
+
+**Nhìn tận mắt** (`look.py`, 3 clip PHOENIX theo phân vị 10 / 50 / 90 của mức hơn MaDiS, `draft53_s1` + 0,7 Hz): bàn tay sau vận chuyển có dáng dứt khoát (trỏ ở MORGEN, bàn tay phẳng ở BIS), bản ước lượng thì nửa nắm nửa mở. Cái giá cũng thấy được: vì flow không biết câu, khi bản ước lượng nằm giữa hai dáng nó có thể chọn sai dáng (clip 88: ABEND thành bàn tay chụm, GUT thành dấu OK thay vì bàn tay phẳng). Trung bình thì không mất nội dung (37,3 → 38,4), nhưng phải ghi vào phần hạn chế.
