@@ -3020,3 +3020,29 @@ Quy tắc mới cho PHOENIX: *không làm hại* là đủ để thử How2Sign,
 - PHOENIX, 5 clip: thích bộ vẽ gọn 2 (hình tay rõ hơn, tay đi rộng hơn, hai tay gặp nhau như người thật), ngang 3, thích mốc 0.
 - CSL, 3 clip: ngang 2, thích mốc 1 (đủ ký hiệu hơn ở câu dài).
 - Cùng lỗi ở cả hai hệ: clip 001 của PHOENIX, người thật chuyển sang ký tay trái, cả hai vẫn ký tay phải; clip 003 của CSL, người thật ký chậm gần gấp đôi.
+
+**Giữ phần chậm trong bộ vẽ gọn, kết quả (22:44, PHOENIX).** FGD bộ đọc / bộ chấm, thấp là gần người thật; tay gặp nhau: tìm đúng / báo nhầm.
+
+| | Body | Hand | Hình học / bộ đọc % | FGD | Biên độ T/P | Hai tay gặp nhau % |
+|---|---:|---:|---:|---:|---:|---:|
+| chưa vận chuyển | 4,515 | 6,228 | 44,1 / 43,5 | 91 / 117 | ,82 / ,71 | 24 / 10 |
+| ghép lại 1 Hz, luật gặp nhau, mờ hai đầu (bản cũ) | 4,638 | 6,387 | 45,4 / 45,6 | 48 / 58 | ,88 / ,80 | 36 / 16 |
+| `hold` 0,7 Hz | 4,591 | 6,358 | 44,5 / 44,6 | 56 / 68 | ,85 / ,77 | 31 / 11 |
+| `hold` 1 Hz | 4,550 | 6,312 | 44,5 / 44,6 | 67 / 80 | ,84 / ,74 | 28 / 9 |
+| `hold` 1 Hz + luật gặp nhau | 4,554 | 6,315 | 44,5 / 44,7 | 66 / 79 | ,84 / ,74 | 35 / 12 |
+| *Mốc `draft53`, 0,7 / 1 Hz* | 4,566 / 4,510 | 6,473 / 6,394 | 38,5 / 38,0 | 43–54 / 56–68 | ,66 / ,70 | 6 / 1 |
+
+- `hold` và bản cũ nằm trên **cùng một đường** DTW – FGD: không phải cải tiến, chỉ đơn giản hơn (bỏ được luật mờ hai đầu; luật gặp nhau vẫn thêm 7 điểm tìm đúng với giá 0,004 Body).
+- So với mốc ở cùng FGD: Body của mốc thấp hơn 0,08, Hand của bộ gọn thấp hơn 0,04; nội dung +6 điểm và hai tay gặp nhau +25 điểm nghiêng về bộ gọn.
+
+**Đối chứng How2Sign (`compact_stored_x`, 22:33):** bộ vẽ gọn đã lưu, không bằng chứng, chưa vận chuyển: 6,042 / 9,325, biên độ ,43 / ,39, nhịp ,20. Bản ước lượng của mốc: 6,157 / 8,999. Ở Hand bộ gọn không có bằng chứng thua 0,33.
+
+**Vòng 81, phép thử 3. Báo cho mạng cách ký của clip thay vì tên người ký (viết 27/12, 22:44, trước khi có số).**
+
+- *Quan sát.* Bộ vẽ gọn biết tên người ký lúc học; lúc sinh nó lấy trung bình bản vẽ của mọi người ký rồi kéo giãn lại. Đo trên train (`style_parts.py`): tên người ký chỉ giải thích 27 / 26 / 22 % độ khác nhau về tư thế trung bình giữa các clip (PHOENIX / CSL / How2Sign), 7–20 % biên độ. Tám thành phần chính của chính tư thế đó giữ 75–83 %.
+- *Giả thuyết.* Tư thế và biên độ của clip là nhiễu đối với việc học dáng ký hiệu. Báo số đo của nó cho mạng (mất 15 % số lần) thì nhiễu này được giải thích bằng chính nó, ký hiệu học rõ hơn. Lúc sinh hỏi mức trung bình: một bản vẽ, không cần nhãn người ký, không cần trung bình nhiều bản, không cần kéo giãn.
+- *Giải thích cạnh tranh.* (i) Tư thế trung bình của tay có phần do nội dung; mạng dựa vào số được báo nên lúc hỏi mức trung bình sẽ ký nhạt đi: nội dung và biên độ giảm. (ii) Không có gì để lợi: DTW và nội dung như cũ.
+- *Khác vòng 41 (đã bác)* ở chỗ vòng đó chỉ đo phương sai latent, không train; ở đây nó **thay** ba thứ đang dùng (nhãn người ký, trung bình nhiều người, kéo giãn) chứ không thêm module.
+- *So sánh.* PHOENIX, cùng seed, cùng 4.000 bước, một mạng, chưa vận chuyển, cùng độ dài: `told` (tên người ký) với `told style=stats`. Hỏi mức trung bình; dòng `_u` (không báo gì) để đọc thêm.
+- *Quy tắc.* Thay nhãn bằng số đo nếu Body và Hand đều không cao hơn quá 0,02, nội dung không thấp hơn quá 1 điểm, biên độ không thấp hơn quá 0,03. Ghi công riêng nếu Body + Hand giảm ≥ 0,05 hoặc nội dung +1,5 điểm. Trượt vì (i): thử đúng một lần bản báo phần dư (số đo trừ phần đoán được từ câu). Trượt cả hai: giữ nhãn người ký.
+- *Giá.* Khoảng 45 phút GPU khi dùng chung. Chạy trước How2Sign (3 giờ) để How2Sign chạy với cách báo tốt hơn.
