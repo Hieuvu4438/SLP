@@ -1,0 +1,69 @@
+# Defaults = the recipe of docs/01_thiet_ke.md, the same for every corpus. Every value was chosen on training folds or validation, never on test.
+eval:
+  metrics: [soke_dtw_jpe_all, soke_dtw_jpe_body, soke_dtw_jpe_hand,
+            soke_dtw_pa_jpe_all, soke_dtw_pa_jpe_body, soke_dtw_pa_jpe_hand,
+            soke_dtw_pa_jpe_body_ua, soke_speed_ratio_body, soke_speed_ratio_hand,
+            length_ratio, wrist_range_left, wrist_range_right,      # what lowers DTW-JPE without better signing
+            part_error_arms, part_error_palms, part_error_fingers, part_error_all,
+            nearness_body, nearness_arms, nearness_hands]
+  primary_metric: soke_dtw_jpe_hand
+  higher_is_better: false
+
+train:
+  deterministic: false         # cuDNN autotuning; seeds are still fixed
+
+method:
+  device: auto
+  language_model: facebook/mbart-large-cc25     # frozen, only its states are read
+  plans: outputs/sign_plans/{corpus}            # folder written by scripts/make_sign_plans.py: gloss-free signs of every sentence, how clearly every sign of a training clip is signed, and the planner for new sentences
+  trained: null                # folder of a finished run: its networks are used instead of training (another `decode`)
+  debug_limit: null            # first N training clips, for smoke runs
+
+  told:                        # what the sentence cannot say, measured in the training clip
+    evidence: true             # how clearly every sign is signed; a new sentence asks for signs as clear as where they are really signed
+    manner: 8                  # posture (so many principal components), amplitude and speed of the clip; a new sentence asks for the average. 0 = not told
+
+  renderer:
+    width: 512
+    layers: 8
+    heads: 8
+    dropout: 0.1
+    shapes: 64                 # classes of hand shapes per hand, whose probabilities are rendered too
+    read: true                 # every block reads the whole sentence; false = only the states of the planned words
+    steps: 4000                # at least so many
+    passes: 14                 # and at least so many over the training clips
+    batch: 64
+    lr: 3.0e-4                 # constant after the warm-up
+    warmup: 500
+    average: 0.5               # the weights are averaged over this last part of the steps
+    predicted_plans: 0.5       # share of training clips rendered from the plan of a planner that has not seen them, if there is one
+    least: 5                   # signs in fewer training clips have no entry of their own, only their meaning
+    hide_name: 0.15            # share of the entries hidden in training, so that the meaning is learned
+    hide_manner: 0.15
+    hide_word: 0.1
+    weights: {pose: 1.0, joint: 1.0, choice: 1.0, speed: 1.0, state: 0.1, shape: 0.2, duration: 0.2}
+
+  transport:                   # null = the rendering is the result
+    folds: 2                   # so many more renderers, each trained without its part of the sentences, show the training clips: like the renderings in use, these are of sentences that the renderer has not seen
+    steady: 0.24               # the targets are low-passed at so many cycles per frame (6 Hz at 25 frames/s): the pose tracker shakes above that
+    start: 0.2                 # noise at the start, in units of the distance between rendering and real motion
+    width: 384
+    heads: 6
+    window: 16                 # steps of 2 frames that every step sees on both sides
+    layers: 6
+    steps: 4000
+    batch: 64
+    lr: 3.0e-4
+    warmup: 500
+    second: 0.25               # a random share of the steps stands at a second noise level
+    weights: {pose: 1.0, joint: 1.0, speed: 1.0}
+
+  decode:
+    clear: true                # clear signs are asked for | false = as clear as they are on average
+    shape: 0.7                 # fingers: this share from the likeliest real hand shape, the rest from the rendered mean
+    cut: 0.2                   # probability above which a hand is shown as out of sight; null = mix by probability
+    steps: 25                  # of the transport; 0 = the rendering as it is
+    hold: 0.7                  # Hz: slower movement of trunk and arms stays as rendered; null = all is transported
+    meet: [0.12, 0.22]         # but not where the wrists come closer than this (metres: wholly, not at all): hands that meet in different places never meet in the mean; null = off
+    seed: 0
+    batch: 32
