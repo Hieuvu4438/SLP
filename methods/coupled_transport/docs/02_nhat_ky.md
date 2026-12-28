@@ -227,3 +227,27 @@ Kiểm bằng tín hiệu đã biết nội dung, validation, `known_scores.py` 
 
   Thân và tay của bộ vẽ DAT góp 1,8–4,7 điểm, ngón không quyết định 1,4–2,3, bước quyết định 1,1–3,1. Không có một thủ phạm duy nhất. Phần lớn nhất là thân và tay (cổ tay trái chỉ nhanh 0,64 so với 0,81 của pilot A), nên CT-1b đáng chạy trước.
 - **Bỏ khỏi hàng đợi** `dat_v1_fingers` How2Sign và `ct_none` PHOENIX: kết quả nào cũng không đổi được quyết định. Giữ `ct_s2_leak`: đó là cách duy nhất còn lại để thay tầng vận chuyển của `dat_v1`.
+
+## Phiếu 8. Cánh tay đang nghỉ có nên được miễn vận chuyển? (viết 28/12, 13:20, trước khi có số)
+
+- **Quan sát.** CSL: cổ tay trái của `dat_v1` chỉ nhanh 0,64 người thật, pilot A 0,81; thân và tay là phần góp nhiều nhất vào FGD kém hơn. Ở bước cuối, `carry` thay cánh tay có bàn tay khuất bằng đúng bản vẽ (trung bình), không vận chuyển. Pilot A không có bước này. Bước này chưa từng có hàng đối chứng.
+- **Hai cách hiểu.** (a) Bước này làm cánh tay nghỉ đứng im như tượng, bộ đọc thấy không giống người. (b) Cánh tay nghỉ của người thật vốn gần im, chậm là do bộ vẽ.
+- **Phép thử** (chỉ đổi lúc sinh, CPU, cùng mạng `dat_v1`): bỏ bước thay đó, CSL rồi PHOENIX.
+- **Đoán.** Tốc độ cổ tay trái +0,05 đến +0,10; FGD −1 đến −3; Body +0,01 đến +0,03.
+- **Quy tắc.** Bỏ bước này khỏi method nếu trên cả hai bộ Body ≤ +0,03, Hand ≤ +0,02, dấu ≥ −0,5 và FGD không tăng (bản đơn giản hơn thì được ưu tiên). Giữ nếu một trong các cột đó xấu hơn mức trên.
+
+## 28/12, 13:36. CT-1c khép lại: giữ nguyên tầng vận chuyển của `dat_v1`
+
+`ct_s2_leak` PHOENIX (nối bốn bộ phận, cặp có hình tay thật, dính mức 0,7), `ct_s2_leak_phoenix_{collect,fgd,crisp,parts,compare}.log`:
+
+| PHOENIX | Body | Hand | dấu | FGD | hình tay P / T | ngón rõ | tốc độ ngón P / T |
+|---|---|---|---|---|---|---|---|
+| `ct_s2_leak` | 4,624 | 6,392 | 46,9 / 46,5 | 58,9 / 47,1 | 19,4 / 18,2 | 36,8 | 0,47 / 0,53 |
+| `dat_v1` | 4,662 | 6,416 | 47,4 / 47,2 | 54,3 / 43,5 | 19,3 / 18,5 | 38,4 | 0,57 / 0,65 |
+| khác biệt | −0,038 [−0,045; −0,031] | −0,024 [−0,047; +0,001] | −0,5 [−1,5; +0,4] | +4,6 / +3,6 | | −1,6 | −0,10 / −0,12 |
+
+- Trượt điều kiện FGD ≤ 48 / 37,5. Nối bốn bộ phận không phá được đánh đổi: chuyển động êm hơn một chút (Body, Hand thấp hơn), ngón chậm hơn, kém thật hơn.
+- **Bốn điểm đã đo trên cùng một đường:** `ct_s2_leak` (58,9 · 19,4 %), `dat_v1` (54,3 · 19,3 %), `ct_s2` (45,2 · 16,1 %), `dat_v1_fingers` (44,6 · 15,7 %). Họ câu hỏi về tầng vận chuyển của ngón **đóng tại đây**.
+- **Quyết định:** CT-2 dùng tầng vận chuyển của `dat_v1` (hai luồng tách, cặp có hình tay thật, dính 0,7, bảng giá tần suất). Mạng nối bộ phận, cổng theo độ chắc và nhiễu mượt **bị bỏ**, và là hàng âm trong ablation. Câu hỏi mở duy nhất còn lại là bộ vẽ (CT-1b).
+
+**Phiếu 8, sau chạy CSL (13:38; `outputs/dat/logs/norest_csl_{collect,fgd,cmp,parts}.log`).** Bỏ bước miễn vận chuyển cho tay nghỉ: tốc độ cổ tay trái 0,64 → 0,79 (đúng đoán), FGD 20,9 / 17,8 → 20,6 / 17,6 (gần như không đổi, đoán −1 đến −3), Body +0,015 [+0,011; +0,019], **Hand +0,059 [+0,049; +0,070]**, dấu −0,5 [−1,0; −0,1]. Trượt ngưỡng Hand → **giữ bước này**; không chạy PHOENIX vì quy tắc cần cả hai bộ. Cách hiểu (a) sai: tay nghỉ đứng im không phải nguồn của FGD.
