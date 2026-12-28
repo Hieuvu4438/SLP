@@ -145,3 +145,23 @@ Kiểm bằng tín hiệu đã biết nội dung, validation, `known_scores.py` 
   - **Giữ mạng nối bốn bộ phận** chỉ khi `ct_none` hơn `dat_v1_fingers`: FGD ≥ 3 (cả hai), hoặc dấu ≥ 1 điểm hay Hand ≥ 0,03 với khoảng tin cậy không chứa 0. Không thì dùng mạng tách hai luồng.
   - Quy tắc cũ của phiếu 2 ("giữ quyết định nếu một bộ mất hơn 1 điểm") viết khi còn hy vọng có cách thứ ba. CT-1 cho thấy cách đó không tồn tại trong họ này, nên quy tắc mới cân trên cả ba bộ. Ghi rõ đây là thay quy tắc, viết trước khi có số CSL và How2Sign.
 - **Giá.** Khoảng 25 + 30 + 22 + 22 phút GPU, chạy trước CT-1b.
+
+## Chẩn đoán CPU: quyết định hại FGD vì hình hay vì nhịp? (viết 28/12, 12:00, trước khi có số)
+
+- **Phép thử.** PHOENIX, ghép hai bản đã lưu, chỉ ở 90 số của ngón tay: `dat_v1_fingers` + phần chậm dưới f của (`dat_v1` − `dat_v1_fingers`), f = 0,7 / 1,5 / 3 Hz. Tức là *hình* từ bước quyết định, *chuyển động nhanh* từ phép vận chuyển không quyết định.
+- **Đọc.** Nếu FGD về ≤ 48 / 37,5 mà hình tay đúng ≥ 17,8 % và dấu ≥ 46,8 %: quyết định hại vì nhịp, và cơ chế đúng là *quyết định phần chậm, vận chuyển phần nhanh*, cùng một phép giữ như cánh tay. Nếu FGD tăng dần theo hình tay đúng trên một đường thẳng giữa hai bản: chỉ là vị trí khác trên cùng một đánh đổi, dừng họ này.
+- **Đoán:** nằm trên cùng đường thẳng. Chỉ là chẩn đoán trên validation, không chọn f từ đây.
+
+**Sau chạy (12:02; `outputs/dat/logs/mix_{fgd,parts,cmp,crisp}.log`).**
+
+| PHOENIX | FGD giám khảo / mạng đọc | hình tay phải đúng | tốc độ ngón phải | ngón rõ | dấu so với `dat_v1_fingers` | Hand so với `dat_v1_fingers` |
+|---|---|---|---|---|---|---|
+| `dat_v1_fingers` | 44,6 / 34,2 | 15,7 | 0,67 | 33,7 | | |
+| + phần dưới 0,7 Hz | 47,7 / 38,1 | 16,8 | 0,67 | 27,6 | +1,4 [+0,6; +2,3] | −0,003 [−0,014; +0,008] |
+| + phần dưới 1,5 Hz | 50,5 / 40,3 | 17,9 | 0,65 | 30,1 | +1,5 [+0,5; +2,5] | −0,012 [−0,024; +0,000] |
+| + phần dưới 3 Hz | 53,1 / 42,4 | 18,9 | 0,61 | 33,6 | +1,0 [+0,0; +2,0] | −0,018 [−0,030; −0,005] |
+| `dat_v1` | 54,3 / 43,5 | 19,3 | 0,57 | 38,4 | +1,2 [+0,1; +2,3] | −0,018 [−0,031; −0,005] |
+
+- Không mức nào đạt đủ ba điều kiện. FGD và hình tay đúng đi gần như trên một đường thẳng: **dừng họ biến thể này**. Đoán đúng.
+- Điều không đoán trước: lợi về dấu đọc được đã có đủ ở phần dưới 0,7 Hz, trong khi phần lớn cái giá FGD nằm trên mức đó. Nhưng ghép như vậy làm ngón kém rõ (27,6), nên không dùng.
+- Cách duy nhất còn lại để hơn ở cả hai trục là đoán hình tay **đúng hơn**, tức là việc của bộ vẽ (CT-1b: đầu tách khớp, loss lòng bàn tay, học lâu hơn), không phải của tầng vận chuyển.
