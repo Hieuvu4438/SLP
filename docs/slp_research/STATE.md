@@ -19,11 +19,13 @@
 - Mốc phát triển (val, tự sinh độ dài): PHOENIX 4,6604 / 6,1080; CSL 5,3540 / 6,8786; How2Sign 6,3792 / 8,9687. Bảng cố định theo V23 chỉ để chẩn đoán.
 - **Folder phát triển:** [`methods/sign_residual_refine`](../../methods/sign_residual_refine/README.md) (28/12, commit 59790e1). Flow của mã mới học trùng từng bit với bản chốt. [Bảng quyết định từng khối](../../methods/sign_residual_refine/docs/01_bang_module.md), [nhật ký và phiếu](../../methods/sign_residual_refine/docs/02_nhat_ky.md).
 - **Quyết định 1 (29/12, 1 giờ 20): giữ flow matching, câu hỏi đóng.** PHOENIX hạt 1, cùng lịch: hồi quy lặp kém `flow` 0,283 / 0,444; thêm nhiễu lúc train thì còn kém 0,060 / 0,183 và 3,2 điểm nội dung. Nhiễu lúc train là phần lợi lớn nhất. CSL hạt 0, lịch cũ: hai cách ngang nhau. Bản ghi "bỏ flow" lúc 23 giờ 35 đã rút.
-- **Quyết định 2 (29/12, 3 giờ 44): lịch 5 + 3 lượt dữ liệu không thành công thức chung.** PHOENIX hạt 1 đạt: 4,724 / 6,221 → 4,656 / 6,099 (−0,068 [−0,105; −0,031], −0,122 [−0,169; −0,077]), nội dung +1,0. How2Sign hạt 0 trượt: 6,379 / 8,969 → 6,542 / 9,036 (+0,163 [0,115; 0,213], +0,068 [0,034; 0,104]), dù MRR 0,692 → 0,730 và FGD giảm 18 %. Phần hỏng là tư thế nền, không phải động tác. How2Sign giữ lịch gốc (3.000 + 1.200 bước). PHOENIX dùng 5 + 3 nếu lặp lại ở hạt 0. CSL hạt 0 ngang nhau (5,357 / 6,890, độ dài 1,021): giữ lịch gốc. Chỉ chọn giữa hai lịch này; mọi hàng của một bộ dùng cùng lịch. Đây là tuning, không phải đóng góp.
+- **Quyết định 2 (29/12, 6 giờ 06): giữ lịch gốc ở cả ba bộ, đóng việc tune lịch.** 5 + 3 lượt dữ liệu: PHOENIX hạt 1 −0,068 / −0,122 nhưng hạt 0 chỉ −0,025 / −0,018 (khoảng tin cậy chứa 0); How2Sign +0,163 / +0,068; CSL +0,003 / +0,011. Vậy đối chứng đã tune chính là Residual gốc.
+- **Quyết định 3 (29/12, 5 giờ 52): "báo từ nào được ký + mạng tự viết dáng" không vào phương pháp chính.** How2Sign hạt 0, một mạng. Hỏi rõ: 6,403 / 9,180, Hand +0,211 (cho phép 0,05); đổi lại MRR 0,692 → 0,839, BLEU-4 +2,80, FGD giảm một nửa, ngón rõ 24 → 34 %. Hỏi mức thường gặp: 6,446 / 9,001, không thêm nội dung. Tráo từng phần cơ thể (phiếu 3b): cánh tay và ngón mỗi bên mang khoảng nửa cái giá. Không thử thêm mức rõ. Checkpoint `outputs/runs/t3_told/…` được giữ.
+- **Cần người dùng cân nhắc:** có chấp nhận khoảng +2 % Hand ở How2Sign để đổi lấy nội dung và FGD như trên không. Các ô thắng, thua SEEL và SignNMFlow không đổi theo số validation. Tôi không tự nới tiêu chí đã viết.
 - **Lưu ý khi chấm:** bộ đọc nội dung cho điểm dao động nhanh. Dùng `methods/sign_residual_refine/audit/tremor.py` trước khi tin một mức tăng nội dung.
-- **Đang chạy, theo thứ tự:** phiếu 3 bước 1, từ 4 giờ 35: `t3_told_how2sign_s0` (lịch gốc, `writes` + `evidence`, hỏi `signed`), điểm nội dung, và `t3_usual_how2sign_s0` (cùng mạng, hỏi mức thường gặp). So với 6,379 / 8,969. Sau đó `t2_flow_phoenix_s0`, so với 4,660 / 6,108.
-- **Dọn ổ 29/12:** 5,19 + 1,75 GiB, `outputs/residual/removed.jsonl`. Trống 121 GiB.
-- **Quyết định kế tiếp:** phiếu 3 có đạt ở How2Sign không. Đạt thì sang PHOENIX hạt 1; cả hai mức hỏi đều trượt thì bỏ cả gói và tìm cơ chế khác.
+- **Đang chạy (phiếu 4, từ 6 giờ 06, khoảng 4 giờ):** Residual gốc, hạt 1 và 2, `t4_residual_{how2sign,csl}_s1`, rồi hạt 2 của ba bộ. Để biết nhiễu hạt giống và để có bảng chính.
+- **Dọn ổ 29/12:** 5,19 + 1,75 + 0,86 GiB, `outputs/residual/removed.jsonl`.
+- **Quyết định kế tiếp:** cơ chế nào dời được đường đánh đổi giữa sai số và nội dung, thay vì đi dọc theo nó. Nếu không có giả thuyết đủ căn cứ, báo điểm nghẽn kèm bằng chứng.
 
 ## Lưu trữ
 

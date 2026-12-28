@@ -199,6 +199,19 @@ Không đạt mức −0,06 và độ dài ra ngoài 0,98–1,02. **CSL giữ l�
 Bài học: lịch train của Residual đã gần mức tốt nhất ở hai bộ lớn. Khoảng cách còn lại tới SEEL và SignNMFlow không đóng được bằng cách học lâu hơn. Không mở thêm vòng tuning lịch.
 Dọn ổ: hai checkpoint How2Sign và CSL của `t2_flow`, 1,75 GiB, danh mục ở `outputs/residual/removed.jsonl`.
 
+**Phiếu 2, PHOENIX hạt 0 (29/12, 6 giờ 03): KHÔNG lặp lại. Phiếu 2 đóng, cả ba bộ dùng lịch gốc.** `outputs/runs/t2_flow/sign_residual_refine/seed0_20261229-053654-645039`, 519 clip.
+
+| PHOENIX, độ dài tự đoán | Body | Hand | Nội dung | FGD | Độ dài |
+|---|---:|---:|---:|---:|---:|
+| Lịch gốc, hạt 0 / hạt 1 | 4,660 / 4,724 | 6,108 / 6,221 | 39,2 / 37,6 | 169 / 146 | 1,007 / 1,003 |
+| 5 + 3 lượt, hạt 0 / hạt 1 | 4,636 / 4,656 | 6,090 / 6,099 | 38,4 / 38,6 | 177 / 152 | 0,989 / 0,995 |
+| chênh, hạt 0 | −0,025 [−0,057; 0,006] | −0,018 [−0,058; 0,022] | −0,9 [−1,9; 0,2] | +5 % | |
+| chênh, hạt 1 | −0,068 [−0,105; −0,031] | −0,122 [−0,169; −0,077] | +1,0 [−0,2; 2,2] | +4 % | |
+
+- Cần tổng −0,06 và khoảng tin cậy không chứa 0; hạt 0 được −0,042 và chứa 0. **Về lịch gốc.**
+- Quan sát, không phải kết luận: hai hạt của lịch mới gần nhau hơn (0,020 / 0,009) hai hạt của lịch gốc (0,064 / 0,113). Lợi ở hạt 1 có thể chủ yếu là cứu một hạt xấu. Hai hạt chưa đủ để khẳng định.
+- **Đối chứng đã tune = Residual gốc.** Ngân sách đã dùng: 7 lượt train đủ trên ba bộ, khoảng 7 giờ GPU, gồm cả phiếu 1b.
+
 ## Phiếu 3. Mạng tự viết dáng ký hiệu và được báo từ nào thật sự được ký (viết 29/12/2026, 1 giờ 17, trước khi có số nền How2Sign và trước khi train)
 
 **Lỗi thật nhắm tới.** Nhiều từ của câu văn không được ký trong clip. Tỷ lệ ký hiệu trong dãy có bằng chứng rõ (z > 2): How2Sign 24 %, PHOENIX 35 %, CSL 84 %. Mạng thường xuyên thấy tên nói một đằng, clip ký một nẻo, nên học cách ít tin tên và làm mờ dáng.
@@ -230,3 +243,48 @@ PHOENIX gần như không đổi (30,1 → 31,2 %), CSL giảm nhẹ (28,6 → 2
 - Cả hai trượt: bỏ cả gói, giữ Residual đã tune, và tìm cơ chế khác thay vì thử mức z khác.
 
 **Tính mới.** Cơ chế gốc "cho biết điều kiện đáng tin đến đâu" là của [Coherence-Aware Diffusion](https://arxiv.org/abs/2405.20324), không nhận. Phần có thể nhận: đo từng từ có được ký không bằng gióng chéo, không gloss, và báo theo từng ký hiệu cho cả dáng lẫn neo. [MV-Sign](https://arxiv.org/abs/2611.07811) (đọc toàn bộ phần chính, chưa đọc phụ lục) cũng coi câu văn là nhiễu, nhưng dùng pseudo-gloss của GPT và clip từ điển, không báo độ tin cậy cho bộ sinh.
+
+**Phiếu 3, kết quả bước 1 (29/12, 5 giờ 41): TRƯỢT ở cả hai mức hỏi.** Một mạng, How2Sign hạt 0, lịch gốc, 47 phút GPU: `outputs/runs/t3_told/sign_residual_refine/seed0_20261229-043509-367105` (`signed`) và `outputs/runs/t3_usual/sign_residual_refine/seed0_20261229-052628-623589` (mức thường gặp).
+
+| How2Sign hạt 0, độ dài tự đoán | Body | Hand | MRR | BLEU-4 so với mốc | FGD | Biên độ T/P | Ngón rõ % | Rung cổ tay / đầu ngón | Độ dài |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Mốc Residual | 6,379 | 8,969 | 0,692 | – | 226 / 212 | 1,02 / 0,89 | 24,1 | 1,06 / 0,51 | 0,997 |
+| `signed` | 6,403 | **9,180** | **0,839** | **+2,80 [2,36; 3,24]** | **114 / 107** | 1,08 / 0,92 | **34,0** (người 40) | 0,94 / 0,53 | 0,997 |
+| chênh | +0,024 [−0,017; 0,065] | **+0,211 [0,174; 0,248]** | +0,147 | | −50 % | | +9,9 | | |
+| mức thường gặp | 6,446 | 9,001 | 0,654 | −0,05 [−0,38; 0,28] | 248 / 232 | 0,96 / 0,93 | 22,3 | 1,03 / 0,50 | 0,997 |
+| chênh | **+0,067 [0,022; 0,110]** | +0,032 [−0,003; 0,064] | −0,038 | | +10 % | | −1,8 | | |
+
+BLEU-4 của người thật hơn mốc 10,11; câu tráo kém mốc 1,02.
+
+- `signed` đạt mọi tiêu chí trừ Hand (cho phép +0,05). Mức thường gặp trượt Body (cho phép +0,05) và không thêm nội dung. **Quyết định theo quy tắc: gói này không vào phương pháp chính, không thử mức z khác.**
+- *Điều học được.* Báo bằng chứng mà không hỏi rõ thì không được gì. Toàn bộ lợi ích đến từ việc *hỏi rõ*, và nó có giá ở Hand. Đây là lần thứ ba quan hệ này lặp lại (vòng 32, 35, nay).
+- *Phần cần người dùng cân nhắc.* So với hai đối thủ, `signed` và mốc ở How2Sign cùng thắng và cùng thua đúng những ô như nhau, theo mức chênh trên validation. Đổi lại +2 % Hand, nội dung đọc được tăng hơn hai lần và FGD giảm một nửa. Tiêu chí tôi đặt trước đã loại nó; tôi không tự nới. Giữ checkpoint này làm bằng chứng cho đường đánh đổi.
+
+## Phiếu 3b. Cái giá của ký rõ nằm ở phần nào của cơ thể? (viết 29/12/2026, 5 giờ 46, trước khi có số)
+
+**Bằng chứng cũ.** Hỏi rõ tăng nội dung và tăng Hand. Cột Hand đo từ cổ tay, nên nó gồm hướng lòng bàn tay (cánh tay) và các ngón. Lệch hướng lòng bàn tay từng là phần lớn nhất của Hand (nhánh khác: 9,66 → 2,45 khi xoay khớp từng khung).
+**Chưa biết.** Ngón rõ và cánh tay rõ, mỗi phần tốn bao nhiêu Hand và mang bao nhiêu nội dung.
+**Phép thử, không train.** Tráo khớp giữa hai đầu ra của cùng mạng ở trên (cùng độ dài, cùng thời lượng): *ngón rõ* = tay theo mức thường gặp, ngón theo `signed`; *tay rõ* = ngược lại. `part_swap.py` cho giá, rồi MRR, BLEU-4, FGD cho hai bản lai. Khoảng 15 phút GPU.
+**Dự đoán của tôi.** Cánh tay tốn khoảng hai phần ba và mang gần hết nội dung; không bản lai nào đạt.
+**Quyết định.** Bản lai nào đạt đủ tiêu chí của phiếu 3 so với mốc thì thành giả thuyết mới, phải lặp lại trên một mạng học ở hạt 1 trước khi nhận. Không bản nào đạt: đóng hẳn họ "hỏi mức rõ" ở vai trò cải thiện DTW, và cơ chế kế tiếp không được là một cách chỉnh mức rõ.
+
+**Phiếu 3b, kết quả (29/12, 5 giờ 52, CPU, đủ 1.722 clip, `outputs/residual/logs/swap_t3.log`): không bản lai nào đạt, đóng.**
+
+| `signed`, thay bằng phần của mức thường gặp | Body | Hand | Hand so với mốc 8,969 |
+|---|---:|---:|---:|
+| không thay | 6,403 | 9,180 | +0,211 |
+| cánh tay (còn ngón rõ) | 6,438 | 9,089 | +0,120 |
+| ngón (còn tay rõ) | 6,403 | 9,117 | +0,148 |
+| cả hai | 6,438 | 8,979 | +0,010 |
+
+- Ngưỡng Hand là +0,05, cả hai bản lai vượt, nên không cần đo nội dung bằng GPU.
+- *Dự đoán của tôi sai một nửa:* cái giá chia gần đều cho cánh tay (0,091) và ngón (0,063), không dồn vào cánh tay.
+- Ký rõ hơn ở bất kỳ phần nào cũng tốn Hand khi câu văn không cho biết từ nào sẽ được ký. Họ "chỉnh mức rõ" đóng ở vai trò giảm DTW.
+
+## Phiếu 4. Residual gốc lặp lại qua hạt giống tới đâu? (viết 29/12/2026, 6 giờ 06, trước khi chạy)
+
+**Bằng chứng cũ.** PHOENIX: hai hạt lệch 0,064 / 0,113. CSL và How2Sign mới có một hạt ở độ dài tự đoán. Bản `told` cũ lệch 0,117 Body giữa hai hạt How2Sign. Phiếu 2 và 3 quyết định trên một hạt với biên 0,04–0,05.
+**Chưa biết.** Chênh +0,067 Body của mức thường gặp (phiếu 3) và +0,163 Body của lịch dài (phiếu 2) có nằm trong nhiễu hạt giống không. Residual có thật sự hơn V23 ở từng cột không.
+**Chạy.** Lịch gốc, mã mới (đã chứng minh trùng từng bit với bản chốt): How2Sign hạt 1, CSL hạt 1; rồi hạt 2 cho cả ba bộ. Khoảng 4 giờ GPU. Các lượt này cần cho bảng chính dù bản đề xuất cuối là gì.
+**Đọc.** Trung bình và độ lệch chuẩn từng cột; chênh ghép cặp với hạt 0. Không chọn hạt nào.
+**Quyết định.** Nếu hai hạt How2Sign lệch ≥ 0,10 Body thì phần "trượt Body" của mức thường gặp và của lịch dài được ghi lại là *chưa kết luận*; phần "trượt Hand" +0,211 của `signed` chỉ đổi nếu Hand cũng lệch cỡ đó. Không mở lại lượt nào chỉ vì chuyện này. Biên dùng cho phiếu sau phải lớn hơn độ lệch giữa hai hạt.
