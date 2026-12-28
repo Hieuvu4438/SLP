@@ -9,7 +9,7 @@ import torch
 
 from methods.decide_average_transport import method as M
 from methods.decide_average_transport.clips import END, START, Clips, buckets, signers
-from methods.decide_average_transport.hands import HandShapes, prices
+from methods.decide_average_transport.hands import HandShapes, prices, settled
 from methods.decide_average_transport.layers import slower
 from methods.decide_average_transport.length import ClipLength
 from methods.decide_average_transport.losses import JOINT, render_losses
@@ -210,6 +210,22 @@ def test_hand_shapes_are_found_and_chosen():
     assert torch.allclose(f[:16], torch.cat((h.pose[0, 0], h.pose[1, 0])).expand(16, -1)) and torch.allclose(f[24:], torch.cat((h.pose[0, 1], h.pose[1, 1])).expand(16, -1))
 
 
+def test_short_visits_to_another_hand_shape_are_removed():
+    k = torch.tensor([3] * 6 + [5] + [3] * 6 + [7] * 8)
+    k = torch.stack((k, k.flip(0)), 1)
+    seen = torch.ones_like(k, dtype=torch.bool)
+    out = settled(k, seen, 7, 9)
+    assert out[:, 0].tolist() == [3] * 13 + [7] * 8 and torch.equal(out[:, 1], out[:, 0].flip(0))
+    assert torch.equal(settled(k, seen, 1, 9), k)
+    for t in range(len(k)):  # the same as counting frame by frame, also where the hand is not seen everywhere
+        seen[t, 0] = t % 4 != 1
+    out = settled(k, seen, 5, 9)
+    for t in range(len(k)):
+        near = range(max(0, t - 2), min(len(k), t + 3))
+        n = torch.bincount(k[[i for i in near if seen[i, 0]], 0], minlength=9)
+        assert n[out[t, 0]] == n.max() and (out[t, 0] == k[t, 0] or n[k[t, 0]] < n.max())
+
+
 def test_choices_come_up_as_often_as_they_should_and_are_right_most_often():
     gen = torch.Generator().manual_seed(0)
     share = torch.tensor([0.5, 0.3, 0.15, 0.05])
@@ -247,7 +263,7 @@ class Words:
 HP = dict(device="cpu", language_model="", plans=".", trained=None, together=None, again=False, debug_limit=None, told=dict(evidence=True, signer=True),
           renderer=dict(width=32, layers=1, heads=4, dropout=0.0, shapes=3, read=True, draw=False, steps=4, passes=0, batch=2, lr=1e-3, warmup=1, average=0.5, predicted_plans=0.5, least=1, hide_name=0.1, hide_signer=0.1, hide_word=0.1,
                         weights=dict(pose=1.0, joint=1.0, choice=1.0, speed=1.0, state=0.1, shape=0.2, duration=0.2)),
-          transport=dict(folds=2, steady=0.24, start=0.2, told=False, width=32, heads=4, window=8, layers=1, steps=3, batch=2, lr=1e-3, warmup=1, second=0.25, weights=dict(pose=1.0, joint=1.0, speed=1.0)),
+          transport=dict(folds=2, steady=0.24, shape_window=3, start=0.2, told=False, width=32, heads=4, window=8, layers=1, steps=3, batch=2, lr=1e-3, warmup=1, second=0.25, weights=dict(pose=1.0, joint=1.0, speed=1.0)),
           decode=dict(clear=True, signer="mean", shape=0.7, choose="law", cut="law", steps=3, hold=0.7, meet=[0.12, 0.22], guide=1.0, seed=0, batch=2))
 
 

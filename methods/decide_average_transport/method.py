@@ -27,7 +27,7 @@ from torch import Tensor, nn
 from torch.nn import functional as F
 
 from .clips import END, START, Clips, buckets, signers
-from .hands import HandShapes, prices
+from .hands import HandShapes, prices, settled
 from .layers import ema_update
 from .length import ClipLength
 from .losses import render_losses, transport_losses
@@ -290,7 +290,8 @@ class Method(BaseMethod):
         pairs = clips.moved(ids, x, ok, base=base, gone=gone)
         base, seen, k = pairs.more["base"], pairs.ok & (pairs.more["gone"] < 0.5), self.shapes.classes(pairs.x)
         for a, b in zip(pairs.off[:-1], pairs.off[1:]):  # the shape is decided before the transport, which must keep it: here, the right one
-            base[a:b] = self._formed(base[None, a:b], k[None, a:b], seen[None, a:b])[0]
+            q = settled(k[a:b], seen[a:b], hp["shape_window"], self.shapes.k)
+            base[a:b] = self._formed(base[None, a:b], q[None], seen[None, a:b])[0]
         return pairs
 
     @torch.no_grad()

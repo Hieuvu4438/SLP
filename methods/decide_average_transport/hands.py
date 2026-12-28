@@ -13,6 +13,7 @@ probability is best after its price.
 from __future__ import annotations
 
 import torch
+import torch.nn.functional as F
 from torch import Tensor
 
 from .layers import smooth
@@ -30,6 +31,16 @@ def prices(gain: Tensor, share: Tensor, rounds: int = 600) -> Tensor:
             best, off = price.clone(), d
         price += rate / (1 + it / 40) * ((now + 1e-4) / (share + 1e-4)).log()
     return best - best.mean()
+
+
+def settled(k: Tensor, seen: Tensor, width: int, classes: int) -> Tensor:
+    """class per frame and hand [T,2] -> the most frequent one among the frames within a window of `width` in which the hand is seen
+    [T,2]; a tie keeps the class of the frame itself"""
+    if width <= 1:
+        return k
+    n = (F.one_hot(k, classes) * seen[..., None]).float().flatten(1).T[None]
+    n = (width * F.avg_pool1d(n, width, 1, width // 2)).round()[0].T.unflatten(1, (2, classes))
+    return torch.where(n.gather(-1, k[..., None])[..., 0] >= n.amax(-1), k, n.argmax(-1))
 
 
 class HandShapes:

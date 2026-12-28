@@ -380,3 +380,27 @@ CT-1 đã bác tầng vận chuyển mới, nên cấu hình CT-2 ghi ở `01_th
 - `dat_v1` có lệch trung bình nhỏ nhất trên PHOENIX và How2Sign, tổng phương sai đúng bằng người thật. Phần thua nằm ở chỗ phương sai **chia sai hướng**.
 - Lời giải thích "ký quá rõ nên khác người" bị bác: `m_usual` (không xin rõ) có FGD 55,9, không thấp hơn 54,3. Không gian SiCLIP, không liên quan mạng đọc từ, cũng cho SignNMFlow gần người thật hơn (PHOENIX 20,9 so với 39,2, nhân 1000).
 - Pilot A trên CSL chứng tỏ có thể có cả nội dung (45,5 %) lẫn FGD thấp (13,7), nên đây không phải một đánh đổi bắt buộc.
+
+## Phiếu 12. Ngón chậm vì hình tay thật trong cặp học đổi quá nhanh? (viết 28/12, 16:42, trước khi có số)
+
+- **Quan sát.** Giữ quyết định hình tay thì ngón chậm (0,57–0,64 người thật) và FGD tăng; bỏ quyết định thì ngược lại. Bốn biến thể đều nằm trên đường đó.
+- **Hai cách hiểu.** (a) Đánh đổi bắt buộc: hình đã quyết định thì ít còn gì để thêm. (b) **Lệch nhịp giữa lúc học và lúc sinh:** trong cặp học, lớp hình tay là lớp thật *từng khung*, đổi nhanh vì tay thật rung và chuyển tiếp. Lúc sinh, lớp được chọn từ xác suất mượt, đổi chậm. Mạng học rằng bản vẽ đã có đủ phần nhanh nên không thêm.
+- **Phép đo** (CPU, CSL và PHOENIX, 150 clip validation): số lần đổi lớp mỗi giây trên khung thấy tay, của lớp thật (sau lọc 6 Hz như cặp học) và của lớp được chọn lúc sinh.
+- **Quy tắc.** Lớp thật đổi ≥ 1,5 lần nhanh hơn trên cả hai bộ: (b) đáng thử. Khi đó học lại riêng luồng ngón với lớp thật đã lọc theo mốt thời gian, độ rộng cửa sổ *do số đo này định* (để tần suất đổi bằng lúc sinh), không chọn theo điểm validation. Dưới 1,5: (a) đứng, đóng hẳn chủ đề.
+- **Đoán.** Lớp thật đổi nhanh hơn 1,5–2,5 lần.
+
+**Sau đo (16:46; `outputs/dat/logs/rate_{csl,phoenix,how2sign}.log`, 160 clip mỗi bộ).** Số lần đổi lớp mỗi giây, tay trái / phải:
+
+| | lớp được chọn lúc sinh | lớp thật từng khung (cặp học) | gấp | lớp thật, lọc theo mốt 5 khung | 7 khung | 9 khung |
+|---|---|---|---|---|---|---|
+| CSL | 4,7 / 4,9 | 9,5 / 11,0 | 2,0 / 2,3 | 5,6 / 6,2 | 4,3 / 4,8 | 3,5 / 4,0 |
+| PHOENIX | 5,4 / 5,8 | 10,3 / 12,3 | 1,9 / 2,1 | 5,8 / 6,8 | 4,4 / 5,3 | 3,8 / 4,6 |
+| How2Sign | 4,7 / 4,8 | 7,5 / 10,5 | 1,6 / 2,2 | 4,3 / 5,8 | 3,5 / 4,6 | 2,9 / 3,9 |
+
+- Vượt 1,5 trên cả ba bộ → cách hiểu (b) đáng thử. Đoán đúng.
+- **Cửa sổ 7 khung cho cả ba bộ** (tỉ lệ với lúc sinh, tay phải: 0,98 / 0,92 / 0,97; sai lệch log trung bình trên sáu ô 0,12, của 5 khung là 0,15). Không thử cửa sổ nào khác.
+
+**Lượt chạy (viết trước).** `transport.shape_window=7`, chỉ học lại phép vận chuyển (`again=true`, cùng bộ vẽ, cùng hai bản học chéo): CSL trên `dat_v2`, PHOENIX trên `dat_v1`. Khoảng 25 phút GPU mỗi lượt.
+- **Đạt** nếu trên cả hai bộ, so với chính bản mẹ: tốc độ ngón phải ≥ +0,06; FGD giảm ≥ 3 (cả hai mạng đọc); hình tay phải đúng giảm ≤ 1,0 điểm; dấu ≥ −0,5; Hand ≤ +0,02. Khi đó vào công thức chung.
+- **Trượt vì cùng đường cũ** nếu FGD giảm kèm hình tay đúng giảm theo đúng tỉ lệ của `dat_v1` → `dat_v1_fingers` (PHOENIX: 2,7 điểm FGD mỗi điểm hình tay; CSL: 0,9): đóng hẳn chủ đề ngón tay.
+- **Đoán.** Tốc độ +0,05 đến +0,10, FGD −2 đến −5, hình tay −0,5 đến −1,5. Khả năng đạt khoảng một nửa.

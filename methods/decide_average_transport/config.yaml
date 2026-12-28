@@ -49,6 +49,7 @@ method:
   transport:                   # null = the rendering is the result
     folds: 2                   # so many more renderers, each trained without its part of the sentences, show the training clips: like the renderings in use, these are of sentences that the renderer has not seen
     steady: 0.24               # the targets are low-passed at so many cycles per frame (6 Hz at 25 frames/s): the pose tracker shakes above that
+    shape_window: 1            # hand shapes in the training pairs: the right one of every frame (1), or the most frequent right one within so many frames (odd). Real classes change twice as often as chosen ones; 7 frames make both change equally often
     start: 0.2                 # noise at the start, in units of the distance between rendering and real motion
     told: false                # ablation: true = the flow is told the rendering and draws from noise
     width: 384
