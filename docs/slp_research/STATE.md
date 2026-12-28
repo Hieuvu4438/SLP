@@ -16,9 +16,9 @@ Trang bàn giao ngắn cho phiên SLP (Claude nhận lại từ agy tab 4 lúc 1
 
 ## Điểm tiếp quản
 
-**28/12/2026, 11:24 giờ Việt Nam. Nhánh `articulator-flow`.** Kiểm lại log trước khi nối việc.
+**28/12/2026, 11:37 giờ Việt Nam. Nhánh `articulator-flow`.** Kiểm lại log trước khi nối việc.
 - Runner: `chain.sh outputs/caf_improve/jobs.txt 40` (PID `2946445`, **không** khởi động bản thứ hai). Xem hàng đợi: `python docs/caf_sign_improve/audit/jobs.py show`.
-- Thứ tự đang chờ: chấm `draft53` CSL (đã học xong 11:20) → **CT-1** `ct_s2` PHOENIX rồi CSL → phiếu 6 (`bt_csl_known`) → **CT-1b** (`ct_r_long` CSL, `ct_r_full` CSL, PHOENIX) → phiếu 7 (người đọc chung).
+- Thứ tự đang chờ: (`draft53` CSL đã chấm: hơn `dat_v1` ở Body, Hand, dấu, FGD; thua hình tay và độ rõ ngón) → **CT-1** `ct_s2` PHOENIX rồi CSL → phiếu 6 (`bt_csl_known`) → **CT-1b** (`ct_r_long` CSL, `ct_r_full` CSL, PHOENIX) → phiếu 7 (người đọc chung).
 - Chấm một lượt đã xong trên CPU: `outputs/dat/eval_run.sh <bộ> <thư mục lượt> <tên> [hệ khác]` (nội dung, FGD, ngón, phần thân, hai tay gặp nhau), rồi `docs/slp_redesign/audit/{compare,siclip}.py` qua `outputs/dat/cpu.sh`.
 - Đợt dọn 09:31 (người dùng yêu cầu ở phiên khác) xoá vài đầu vào dựng lại được. Đã dựng lại phần cần, chi tiết ở nhật ký dọn trong [02_nhat_ky.md](../../methods/decide_average_transport/docs/02_nhat_ky.md). Bộ nhớ đệm `v20/cache_caget` của PHOENIX và How2Sign **chưa** dựng lại (cần khi học lại `draft53`/`residual`).
 
@@ -29,7 +29,7 @@ Trang bàn giao ngắn cho phiên SLP (Claude nhận lại từ agy tab 4 lúc 1
 | Mốc báo cáo **test** `residual` | 4,450 / 5,785 | 5,519 / 7,130 | 6,457 / 8,930 |
 | SEEL (test in trong bài) | 4,45 / 6,19 | 5,48 / 7,36 | 5,62 / 8,88 |
 | `residual` (val) | 4,680 / 6,134 · 39,4/39,2 · 170/140 | 5,265 / 6,774 · 45,2/45,4 · 46/– | 6,333 / 8,926 · 0,684 · 212/226 |
-| Pilot A (`draft53`/`draft`, 0,7 Hz) | 4,566 / 6,473 · 38,5/38,6 · 53,8/43,0 | 5,335 / 7,042 · 45,9/46,2 · 12,7/10,4 (ownlen 0,959) | 6,208 / 9,364 · 0,854 · 46,1/49,0 (dài 0,991) |
+| Pilot A (`draft53`/`draft`, 0,7 Hz) | 4,566 / 6,473 · 38,5/38,6 · 53,8/43,0 | 5,259 / 6,945 · 45,5/45,6 · 13,7/11,3 (`draft53`, dài 0,94) | 6,208 / 9,364 · 0,854 · 46,1/49,0 (dài 0,991) |
 | **`dat_v1`** (`decide_average_transport`) | **4,662 / 6,416 · 47,4/47,2 · 54,3/43,5** | 5,390 / 7,037 · 43,0/42,9 · 20,9/17,8 | 6,193 / 9,664 · 0,935 · 49,3/52,6 |
 | `dat_v1_fingers` (`shape=0`) | 4,661 / 6,435 · 46,3/46,4 · **44,6/34,2** | – (chuyển thẳng CT-1) | – |
 

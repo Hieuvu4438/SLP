@@ -105,6 +105,8 @@ Kiểm bằng tín hiệu đã biết nội dung, validation, `known_scores.py` 
 | `dat_v1` đổi câu | 1,7 / 1,6 | 3,1 / 3,2 | 7,152 / 10,039 | 5,919 / 8,268 |
 | **`dat_v1`** | **43,0 / 42,9** | **47,4 / 47,2** | 5,389 / 7,037 | 4,661 / 6,416 |
 
+![DTW so với nội dung đọc được](figs/dtw_vs_noi_dung.png)
+
 - Thước nội dung của CSL và PHOENIX đứng vững: người ký khác được 98 % mức người thật, mọi tín hiệu không nội dung nằm sát 0.
 - `dat_v1` ở mức 60 % người thật trên CSL và 68 % trên PHOENIX. Đây là khoảng cách thật còn lại, và phải nêu trong bài.
 - DTW lại bị đánh lừa: clip gốc thu còn 25 % biên độ, không đọc được gì, vẫn hơn `dat_v1` ở cả Body lẫn Hand trên hai bộ.

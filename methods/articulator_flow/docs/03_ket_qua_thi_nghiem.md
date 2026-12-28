@@ -659,3 +659,14 @@ Cùng mạng ước lượng đóng băng (`form1e`, PHOENIX), cùng dữ liệu
 | Bộ ước lượng học thẳng sai số của bài toán (`protocol`)? | Không hơn: 4,597 / 6,521 so với 4,566 / 6,473, dịch dọc cùng đường cong (vòng 74) |
 | Flow có đi đường ngắn nhất không? | Chưa. Bình phương quãng đường dài hơn cận dưới lý thuyết 30–55 % (`audit/way_length.py`) |
 
+## `draft53` trên CSL: pilot A cùng một công thức cho cả ba bộ (28/12/2026, 11:37)
+
+Validation, một hạt giống, độ dài tự đoán (tổng 0,94 clip gốc), giữ phần chậm dưới 0,7 Hz. Bản này thay `draft` cũ làm mốc CSL. Log: `score_csl_draft53_calm_ownlength.log`, `outputs/dat/logs/draft53_csl_{fgd,parts,crisp,compare}.log`.
+
+| CSL | Body | Hand | dấu đọc được (giám khảo / mạng đọc) | FGD (giám khảo / mạng đọc) | hình tay đúng P / T | ngón rõ | tốc độ ngón P |
+|---|---|---|---|---|---|---|---|
+| **`draft53`** | **5,259** | **6,945** | 45,5 / 45,6 | 13,7 / 11,3 | 21,9 / 26,1 | 32,6 | 0,89 |
+| `draft` cũ | 5,335 | 7,042 | 45,9 / 46,2 | 12,7 / 10,4 | 22,3 / 26,6 | 33,4 | |
+| `dat_v1` | 5,390 | 7,037 | 43,0 / 42,9 | 20,9 / 17,8 | 25,4 / 28,9 | 39,9 | 0,64 |
+
+So ghép cặp với `draft53`: `draft` cũ Body +0,075 [0,051; 0,099], Hand +0,097 [0,065; 0,129], dấu +0,5 [−0,1; +1,1]. `dat_v1` Body +0,130 [0,100; 0,160], Hand +0,092 [0,053; 0,131], dấu −2,5 [−3,2; −1,8]. Vậy **trên CSL pilot A hơn `dat_v1` ở mọi cột trừ hình tay và độ rõ của ngón** (clip gốc: ngón rõ 40,0). Clip của `draft53` ngắn hơn 4 % so với `dat_v1` (0,94 và 0,98), một phần lợi Body/Hand đến từ đó.
