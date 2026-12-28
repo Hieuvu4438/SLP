@@ -165,3 +165,42 @@ Kiểm bằng tín hiệu đã biết nội dung, validation, `known_scores.py` 
 - Không mức nào đạt đủ ba điều kiện. FGD và hình tay đúng đi gần như trên một đường thẳng: **dừng họ biến thể này**. Đoán đúng.
 - Điều không đoán trước: lợi về dấu đọc được đã có đủ ở phần dưới 0,7 Hz, trong khi phần lớn cái giá FGD nằm trên mức đó. Nhưng ghép như vậy làm ngón kém rõ (27,6), nên không dùng.
 - Cách duy nhất còn lại để hơn ở cả hai trục là đoán hình tay **đúng hơn**, tức là việc của bộ vẽ (CT-1b: đầu tách khớp, loss lòng bàn tay, học lâu hơn), không phải của tầng vận chuyển.
+
+## 28/12, 12:36. CT-1, CSL: TRƯỢT cả năm tiêu chí. Bác gói vận chuyển nối bộ phận với cặp trung thực
+
+`outputs/runs/ct_s2/coupled_transport/` (lượt CSL, `exit 0`), `ct_s2_csl_{collect,fgd,crisp,parts,meet,compare,siclip}.log`.
+
+| CSL | ngưỡng | `ct_s2` | `dat_v1` | pilot A (`draft53`) |
+|---|---|---|---|---|
+| FGD giám khảo / mạng đọc | ≤ 14,8 / 11,8 | 15,1 / 12,1 **trượt sát** | 20,9 / 17,8 | 13,7 / 11,3 |
+| tốc độ ngón phải | ≥ 0,75 | 0,69 **trượt** | 0,64 | 0,89 |
+| dấu đọc được | ≥ 42,5 % | 40,2 / 40,7 **trượt**, −2,9 [−3,5; −2,2] | 43,0 / 42,9 | 45,5 / 45,6 |
+| Hand so với `dat_v1` | ≤ +0,02 | +0,092 [+0,076; +0,107] **trượt** | 7,037 | 6,945 |
+| Body · hình tay phải đúng · ngón rõ | | 5,420 · 21,5 · 29,8 | 5,390 · 25,4 · 39,9 | 5,259 · 21,9 · 32,6 |
+
+**Kết luận CT-1:** trượt cả hai bộ. `ct_s2` không đi tiếp. Tay gặp nhau khá hơn một chút (70,6 % so với 67,5 %, +3,1 [0,7; 5,5]), không đủ bù.
+
+## 28/12, 12:36. Phiếu 6: người dịch độc lập đọc CSL. Thước được nhận
+
+`outputs/dat/logs/{known_report_csl,bt_pairs}.log`, validation, 1.077 câu, Uni-Sign công khai nguyên bản.
+
+| | BLEU-4 [95 %] | % clip gốc | kém / hơn `dat_v1` |
+|---|---|---|---|
+| clip gốc | 19,76 [18,4; 21,2] | 100 | −1,75 [−3,21; −0,50] |
+| người ký khác, cùng câu (560 clip) | 19,10 (clip gốc trên cùng clip: 19,17) | 100 | |
+| 25 % biên độ · đứng yên · câu sai | 0,00 · 0,11 · 0,00 | 0–1 | |
+| `dat_v1` đổi câu | 0,15 | 1 | |
+| MaDiS | 2,71 | 14 | |
+| V23 | 6,18 | 31 | |
+| SignNMFlow | 12,07 | 61 | −9,44 [−10,76; −8,13] |
+| `residual` (bản đã báo cáo) | 18,94 | 96 | −2,57 [−3,77; −1,53] |
+| bộ vẽ của `dat_v1`, không vận chuyển | 17,50 | 89 | −4,01 [−4,86; −3,25] |
+| `ct_s2` | 19,10 | 97 | −2,41 [−3,20; −1,64] |
+| pilot A (`draft53`) | 20,95 | 106 | −0,56 [−1,50; +0,35] |
+| **`dat_v1`** | **21,51** [19,9; 23,1] | **109** | |
+
+- **Thước đạt quy tắc:** mọi đối chứng không nội dung < 1,5, người ký khác bằng 100 % clip gốc. Từ nay BLEU-4 này là thước nội dung thứ ba trên CSL.
+- Người dịch này chưa từng thấy dữ liệu 3D, gloss hay mạng nào của ta, nên nó xác nhận nội dung từ bên ngoài. Vượt clip gốc nghĩa là ký theo dạng phổ biến nhất của từng từ, dễ dịch hơn, **không** phải ký tốt hơn người.
+- **Phép vận chuyển mù làm tăng nội dung +4,0 điểm** so với chỉ bộ vẽ, dù nó không được biết câu. Cùng chiều với How2Sign (MRR 0,814 → 0,935).
+- Đoán của tôi đúng với `dat_v1` (19–24), pilot A (20–25) và đối chứng (< 1); `residual` cao hơn mức đoán (12–18).
+- Hai mạng đọc từ và Uni-Sign xếp pilot A và `dat_v1` khác nhau trên CSL (−2,5 điểm dấu so với không khác biệt). Báo cả hai.
