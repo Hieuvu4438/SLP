@@ -179,6 +179,9 @@ Dọn ổ sau quyết định: 6 tệp trọng số (`once`, bốn bản `refine
 - Cần tổng −0,15, được +0,23; cả hai cột ngoài biên 0,04. Nội dung và FGD tốt lên, nhưng đó là đánh đổi, không phải lý do nới tiêu chí. BLEU-4 2,2 vẫn rất thấp so với 11,8 của người thật.
 - *Giới hạn.* Một hạt giống. Hai hạt của How2Sign từng lệch 0,117 Body, nên phần chắc chắn là "không tốt hơn", không phải "kém đúng 0,16".
 
+- *BLEU-4 ở bảng này lẫn mốc:* số 1,4 của lịch gốc đo trên bản có độ dài theo V23, số 2,2 trên bản tự sinh độ dài. Chênh +0,77 chỉ là gợi ý. `outputs/residual/content.py` đã sửa để so với bản tự sinh độ dài từ phiếu 3.
+- *Hỏng ở đâu* (`body_joints.py`, 600 clip, cm trên một bước căn). Sai số mọi khớp: 4,00 → 4,10; sau khi dời hai bên về cùng tư thế trung bình: 2,85 → 2,83. Khuỷu: 6,52 → 6,82 và 4,12 → 4,05. Vậy *động tác* không kém, *tư thế nền* kém. Cách hiểu khớp với các vòng trước: học lâu hơn thì mạng đoán dáng đứng của người ký train chắc hơn, mà câu văn không cho biết ai ký.
+
 **Quyết định phiếu 2.** Gói 5 + 3 lượt **không** thành công thức chung cho ba bộ. How2Sign giữ lịch gốc. Trường hợp "đạt một bộ, trượt bộ kia" không được viết trước, nên phần dưới đây là quy tắc mới, viết khi chưa có số CSL (đang chạy):
 - Lịch train được chọn cho từng bộ giữa đúng hai lịch đã thử, không thêm lịch nào. Mọi hàng của một bộ (Residual, đề xuất, ablation) dùng cùng một lịch. Bài báo ghi rõ đã thử hai lịch và chọn trên validation.
 - PHOENIX tạm dùng 5 + 3 lượt. Phải lặp lại ở hạt 0: tổng giảm ≥ 0,06 so với mốc 4,660 / 6,108, khoảng tin cậy không chứa 0, các biên khác như cũ. Không lặp lại thì về lịch gốc.
