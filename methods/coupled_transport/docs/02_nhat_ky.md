@@ -361,3 +361,22 @@ CT-1 đã bác tầng vận chuyển mới, nên cấu hình CT-2 ghi ở `01_th
 - Đây là bộ mà DTW xếp `dat_v1` thua pilot A ở Hand (9,665 so với 9,364) và gần bằng MaDiS. Hai thước nội dung độc lập (xếp hạng câu bằng Uni-Sign gốc, dịch bằng bản tinh chỉnh) cùng nói ngược lại.
 - **Giới hạn.** Người đọc học từ clip train của chính bộ dữ liệu, nên ưu ái cách ký phổ biến trong train. Không so được với 2,36 của LaCRoS-1B hay 4,71 của SeRV-3B: khác người đọc, khác dữ liệu 3D, họ chấm trên test. Chưa có người biết ASL xem.
 - Theo phiếu: xếp tiếp PHOENIX (chưa có người đọc bên ngoài nào) rồi CSL.
+
+## Phiếu 11. FGD kém vì lệch hệ thống hay vì kém đa dạng? (viết 28/12, 16:36, trước khi có số)
+
+- **Phép thử** (CPU, đầu ra đã lưu, ba bộ): tách FGD thành phần trung bình (‖μ_sinh − μ_thật‖²) và phần hiệp phương sai, cho `dat_v1`, chỉ bộ vẽ, pilot A, SignNMFlow, MaDiS, hai mạng đọc.
+- **Đọc.** Phần trung bình ≥ 60 %: mọi clip lệch cùng một hướng, có thể tìm được một nguyên nhân chung (ví dụ ngón chậm, khẩu hình, biên độ) và chữa ở một chỗ. Phần hiệp phương sai ≥ 60 %: phân bố giữa các clip hẹp hoặc xoay, thuộc về việc dựng trung bình và phép vận chuyển, không có nút vặn đơn.
+- **Đoán.** `dat_v1` CSL: phần trung bình khoảng một nửa.
+
+**Sau chạy (16:42; `outputs/dat/logs/fgdp_{csl,phoenix,how2sign}.log`).** Mạng giám khảo; mạng đọc cho cùng bức tranh.
+
+| | FGD | phần trung bình | phần hiệp phương sai | tổng phương sai so với thật |
+|---|---|---|---|---|
+| PHOENIX: `dat_v1` · pilot A · SignNMFlow · MaDiS | 54,3 · 53,8 · 51,2 · 101,5 | **5,8** · 10,3 · 10,6 · 24,9 | 48,4 · 43,5 · 40,6 · 76,5 | **1,04** · 0,84 · 0,82 · 0,75 |
+| CSL: `dat_v1` · pilot A · SignNMFlow · MaDiS | 20,9 · 13,7 · 13,4 · 44,1 | 2,9 · 1,8 · 1,9 · 10,0 | 18,0 · 11,9 · 11,5 · 34,1 | 0,99 · 0,96 · 0,93 · 0,83 |
+| How2Sign: `dat_v1` · pilot A · SignNMFlow · MaDiS | 49,3 · 46,1 · 49,6 · 37,1 | **4,8** · 10,8 · 11,1 · 7,1 | 44,5 · 35,3 · 38,5 · 29,9 | **1,00** · 0,88 · 0,89 · 0,90 |
+
+- Phần trung bình của `dat_v1` chỉ 10–18 %. Đoán "khoảng một nửa" sai. Không có một lệch chung nào để chữa ở một chỗ.
+- `dat_v1` có lệch trung bình nhỏ nhất trên PHOENIX và How2Sign, tổng phương sai đúng bằng người thật. Phần thua nằm ở chỗ phương sai **chia sai hướng**.
+- Lời giải thích "ký quá rõ nên khác người" bị bác: `m_usual` (không xin rõ) có FGD 55,9, không thấp hơn 54,3. Không gian SiCLIP, không liên quan mạng đọc từ, cũng cho SignNMFlow gần người thật hơn (PHOENIX 20,9 so với 39,2, nhân 1000).
+- Pilot A trên CSL chứng tỏ có thể có cả nội dung (45,5 %) lẫn FGD thấp (13,7), nên đây không phải một đánh đổi bắt buộc.
