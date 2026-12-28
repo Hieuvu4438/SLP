@@ -421,3 +421,17 @@ CT-1 đã bác tầng vận chuyển mới, nên cấu hình CT-2 ghi ở `01_th
 - Cột xấu đi: ngón rõ 39,9 → 34,4 (người thật 40). Chưa tách được do trung bình trọng số, do bỏ ngưỡng cứng, hay do 28 lượt.
 - **So với `residual`:** nội dung không còn trái chiều. Mạng đọc của ta: ngang nhau. Người dịch ngoài: hơn rõ. FGD thấp hơn 2,5 lần. Body và Hand vẫn kém.
 - Tiếp: `dat_v2` PHOENIX và How2Sign, xếp **sau** CT-1d vì số lượt phải chốt trước khi trả khoảng 2,5 giờ cho How2Sign.
+
+**Phiếu 12, sau chạy CSL (17:52; `outputs/dat/logs/dat_v2_w7_csl_{collect,fgd,crisp,parts,compare}.log`).** `shape_window=7` so với `dat_v2`, cùng bộ vẽ và hai bản học chéo:
+
+| | ngưỡng | đo được | |
+|---|---|---|---|
+| tốc độ ngón phải | ≥ +0,06 | +0,01 (0,66 → 0,67) | **trượt** |
+| FGD giám khảo / mạng đọc | giảm ≥ 3 | −0,8 / −0,9 (18,1 → 17,3; 15,5 → 14,7) | **trượt** |
+| hình tay phải đúng | giảm ≤ 1,0 | −0,3 | đạt |
+| dấu | ≥ −0,5 | +0,4 [+0,0; +0,8] | đạt |
+| Hand | ≤ +0,02 | −0,005 [−0,008; −0,002] | đạt |
+
+- **Trượt, vì phải đạt trên cả hai bộ.** Lệch nhịp là có thật (lớp thật đổi nhanh gấp đôi) nhưng sửa nó gần như không làm ngón nhanh lên. Cách hiểu (b) sai, đoán của tôi (+0,05 đến +0,10) sai.
+- Không giống "cùng đường cũ": hình tay giữ nguyên mà FGD giảm nhẹ. Nhưng mức lợi quá nhỏ để thêm một con số vào method. `shape_window` để mặc định 1, công thức `dat_v2` không đổi.
+- Lượt PHOENIX đang chạy dở thì để xong rồi ghi số, không đổi được quyết định. **Đóng chủ đề nhịp ngón tay.**
