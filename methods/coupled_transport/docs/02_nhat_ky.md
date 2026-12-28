@@ -545,3 +545,19 @@ CT-1 đã bác tầng vận chuyển mới, nên cấu hình CT-2 ghi ở `01_th
 - Kiểm đạt. **Không phần nào ≥ 50 %** → theo quy tắc: lỗi trải trên cả chuyển động, **dừng nhánh chẩn đoán FGD** (phiếu 9–12, 14–17), chuyển sang ba bộ và nhiều hạt giống. Đoán (ngón 45 %) sai.
 - Khoảng cách với pilot A nằm ở ngón: thân, tay và cổ tay của máy với ngón của người thật cho 12,9 (`dat_v2`) và 13,6 (pilot A), tức ngang nhau; thêm ngón của chính hệ thì +5,2 và +0,1. Đây là cái giá của bước quyết định hình tay đã biết ở CT-1c (ngón của pilot A ghép vào thì 21,6 → 13,9), đổi lấy ngón rõ và nội dung. Đánh đổi đó đã đóng, không mở lại.
 - **Cho bài báo:** FGD của `dat` phải được nêu là điểm yếu, kèm hai điều đo được: nó không do chọn sai dấu (1 %) và không do tư thế không hợp lệ (phiếu 14).
+
+## Ghi trước khi có số của `dat_v2` PHOENIX (28/12, 18:58)
+
+- Số bước đọc từ log: `dat_v1` PHOENIX 4.000 bước (36 lượt, do mức sàn), CSL 4.025, How2Sign 6.730. Với `passes=28`: PHOENIX **vẫn 4.000**, CSL 8.050, How2Sign 13.538.
+- Vậy trên PHOENIX `dat_v2` khác `dat_v1` chỉ ở cách trung bình trọng số (25 % thay vì 50 %), `cut=null` và nhiễu của lượt chạy. **Đoán:** mọi cột trong ±0,03 (Body, Hand) và ±1,5 điểm dấu so với `dat_v1`; ngưỡng Hand ≤ 6,35 và FGD ≤ 46/37 của phiếu CT-2 sẽ **trượt**. Lợi ích của học lâu chỉ kiểm được trên CSL và How2Sign.
+- Không hạ mức sàn hay tăng lượt riêng cho PHOENIX sau khi xem số.
+
+## Phiếu 18. Một công thức, ba bộ, ba hạt giống (viết 28/12, 18:58, trước khi có số của `dat_v2` PHOENIX, How2Sign)
+
+- **Câu hỏi.** Các kết luận 1 hạt giống có đứng vững không: (i) nội dung hơn `residual`; (ii) hơn MaDiS và SignNMFlow ở Body, Hand, nội dung; (iii) FGD thua SignNMFlow.
+- **Chạy.** Công thức chốt sau CT-1d và phiếu 13 (số lượt, `cut`), không đổi gì nữa. Hạt giống 0 (đã có hoặc đang chạy), 1, 2 trên ba bộ; bảng chính của bài cần 5. Độ dài tự đoán, `scripts/run.py`, validation.
+- **Đọc.** Trung bình ± độ lệch chuẩn mẫu qua hạt giống, và chênh lệch ghép cặp theo clip với từng hệ cho từng hạt giống. Một ô được gọi là *hơn* khi cả ba hạt giống cùng dấu và khoảng tin cậy của trung bình không chứa 0. Các ô khác ghi là ngang hoặc chưa rõ.
+- **Giới hạn phải nói.** Bộ lập dãy dấu không đổi theo hạt giống. Hệ đối chứng chỉ có một bộ trọng số, nên phương sai của họ không được tính.
+- **Quyết định.** Nếu (i) hoặc (ii) không giữ dấu trên một bộ: bỏ tuyên bố đó cho bộ đó, không thêm hạt giống để tìm lại.
+- **Giá.** Bước mỗi lượt (vẽ + hai bản học chéo + vận chuyển): PHOENIX 12.000, CSL 20.100, How2Sign 31.100. Ở 2,4–4,5 bước/giây trên máy dùng chung: khoảng 4 đến 7,5 giờ cho một hạt giống ba bộ.
+- **Đoán.** Độ lệch chuẩn khoảng 0,02–0,04 (Body, Hand) và 0,5–1 điểm dấu; (i) giữ trên PHOENIX và How2Sign, (ii) giữ cả ba bộ, (iii) giữ.
