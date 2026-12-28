@@ -42,3 +42,15 @@ Nếu hai hạt giống của `flow` lệch nhau hơn biên ở cột nào thì 
 - Mọi bản lệch lẫn nhau trong nhiễu hạt giống: chọn bản đơn giản nhất, không chạy thêm biến thể của câu hỏi này.
 
 **Kèm theo.** Chấm lại `plain` và `anchor` (checkpoint cũ, chỉ sinh) với độ dài tự đoán, để bảng khối có số loại [D].
+
+**Bài liên quan, đọc toàn văn trong lúc chạy (28/12, 22 giờ 45).** [Much Ado About Noising](https://arxiv.org/abs/2512.01809) (ICLR 2026, điều khiển robot) tách flow thành ba phần: học phân bố, bơm nhiễu lúc train, tính toán lặp có giám sát. Học phân bố không cần thiết. Lặp có giám sát *mà không có nhiễu* thì còn kém hồi quy thường; phải có cả hai mới bằng flow. Điểm khác ở đây: các lượt giữa của họ được cho xem đáp án pha loãng, nên cần nhiễu để che đáp án. `refine` xem *ước lượng của chính nó*, nên không có đáp án nào để che. Dự đoán của bài đó cho phiếu này là `refine` kém `flow`; nếu `refine` vẫn ngang thì lý do vừa nêu được ủng hộ.
+
+**Kết quả `refine`, CSL, hạt giống 0 (23 giờ 05; `outputs/runs/t1_refine/…/seed0_20261228-223344-202408`, `check_val` đạt).**
+
+| CSL, độ dài tự đoán | Body | Hand | Nội dung | FGD | Biên độ T/P | Độ dài | Cả lượt, phút |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `flow` (mốc) | 5,354 | 6,879 | 45,2 / 45,7 | 46 / 39 | 1,01 / 0,80 | 1,000 | ~57 |
+| `refine` | 5,348 | 6,895 | 45,4 / 45,8 | 43 / 36 | 1,01 / 0,81 | 0,999 | 28 |
+| chênh, ghép cặp | −0,006 [−0,033; 0,020] | +0,016 [−0,016; 0,049] | +0,3 [−0,4; 0,8] | | | | |
+
+Trong biên ở mọi cột. Theo quy tắc, lặp lại trên PHOENIX hạt giống 1 (đã xếp, cùng lượt sinh lại `residual_s1` ở độ dài tự đoán làm đối chứng). Thêm một phép đọc rẻ: điểm sau từng lượt của chính mạng này (`audit/passes.py`).
