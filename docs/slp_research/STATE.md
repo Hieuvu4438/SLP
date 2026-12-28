@@ -18,7 +18,7 @@ Trang bàn giao ngắn cho phiên SLP (Claude nhận lại từ agy tab 4 lúc 1
 
 **28/12/2026, 13:41 giờ Việt Nam. Nhánh `articulator-flow`.** Kiểm lại log trước khi nối việc.
 - Runner: `chain.sh outputs/caf_improve/jobs.txt 40` (PID `2946445`, **không** khởi động bản thứ hai). Xem hàng đợi: `python docs/caf_sign_improve/audit/jobs.py show`.
-- Thứ tự đang chờ (13:41): **CT-1b** `ct_r_long` CSL (đang chạy) → `ct_r_full` CSL → `bt_csl_renderers` → `ct_r_full` PHOENIX → phiếu 7 (`reader_tune` How2Sign). Chuỗi chấm tự động: `outputs/dat/ct1b_chain.sh`; bảng chính đang bổ sung hàng: `outputs/dat/main_table.sh` → `outputs/slp_redesign/final_<bộ>.json`.
+- Hàng đợi (15:24): phiếu 7 `tune_how2sign` (đang chạy) → `read_how2sign` → **`dat_v2` CSL** (CT-2) → BLEU của nó → `dat_r56` CSL (CT-1d, 56 lượt). Chuỗi chấm tự động: `outputs/dat/v2_chain.sh`.
 - Chấm một lượt đã xong trên CPU: `outputs/dat/eval_run.sh <bộ> <thư mục lượt> <tên> [hệ khác]` (nội dung, FGD, ngón, phần thân, hai tay gặp nhau), rồi `docs/slp_redesign/audit/{compare,siclip}.py` qua `outputs/dat/cpu.sh`.
 - Đợt dọn 09:31 (người dùng yêu cầu ở phiên khác) xoá vài đầu vào dựng lại được. Đã dựng lại phần cần, chi tiết ở nhật ký dọn trong [02_nhat_ky.md](../../methods/decide_average_transport/docs/02_nhat_ky.md). Bộ nhớ đệm `v20/cache_caget` của PHOENIX và How2Sign **chưa** dựng lại (cần khi học lại `draft53`/`residual`).
 
@@ -40,7 +40,7 @@ Trang bàn giao ngắn cho phiên SLP (Claude nhận lại từ agy tab 4 lúc 1
 - **Phiếu 2 (`dat_v1_fingers`, PHOENIX, đã chốt):** Bỏ quyết định (`shape=0`) giảm FGD sâu **−9,6 / −9,2** xuống **44,6 / 34,2** (vượt SignNMFlow 51,2/40,3) và tăng tốc độ ngón (0,57 → 0,67), **nhưng** tụt dấu giám khảo **−1,2 [−2,3; −0,1]** (vượt ngưỡng −1), tụt `shape_acc` 19,3/18,5 → 15,7/15,7 %, Hand +0,018 [+0,005; +0,031], ngón mềm hơn (33,7 vs 38,4 %). Video mù (`phx_dat_vs_fingers_v1`): hòa 2–2–2. **Kết luận:** Giữ quyết định theo quy tắc. Giả thuyết nguyên nhân, CT-1 kiểm: nhồi hình tay GT vào `_pairs` làm lệch lúc học với lúc sinh (đo được: độ tin cậy $1 - H(p)/\log 64$ phân tách độ chính xác hình tay 4–6 lần trên PHOENIX và CSL).
 - **Phiếu 3 (`dat_together`, đã chốt cả 3 bộ — BÁC BỎ):** Học chung 1 bộ vẽ 70M trong 14 lượt làm xấu cả ba bộ: trung bình Δ Hand **+0,030** (cần ≤ −0,08), PHOENIX tụt −6,3/−5,9 điểm dấu (45,2 → 38,8 %), CSL Body +0,056 / Hand +0,080 / dấu −3,8, How2Sign +0,021 / +0,031. Dừng hướng học chung; tập trung đủ lượt học riêng từng bộ + kiến trúc mới.
 
-### 3. Vòng nghiên cứu mới đang triển khai: `methods/coupled_transport/`
+### 3. Vòng nghiên cứu `methods/coupled_transport/` (đã đóng 28/12, xem mục 4)
 
 - Thiết kế & phiếu CT-1 / CT-2 viết trước: [methods/coupled_transport/docs/01_thiet_ke.md](../../methods/coupled_transport/docs/01_thiet_ke.md).
 - **Bốn đổi mới giải đúng bốn lỗi đo được:**
@@ -54,6 +54,6 @@ Trang bàn giao ngắn cho phiên SLP (Claude nhận lại từ agy tab 4 lúc 1
 
 1. **Phiếu 5 đã chốt (11:24):** thước xếp hạng Uni-Sign trên How2Sign đọc nội dung (`dat_v1` 0,935, đổi câu 0,368, ngẫu nhiên 0,358, người thật 0,757, pilot A 0,854). Dùng được để so các hệ, không được kể là ký tốt hơn người.
    **Phiếu 6 đã chốt:** BLEU-4 Uni-Sign trên CSL là thước nội dung độc lập đạt đối chứng: `dat_v1` 21,5 (109 % clip gốc), pilot A 21,0, `residual` 18,9, SignNMFlow 12,1, MaDiS 2,7, không nội dung ≈ 0. Phiếu 7 (Uni-Sign tinh chỉnh làm người đọc chung ba bộ, mã đã thử, chưa xếp hàng) ở nhật ký `coupled_transport`.
-2. **CT-1 và CT-1c đã đóng: giữ tầng vận chuyển của `dat_v1`.** Bốn biến thể (`ct_s2`, `ct_s2_leak`, `dat_v1_fingers`, ghép tần số) nằm trên cùng một đường đánh đổi giữa hình tay đúng và FGD. Trên CSL, bỏ quyết định hình tay làm Hand +0,039 và BLEU −1,75. Mạng nối bộ phận, cổng theo độ chắc, nhiễu mượt bị bỏ. Đang chạy **CT-1b** (bộ vẽ): `ct_r_long` CSL, `ct_r_full` CSL, `ct_r_full` PHOENIX, so với `caf:gate_none`.
-3. CT-2 trên ba bộ sau khi CT-1b chọn bộ vẽ, với tầng vận chuyển của `dat_v1`. Trên How2Sign, người thật thứ hai được Body 8,52 / Hand 10,61, tệ hơn mọi hệ: DTW ở đó không đo việc ký đúng, nên tiêu chí giữ đã chuyển sang nội dung + FGD (đích Hand ≤ 9,20 vẫn báo đạt/trượt). Xem nhật ký `coupled_transport`.
+2. **CT-1, CT-1b, CT-1c đã đóng: `coupled_transport` là chuỗi kết quả âm có đối chứng.** Vận chuyển nối bộ phận, cổng theo độ chắc, nhiễu mượt, 6D, đầu tách khớp, loss lòng bàn tay đều bị bỏ. Thứ duy nhất được giữ: **bộ vẽ học 28 lượt, trung bình 25 % cuối** (CSL: dấu +2,0 [+1,3; +2,6], Hand −0,045, Body −0,026, BLEU +2,3).
+3. **CT-2 = `dat_v2`, chạy trong `methods/decide_average_transport`** (28 lượt, trung bình 25 %, không ngưỡng cứng). CSL trước. CSL trượt cả nội dung (< 45,5 %) lẫn FGD (> 14 / 11,5) thì dừng, không chạy How2Sign. CT-1d hỏi 56 lượt có hơn 28 không, rồi chốt số lượt. Bảng chính ba bộ có đối chứng: mục 7 của [03_ket_qua.md](../../methods/decide_average_transport/docs/03_ket_qua.md). Điểm yếu rõ nhất còn lại: FGD trên CSL và How2Sign.
 4. Còn thiếu trước khi kết luận: ≥ 3 seed, ablation phải học lại (`told.*`, `renderer.draw`, `transport.told`), bảng ba bộ một công thức, chi phí, video ca khó, người biết ngôn ngữ ký hiệu. Muốn chấm test phải hỏi người dùng.

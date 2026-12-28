@@ -284,3 +284,25 @@ CT-1 đã bác tầng vận chuyển mới, nên cấu hình CT-2 ghi ở `01_th
 - **Quy tắc.** Lên 56 lượt nếu dấu ≥ +1,0 hoặc Hand ≤ −0,03 (khoảng tin cậy không chứa 0) và cột kia không xấu quá 0,5 điểm / 0,02. Không đạt: chốt 28 lượt cho cả ba bộ và **không thử thêm số lượt nào khác**. Số lượt là một con số chung cho ba bộ, không chỉnh riêng từng bộ.
 - **Đoán.** Dấu +0,3 đến +1,0, Hand −0,02 đến 0: không đạt ngưỡng.
 - **Giá.** Khoảng 65 phút GPU. Nếu đạt, bộ vẽ How2Sign mất khoảng 110 phút, chưa kể hai bản học chéo.
+
+## 28/12, 15:24. CT-1b khép lại: giữ bộ vẽ cũ học 28 lượt, bỏ gói kiến trúc mới
+
+`ct_r_full` (6D, đầu tách khớp, loss lòng bàn tay, trọng số tay 8) trên CSL và PHOENIX, `exit 0`; `outputs/dat/logs/{ct_r_full_csl,ct_r_full_phoenix}_{collect,fgd,crisp,parts,compare,siclip}.log`, `cmp_full_long.log`, `bp1.log`. Chỉ bộ vẽ, không vận chuyển.
+
+| | Body | Hand | dấu giám khảo / mạng đọc | lòng bàn tay P / T | FGD | BLEU-4 |
+|---|---|---|---|---|---|---|
+| CSL, `ct_r_long` | 5,282 | 6,842 | 44,0 / 43,6 | 50,3° / 46,9° | 38,5 / 32,0 | mốc |
+| CSL, `ct_r_full` | 5,361 | 6,955 | 44,9 / 45,4 | 52,5° / 48,6° | 31,4 / 27,2 | +1,03 [+0,25; +1,88] |
+| khác biệt | +0,079 [+0,062; +0,096] | **+0,113 [+0,088; +0,137]** | +0,9 [+0,3; +1,5] | +2,3° / +1,7° | | |
+| PHOENIX, mốc | 4,552 | 6,260 | 45,9 / 45,4 | 45,6° / 46,2° | 131,3 / – | |
+| PHOENIX, `ct_r_full` | 4,607 | 6,311 | 47,3 / 46,9 | 47,4° / 47,2° | 101,4 / 76,8 | |
+| khác biệt | +0,055 [+0,037; +0,074] | **+0,051 [+0,018; +0,083]** | +1,4 [+0,4; +2,4] | +1,8° / +1,0° | | |
+
+- **Trượt trên cả hai bộ** vì Hand xấu quá 0,02 (CSL còn thiếu cả ngưỡng dấu +1,0). Bỏ cả gói, không thêm hạt giống vì cả hai bộ cùng chiều.
+- **Đoán sai rõ:** tôi chờ lòng bàn tay chính xác hơn 1°, thực tế kém hơn 1–2°, dù có loss riêng cho nó. Hình tay đúng không đổi.
+- Điều cần nhớ: gói này đọc được nhiều dấu hơn ở cả hai bộ và rộng biên độ hơn, còn khoảng cách thì xấu hơn. Có thể vì trung bình trong 6D rồi chiếu về phép quay ít co biên độ hơn trung bình trên axis-angle. Đó là cách giải thích chưa kiểm, không phải lý do để giữ.
+- BLEU-4 CSL: 28 lượt hơn 14 lượt +2,30 [+1,44; +3,21]. Người dịch bên ngoài đồng ý với hai mạng đọc.
+
+**Hệ quả.** Phần còn lại sau CT-1, CT-1b đúng bằng `decide_average_transport` với ba con số mới: 28 lượt, trung bình 25 % cuối, không ngưỡng cứng. Mã DAT sinh từ bộ vẽ `ct_r_long` cho kết quả như nhau (Body +0,000, Hand +0,001, dấu +0,0; lệch chỉ do GPU/CPU). Vậy CT-2 chạy trong `methods/decide_average_transport` dưới tên **`dat_v2`**, và `coupled_transport` khép lại như một chuỗi kết quả âm có đối chứng.
+
+**Đoán cho `dat_v2` CSL** (ghi trước khi chạy): dấu 44,5–45,5, FGD 18–21, Body 5,35–5,38, Hand 6,97–7,01. Tức là hơn `dat_v1` ở mọi cột nhưng nhiều khả năng **trượt** ngưỡng FGD 14.
