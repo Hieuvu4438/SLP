@@ -18,8 +18,9 @@
 - Đã dựng lại cache latent train/val PHOENIX và How2Sign (`v20/cache_caget`), log `outputs/residual/logs/cache_phoenix_how2sign.log` kết thúc 22 giờ 07 ngày 28/12, `exit 0`.
 - Mốc phát triển (val, tự sinh độ dài): PHOENIX 4,6604 / 6,1080; CSL 5,3540 / 6,8786; How2Sign 6,3792 / 8,9687. Bảng cố định theo V23 chỉ để chẩn đoán.
 - **Folder phát triển:** [`methods/sign_residual_refine`](../../methods/sign_residual_refine/README.md) (28/12, commit 59790e1). Flow của mã mới học trùng từng bit với bản chốt. [Bảng quyết định từng khối](../../methods/sign_residual_refine/docs/01_bang_module.md), [nhật ký và phiếu](../../methods/sign_residual_refine/docs/02_nhat_ky.md).
-- **Đang chạy, phiếu 1** (flow matching so với hồi quy học lại, CSL, khoảng 3 giờ): `refine_csl_s0`, `once_csl_s0`, `flow_csl_s1`; trước đó là ba lượt sinh ngắn cho `anchor` và `plain` ở độ dài tự đoán.
-- **Quyết định kế tiếp:** theo phiếu 1, bản kế thừa giữ flow, chuyển sang hồi quy lặp với phản hồi 3D, hay chỉ còn một lượt.
+- **Quyết định 1 (28/12, 23 giờ 35, CSL, một hạt giống): bỏ flow matching, giữ hai lượt mạng.** Hồi quy lặp học lại ngang flow ở mọi cột (Body −0,006 [−0,033; 0,020], Hand +0,016 [−0,016; 0,049], nội dung +0,3 điểm, FGD 43 so với 46), train nhanh gấp đôi. Một lượt mạng kém +0,059 Hand; lượt 3 đến 6 không thêm gì. Đang lặp lại trên PHOENIX hạt 1 (`refine_phoenix_s1`); đối chứng `residual_s1` ở độ dài tự đoán là 4,724 / 6,221.
+- **Đang chạy sau đó, phiếu 2** (công thức train, không phải đóng góp): `recipe_phoenix_s1`, `recipe_how2sign_s0`.
+- **Quyết định kế tiếp:** công thức mới có thành nền chung không. Rồi mới tới phiếu 3: mạng tự viết dáng ký hiệu và được báo từ nào thật sự được ký.
 
 ## Lưu trữ
 
