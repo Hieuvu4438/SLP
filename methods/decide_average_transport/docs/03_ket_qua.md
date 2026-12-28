@@ -198,3 +198,20 @@ Giới hạn của lượt xem này:
 - 6 clip, một người xem không biết ngôn ngữ ký hiệu; 3 thắng 0 thua chưa loại được may rủi (kiểm định dấu hai phía p = 0,25).
 - Xem bằng dải ảnh 5 khung một hình, nên không đánh giá được độ mượt hay nhịp ở tốc độ thật. Video tốc độ gốc nằm trong `blind/`.
 - Cả hai hệ đều bỏ dấu của clip gốc ở `clip_001, 004, 005`.
+
+## 9. `dat_v2` trên PHOENIX (28/12, 20:10, validation, 1 hạt giống)
+
+Lượt chạy: `outputs/runs/dat_v2/decide_average_transport/seed0_20261228-192616-107955` (`exit 0`, 519 clip, độ dài 1,02). Số bước học bằng `dat_v1` (mức sàn 4.000), nên chỉ khác cách trung bình trọng số và ngưỡng tay khuất.
+
+| | Body | Hand | dấu (giám khảo / đọc) | FGD (giám khảo / đọc) | ngón rõ (thật 40,0) |
+|---|---|---|---|---|---|
+| `dat_v2` | 4,629 | 6,405 | 48,3 / 48,0 | 53,5 / 42,7 | 36,3 |
+| `dat_v1` | 4,661 | 6,416 | 47,4 / 47,2 | 54,3 / 43,5 | 38,4 |
+| `dat_v2` − `dat_v1` | −0,032 [−0,046; −0,019] | −0,011 [−0,042; +0,021] | +0,9 [−0,2; +1,9] | −0,8 | −2,1 |
+| `dat_v2` − `residual` | **−0,051** [−0,089; −0,014] | **+0,271** [+0,219; +0,324] | **+8,9** [+7,5; +10,3] | −117 | |
+
+- Ngưỡng ghi ở phiếu CT-2: dấu ≥ 47,5 **đạt** (48,3); Hand ≤ 6,35 **trượt** (6,405); FGD ≤ 46 / 37 **trượt**; lòng bàn tay phải −1,5° **trượt** (−0,2°). Đúng như đoán viết lúc 18:58.
+- So với `residual`: hơn ở Body, dấu và FGD; **thua ở Hand**.
+- Hai tay gặp nhau đúng chỗ 28,2 % (`dat_v1` 34,4 %, `residual` 3,1 %).
+
+**Xem mù với `residual`** (`outputs/slp_review/phx_v2_vs_residual_v1`, cách làm và giới hạn như mục 8): `dat_v2` 4 (`clip_001, 002, 004, 006`; 001 chỉ nhỉnh hơn), `residual` 1 (`clip_005`: hình hai ngón của clip gốc rõ hơn), hòa 1. Gộp CSL và PHOENIX: 7 – 1, hòa 4, kiểm định dấu hai phía p = 0,07: thiên về `dat_v2` nhưng chưa đủ để khẳng định.
