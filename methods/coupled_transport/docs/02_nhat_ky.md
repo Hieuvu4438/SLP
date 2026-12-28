@@ -330,3 +330,12 @@ CT-1 đã bác tầng vận chuyển mới, nên cấu hình CT-2 ghi ở `01_th
 - Không bên nào đạt 60 %: **cả hai**, và khoảng 30–40 % chỉ có khi phần nhanh *khớp với* phần chậm của chính nó. Đoán của tôi (phần chậm hơn 60 %) sai.
 - Biên độ không phải lý do: so với người thật, phần chậm 0,71–0,84 (`dat_v1`) và 0,75–0,92 (pilot A); phần nhanh 0,75–0,82 và 0,75–0,79.
 - Hệ quả: không có một nút vặn nào ở phép vận chuyển chữa được. `dat_v2` thay phần chậm **và** cho phép vận chuyển học lại trên bản vẽ mới, nên là phép thử đúng cho cả hai.
+
+## Phiếu 10. Sàn FGD của một người ký trung bình (viết 28/12, 15:47, trước khi có số)
+
+- **Câu hỏi.** `dat_v1` ký mọi câu bằng trung bình các người ký train. Tham chiếu có nhiều người. Phần nào của FGD là do *thiếu nhiều người*, không phải do chuyển động kém?
+- **Phép thử** (CPU, chỉ dữ liệu thật): lấy clip thật validation, thay tư thế trung bình của người ký bằng tư thế trung bình mọi người (trừ trung bình theo người, cộng trung bình chung; 133 số), giữ nguyên chuyển động. FGD của bộ clip đó so với clip thật là sàn (gần đúng) cho mọi hệ chỉ có một người ký. CSL và PHOENIX.
+- **Đọc.** Sàn ≥ 5 điểm: phải báo cạnh FGD trong bảng chính, và một phần khoảng cách với SignNMFlow (sinh nhiều kiểu người) là lựa chọn có chủ đích. Sàn < 2: không phải lời giải thích, bỏ.
+- **Đoán.** CSL 2–4, PHOENIX 5–10.
+
+**Sau chạy (15:49; `outputs/dat/logs/{one_fgd_csl,take_fgd}.log`).** CSL: mọi clip thật mang tư thế trung bình chung: FGD **0,43 / 0,33**. Thử thêm một lời giải thích cùng loại, mỗi câu chỉ một bản ký thật dùng cho mọi clip của câu đó: FGD **0,62 / 0,44** (797 câu, nhiều nhất 2 clip một câu). Cả hai nhỏ so với 20,9 của `dat_v1` → **không phải lời giải thích**. Đoán 2–4 của tôi sai. FGD của ta kém thật sự vì chuyển động. PHOENIX không đo (tên người ký của validation không có trong bảng train của method; câu trả lời của CSL đã đủ để bỏ ý này).
