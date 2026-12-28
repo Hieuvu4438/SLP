@@ -251,3 +251,13 @@ Kiểm bằng tín hiệu đã biết nội dung, validation, `known_scores.py` 
 - **Quyết định:** CT-2 dùng tầng vận chuyển của `dat_v1` (hai luồng tách, cặp có hình tay thật, dính 0,7, bảng giá tần suất). Mạng nối bộ phận, cổng theo độ chắc và nhiễu mượt **bị bỏ**, và là hàng âm trong ablation. Câu hỏi mở duy nhất còn lại là bộ vẽ (CT-1b).
 
 **Phiếu 8, sau chạy CSL (13:38; `outputs/dat/logs/norest_csl_{collect,fgd,cmp,parts}.log`).** Bỏ bước miễn vận chuyển cho tay nghỉ: tốc độ cổ tay trái 0,64 → 0,79 (đúng đoán), FGD 20,9 / 17,8 → 20,6 / 17,6 (gần như không đổi, đoán −1 đến −3), Body +0,015 [+0,011; +0,019], **Hand +0,059 [+0,049; +0,070]**, dấu −0,5 [−1,0; −0,1]. Trượt ngưỡng Hand → **giữ bước này**; không chạy PHOENIX vì quy tắc cần cả hai bộ. Cách hiểu (a) sai: tay nghỉ đứng im không phải nguồn của FGD.
+
+## 28/12, 13:41. Phiếu CT-2 viết lại (trước khi có số nào của CT-1b)
+
+CT-1 đã bác tầng vận chuyển mới, nên cấu hình CT-2 ghi ở `01_thiet_ke.md` không còn dùng được. Phiếu này thay nó. **Các ngưỡng giữ nguyên**, trừ dòng How2Sign đã sửa lúc trước.
+
+- **Cấu hình.** Bộ vẽ do CT-1b chọn (cũ, cũ với 28 lượt, hoặc mới) + tầng vận chuyển của `dat_v1`: hai luồng tách (`coupled=false`), cặp có hình tay thật (`gt_leak=true`), dính 0,7 (`gate=const`), nhiễu trắng (`noise_smooth=0`), giữ phần dưới 0,7 Hz. Không ngưỡng cứng (`cut=null`, phiếu 4).
+- **Nếu CT-1b không giữ gì:** không có CT-2. Khi đó ba hàng `dat_v1` đã có là bản chốt của kiến trúc này, và thư mục `coupled_transport` khép lại như một chuỗi kết quả âm. Không chạy lại chỉ để có hàng tên mới.
+- **Thứ tự.** Bộ có ngưỡng khó nhất trước: CSL, rồi PHOENIX, rồi How2Sign. CSL trượt nội dung (< 45,5 %) **và** FGD (> 14 / 11,5) thì dừng, không trả tiền cho How2Sign.
+- **Ngưỡng.** PHOENIX: Hand ≤ 6,35, lòng bàn tay phải −1,5°, dấu ≥ 47,5 %, FGD ≤ 46 / 37. CSL: dấu ≥ 45,5 %, FGD ≤ 14 / 11,5, Body ≤ 5,35, Hand ≤ 6,98, BLEU-4 không thấp hơn `dat_v1`. How2Sign: xếp hạng Uni-Sign không thấp hơn `dat_v1`, FGD ≤ 48, Hand ≤ 9,364, Body ≤ 6,208 (đích Hand ≤ 9,20 vẫn báo đạt hay trượt).
+- **Tôi đoán trước.** FGD ≤ 46 / 37 trên PHOENIX khó đạt: bốn biến thể vận chuyển cho thấy giữ hình tay thì FGD khoảng 54. Chỉ đạt nếu bộ vẽ mới đoán hình tay đúng hơn rõ rệt.

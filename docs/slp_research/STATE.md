@@ -16,9 +16,9 @@ Trang bàn giao ngắn cho phiên SLP (Claude nhận lại từ agy tab 4 lúc 1
 
 ## Điểm tiếp quản
 
-**28/12/2026, 11:37 giờ Việt Nam. Nhánh `articulator-flow`.** Kiểm lại log trước khi nối việc.
+**28/12/2026, 13:41 giờ Việt Nam. Nhánh `articulator-flow`.** Kiểm lại log trước khi nối việc.
 - Runner: `chain.sh outputs/caf_improve/jobs.txt 40` (PID `2946445`, **không** khởi động bản thứ hai). Xem hàng đợi: `python docs/caf_sign_improve/audit/jobs.py show`.
-- Thứ tự đang chờ: (`draft53` CSL đã chấm: hơn `dat_v1` ở Body, Hand, dấu, FGD; thua hình tay và độ rõ ngón) → **CT-1** `ct_s2` PHOENIX rồi CSL → phiếu 6 (`bt_csl_known`) → **CT-1b** (`ct_r_long` CSL, `ct_r_full` CSL, PHOENIX) → phiếu 7 (người đọc chung).
+- Thứ tự đang chờ (13:41): **CT-1b** `ct_r_long` CSL (đang chạy) → `ct_r_full` CSL → `bt_csl_renderers` → `ct_r_full` PHOENIX → phiếu 7 (`reader_tune` How2Sign). Chuỗi chấm tự động: `outputs/dat/ct1b_chain.sh`; bảng chính đang bổ sung hàng: `outputs/dat/main_table.sh` → `outputs/slp_redesign/final_<bộ>.json`.
 - Chấm một lượt đã xong trên CPU: `outputs/dat/eval_run.sh <bộ> <thư mục lượt> <tên> [hệ khác]` (nội dung, FGD, ngón, phần thân, hai tay gặp nhau), rồi `docs/slp_redesign/audit/{compare,siclip}.py` qua `outputs/dat/cpu.sh`.
 - Đợt dọn 09:31 (người dùng yêu cầu ở phiên khác) xoá vài đầu vào dựng lại được. Đã dựng lại phần cần, chi tiết ở nhật ký dọn trong [02_nhat_ky.md](../../methods/decide_average_transport/docs/02_nhat_ky.md). Bộ nhớ đệm `v20/cache_caget` của PHOENIX và How2Sign **chưa** dựng lại (cần khi học lại `draft53`/`residual`).
 

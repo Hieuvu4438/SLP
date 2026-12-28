@@ -48,6 +48,8 @@ Trên cùng kế hoạch không gloss và ngân sách công bằng (chỉ mBART 
   - CSL: FGD giảm ≥ 6 điểm (≤ 14,8 / 11,8 — tiệm cận Pilot A 12,7 / 10,4), `speed_finger_R` ≥ 0,75, nội dung không giảm quá 0,5 điểm (≥ 42,5 %), Hand không tăng quá 0,02.
 - **Nhánh rẽ:** Đạt cả hai → tiến ngay Phiếu CT-2 (bản đủ 6D + đầu tách khớp + 28 lượt trên 3 bộ). Nếu FGD đạt nhưng `shape_acc`/nội dung tụt như `dat_v1_fingers` (H-Null1) → kiểm tra riêng `gate=const` vs `gate=entropy` hoặc cấp thêm đặc trưng hình tay làm điểm đầu trước khi quyết định.
 
+> **Cập nhật 28/12:** CT-1 trượt trên cả hai bộ, tầng vận chuyển mới bị bỏ. Cấu hình CT-2 dưới đây được thay bằng [phiếu viết lại](02_nhat_ky.md); giữ nguyên văn bản cũ để đối chiếu.
+
 ### Phiếu CT-2: Bản đầy đủ `coupled_transport` trên 3 bộ (`ct_full_{phoenix,csl,how2sign}`, seed 0 rồi 3 seed `0,1,2`)
 - **Cấu hình thống nhất cho cả 3 bộ:** mặc định trong `methods/coupled_transport/config.yaml` (`repr=6d`, `factored_head=true`, `palm=0.5`, `hand_joint_weight=8.0`, `passes=28`, `average=0.25`, `coupled=true`, `gt_leak=false`, `gate=entropy`, `noise_smooth=2.5`, `cut=null`, `hold=0.7`).
 - **Tiêu chí vượt để nâng cấp lên xác nhận 3 seed:**
