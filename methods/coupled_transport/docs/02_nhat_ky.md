@@ -617,3 +617,5 @@ CT-1 đã bác tầng vận chuyển mới, nên cấu hình CT-2 ghi ở `01_th
 - **Sau sàng lọc,** hàng nào vào bài thì thêm hạt giống 1 và 2.
 - **Giá.** Khoảng 2 giờ PHOENIX và 5 giờ CSL trên GPU.
 - **Thử khô (CPU, 160 clip, 6 bước):** từng cấu hình phải chạy hết trước khi xếp hàng.
+
+**Sửa phiếu 20 trước khi chạy (20:47).** (1) Hàng 6 (một tầng, flow từ nhiễu) được 8.000 bước ở PHOENIX và 12.050 ở CSL, bằng tổng bước của bộ vẽ và phép vận chuyển trong bản đủ. Số cũ (4.000 và 8.050) làm nó thiệt. (2) Thử khô xong: cả sáu cấu hình chạy hết. Lượt thử lộ ra một lỗi ở hàng 5: `again` nạp trọng số vận chuyển cũ vào mạng có hình khác. Đã sửa, có kiểm thử. (3) Đã xếp hàng sau phiếu 18, chấm tự động bằng `outputs/dat/abl_eval.sh`, so ghép cặp với `caf:dat_v2`.
