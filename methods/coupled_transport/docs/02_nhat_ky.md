@@ -59,3 +59,13 @@ Cổng theo độ chắc trả gần như không giá ở Hand, trên cả ba b�
 - **Giá.** Khoảng 15 phút GPU, chạy sau `ct_s2` CSL.
 
 **Ghi thêm trước khi có số (28/12, 11:00).** Bản dịch đã có từ trước, chấm lại bằng `known_content.py report csl` (validation): người thật 19,76 [18,4; 21,2]; SignNMFlow 12,07 [10,8; 13,3] = 61 %; V23 6,18 = 31 %; MaDiS 2,71 [2,2; 3,3] = 14 %. **How2Sign:** Uni-Sign gốc chỉ được 6,44 trên người thật qua cách chiếu của ta (bài kiểm toán 6,85). LaCRoS được 12,5 (đứng yên 0,10) vì *tinh chỉnh* Uni-Sign trên điểm khớp chiếu từ lưới, và học thêm một bản cho PHOENIX (19,0). Nếu phiếu 5 loại thước xếp hạng, việc kế tiếp cho How2Sign là tinh chỉnh bộ dịch như vậy trên tập train, kèm đủ các đối chứng ở trên, trước khi dùng nó để chọn mô hình.
+
+## Phiếu 7. Một người đọc chung cho ba bộ (viết 28/12, 11:13, trước khi có số của phiếu 5 và 6)
+
+- **Thiếu gì.** Nội dung hiện đo bằng hai mạng đọc từ do nhánh này tự học (cần gloss của PHOENIX, CSL) và một thước xếp hạng cho How2Sign mà bản sinh vượt cả người thật (0,935 so với 0,757). Chưa có thước nào **chung một giao thức cho cả ba bộ** và do người khác thiết kế.
+- **Làm gì.** `docs/caf_sign_improve/audit/reader_tune.py`: Uni-Sign công khai, tinh chỉnh trên điểm khớp chiếu từ clip *train* (cách LaCRoS đã dùng). Lịch cố định (CSL 5 lượt, How2Sign 5, PHOENIX 15 lượt bắt đầu từ bản How2Sign), không chọn gì theo validation. Tiền xử lý khớp mã gốc tới 3e-7. Bộ dịch chỉ để *chấm*, không đưa vào method.
+- **Đối chứng đi kèm.** Đứng yên, 25 % biên độ, câu sai, người ký khác (CSL), bản đổi câu của chính hệ.
+- **Quy tắc nhận thước, từng bộ.** Người thật ≥ 10 BLEU-4, mọi đối chứng không nội dung ≤ 1 (hoặc ≤ 1/10 người thật). Không đạt thì không dùng cho bộ đó và ghi rõ.
+- **Dùng để làm gì khi đạt.** Bảng chính: BLEU-4 và % người thật cho MaDiS, SignNMFlow, `residual`, pilot A, `dat_v1`, bản mới, cùng một người đọc. Bản mới phải không thấp hơn `dat_v1`, khoảng tin cậy 95 % không chứa 0 theo chiều xấu. Không so thẳng với số in trong LaCRoS/SeRV (khác người đọc, khác dữ liệu 3D).
+- **Đoán.** Người thật 10–13 / 20–23 / 15–19 (How2Sign / CSL / PHOENIX). How2Sign: các hệ hiện có 1–3, nghĩa là nội dung How2Sign còn rất yếu dù thước xếp hạng cho 0,93.
+- **Giá.** Khoảng 1,5–2 giờ GPU cho ba bộ. How2Sign trước, vì đó là chỗ thiếu thước nhất. Chạy sau CT-1.

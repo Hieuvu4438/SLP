@@ -9,10 +9,11 @@ make    writes the control motions as runs of outputs/caf_improve/pred, so that 
 report  Uni-Sign translations (bt_caf.py) and SOKE distances side by side; 95 % intervals, sentences drawn again. (CPU)
 
 usage: known_content.py make <corpus> [<run to swap> ...]
-       known_content.py report <corpus> <name in the translation file>[=<output of parts.outputs>] ...
+       known_content.py report <corpus> [tuned] <name in the translation file>[=<output of parts.outputs>] ...     tuned: reader_tune.py
 """
 
 import json
+import re
 import sys
 
 import numpy as np
@@ -62,15 +63,20 @@ def make(c, *runs):
 
 def report(c, *names):
     sys.argv = ["bt_report.py"]  # its helpers only
-    from bt_report import bleu, counts, units
+    from bt_report import bleu, counts
+    from bt_report import units as plain
 
-    d, sp = json.loads((ROOT / "bt" / f"{c}_bt.json").read_text()), split(c)
+    def units(c, t):
+        return re.findall(r"\w+", t.lower()) if c == "phoenix" else plain(c, t)
+
+    tuned, names = "tuned" in names, [a for a in names if a != "tuned"]
+    d, sp = json.loads((ROOT / "bt" / f"{c}_{'tuned' if tuned else 'bt'}.json").read_text()), split(c)
     texts, n = [x["text"] for x in sp.inputs], len(sp.inputs)
     assert d["refs"] == texts
     twin = np.isin(np.arange(n), list(outputs(c, "other signer", sp)))
     ref, S, rng = [units(c, t) for t in texts], Scorer(c, fk_model("cpu")), np.random.default_rng(0)
     draws = {}
-    for part, keep in (("all", np.ones(n, bool)), ("twin", twin)):
+    for part, keep in (("all", np.ones(n, bool)), ("twin", twin if twin.any() else np.ones(n, bool))):
         ids = np.flatnonzero(keep)
         _, g = np.unique([texts[i] for i in ids], return_inverse=True)
         rows = [ids[g == k] for k in range(g.max() + 1)]
