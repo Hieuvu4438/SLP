@@ -185,6 +185,7 @@ PHOENIX gần như không đổi (30,1 → 31,2 %), CSL giảm nhẹ (28,6 → 2
 **Hai cách giải thích nếu nội dung tăng.** (a) Mạng ký đúng từ hơn. (b) Mạng chỉ ký rõ hơn từng từ tiếng Anh, kể cả từ mà người ký bỏ. Phân biệt bằng DTW Hand và bằng phần chỉ gồm các ký hiệu có trong clip.
 **Dự đoán.** Lợi nội dung theo thứ tự How2Sign > PHOENIX > CSL ≈ 0. Nếu CSL cũng tăng nhiều thì cách hiểu sai.
 
+**Mức hỏi thực tế** (`outputs/residual/ask_levels.py`, CPU, trước khi train). `signed` đòi z trung bình 3,00 ở How2Sign, 3,03 ở PHOENIX, 4,10 ở CSL; mức thường gặp là 0,32, 1,27, 3,58. Chỉ 11 / 16 / 46 % lần dùng trong train rõ hơn mức `signed` của chính từ đó. Từ gần như không bao giờ được ký ("kinda", "row") cũng bị đòi khoảng 3,1. Bản cũ hỏi z = 3 ở How2Sign mất khoảng 0,3 Hand, nên **tôi đoán `signed` sẽ trượt DTW ở How2Sign** và quyết định rơi vào nhánh mức thường gặp. Không đổi tiêu chí, không thêm mức nào khác.
 **Chạy, theo bậc.** (1) How2Sign hạt 0, đủ cả ba thay đổi, khoảng 2 giờ. (2) Chỉ khi (1) đạt: PHOENIX hạt 1. (3) Chỉ khi cả hai đạt: CSL, rồi tách `writes` và `evidence`.
 **Tiêu chí ở How2Sign,** so với nền cùng hạt, độ dài tự đoán, chấm một lần ở `signed` (chính) và một lần ở mức thường gặp (phụ):
 - Uni-Sign cao hơn ít nhất 0,10 và FGD thấp hơn ít nhất 20 %;
