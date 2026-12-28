@@ -619,3 +619,10 @@ CT-1 đã bác tầng vận chuyển mới, nên cấu hình CT-2 ghi ở `01_th
 - **Thử khô (CPU, 160 clip, 6 bước):** từng cấu hình phải chạy hết trước khi xếp hàng.
 
 **Sửa phiếu 20 trước khi chạy (20:47).** (1) Hàng 6 (một tầng, flow từ nhiễu) được 8.000 bước ở PHOENIX và 12.050 ở CSL, bằng tổng bước của bộ vẽ và phép vận chuyển trong bản đủ. Số cũ (4.000 và 8.050) làm nó thiệt. (2) Thử khô xong: cả sáu cấu hình chạy hết. Lượt thử lộ ra một lỗi ở hàng 5: `again` nạp trọng số vận chuyển cũ vào mạng có hình khác. Đã sửa, có kiểm thử. (3) Đã xếp hàng sau phiếu 18, chấm tự động bằng `outputs/dat/abl_eval.sh`, so ghép cặp với `caf:dat_v2`.
+
+## Phiếu 21. Ma trận phép × điều chưa biết, lặp trên CSL với công thức chốt (viết 28/12, 20:48, trước khi có số)
+
+- **Câu hỏi.** Phiếu 4 chỉ đo trên PHOENIX với `dat_v1`. Các tác dụng đó có lặp lại trên CSL với `dat_v2` không?
+- **Phép thử** (CPU, đổi lúc sinh trên `dat_v2` CSL hạt giống 0): `mean` (`shape=0 steps=0`), `bare` (`steps=0`), `nohold` (`hold=null`), `drawsigner` (`signer=draw`), `usual` (`clear=false`), `top` (`choose=top`), `drawshape` (`choose=draw`), `fingers` (`shape=0`, vẫn vận chuyển).
+- **Quy tắc.** Một tác dụng *lặp lại* khi cột chính của hàng đổi cùng chiều với PHOENIX và khoảng tin cậy không chứa 0 (FGD: chênh ≥ 2 ở cả hai mạng). Cột chính: `mean`, `bare`: FGD tăng; `nohold`: Body và Hand tăng; `drawsigner`: Body, Hand tăng và dấu giảm; `usual`: dấu giảm; `top`: FGD tăng; `drawshape`: dấu giảm; `fingers`: dấu giảm, FGD giảm. Hàng nào không lặp lại thì tuyên bố ứng với nó chỉ được nói cho PHOENIX.
+- **Đoán.** Lặp lại hết, trừ `usual` (mức rõ hỏi và mức thường ở CSL chỉ cách nhau 0,77 so với 0,69, PHOENIX 0,66 so với 0,40).
