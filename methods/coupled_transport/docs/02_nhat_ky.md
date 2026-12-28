@@ -404,3 +404,20 @@ CT-1 đã bác tầng vận chuyển mới, nên cấu hình CT-2 ghi ở `01_th
 - **Đạt** nếu trên cả hai bộ, so với chính bản mẹ: tốc độ ngón phải ≥ +0,06; FGD giảm ≥ 3 (cả hai mạng đọc); hình tay phải đúng giảm ≤ 1,0 điểm; dấu ≥ −0,5; Hand ≤ +0,02. Khi đó vào công thức chung.
 - **Trượt vì cùng đường cũ** nếu FGD giảm kèm hình tay đúng giảm theo đúng tỉ lệ của `dat_v1` → `dat_v1_fingers` (PHOENIX: 2,7 điểm FGD mỗi điểm hình tay; CSL: 0,9): đóng hẳn chủ đề ngón tay.
 - **Đoán.** Tốc độ +0,05 đến +0,10, FGD −2 đến −5, hình tay −0,5 đến −1,5. Khả năng đạt khoảng một nửa.
+
+## 28/12, 17:30. CT-2, CSL: nhận công thức `dat_v2`
+
+`outputs/runs/dat_v2/decide_average_transport/seed0_20261228-162854-665983`, `outputs/dat/logs/dat_v2_csl_{collect,fgd,crisp,parts,compare,siclip}.log`, `bp_v2.log`, `cmp_v2_res.log`, `bp_v2_res.log`, `kr_v2.log`.
+
+| CSL | Body | Hand | dấu giám khảo / mạng đọc | FGD | BLEU-4 | hình tay P / T | ngón rõ |
+|---|---|---|---|---|---|---|---|
+| `dat_v1` | 5,389 | 7,037 | 43,0 / 42,9 | 20,9 / 17,8 | 21,51 | 25,4 / 28,9 | 39,9 |
+| **`dat_v2`** | 5,346 | 6,975 | 45,0 / 44,8 | 18,1 / 15,5 | 23,40 | 25,9 / 30,0 | 34,4 |
+| `dat_v2` − `dat_v1` | −0,043 [−0,059; −0,026] | −0,063 [−0,089; −0,036] | +2,0 [+1,4; +2,6] | −2,8 / −2,3 | +1,89 [+1,04; +2,68] | +0,5 / +1,1 | −5,5 |
+| `dat_v2` − `residual` | **+0,081** [+0,046; +0,115] | **+0,201** [+0,159; +0,242] | −0,2 [−1,0; +0,5] | −28 / −23 | +4,46 [+3,35; +5,65] | | |
+
+- **Câu 1, nhận công thức: ĐẠT.** Lợi của việc học lâu hơn đi qua được phép vận chuyển gần như nguyên vẹn. Đoán đúng ở dấu, FGD và Hand; Body tốt hơn mức đoán một chút.
+- **Câu 2, vượt pilot A: đạt 2 trên 4 ô.** Body 5,346 ≤ 5,35 và Hand 6,975 ≤ 6,98 đạt, đều sát nút. Dấu 45,0 < 45,5 và FGD 18,1 / 15,5 > 14 / 11,5 **trượt**.
+- Cột xấu đi: ngón rõ 39,9 → 34,4 (người thật 40). Chưa tách được do trung bình trọng số, do bỏ ngưỡng cứng, hay do 28 lượt.
+- **So với `residual`:** nội dung không còn trái chiều. Mạng đọc của ta: ngang nhau. Người dịch ngoài: hơn rõ. FGD thấp hơn 2,5 lần. Body và Hand vẫn kém.
+- Tiếp: `dat_v2` PHOENIX và How2Sign, xếp **sau** CT-1d vì số lượt phải chốt trước khi trả khoảng 2,5 giờ cho How2Sign.
