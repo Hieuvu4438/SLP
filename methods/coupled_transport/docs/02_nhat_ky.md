@@ -48,3 +48,14 @@ Cổng theo độ chắc trả gần như không giá ở Hand, trên cả ba b�
   - Giữ 28 lượt nếu `long` hơn mốc: nội dung ≥ +1,0 hoặc Hand ≤ −0,03, khoảng tin cậy không chứa 0, và cột kia không xấu đi quá 0,5 điểm / 0,02.
   - Giữ kiến trúc mới nếu `full` hơn `long` trên CSL **và** hơn mốc trên PHOENIX theo cùng ngưỡng. Chỉ hơn ở một bộ: thêm một hạt giống trước khi quyết định. Không hơn: bỏ cả gói, CT-2 dùng bộ vẽ cũ.
 - **Giá.** Khoảng 70 + 80 + 40 phút GPU. Lượt được chọn nối tiếp được bằng `init_renderer`, không học lại bộ vẽ.
+
+## Phiếu 6. Người dịch độc lập đọc được bao nhiêu? CSL (viết 28/12, 10:54, trước khi có số của `dat_v1` hay `ct_s2`)
+
+- **Vì sao.** Bài [Auditing the Evaluation of SLP with Known-Content Controls](https://arxiv.org/abs/2612.41070) (24/12/2026) cho thấy khoảng cách DTW không tách được bản ký với tư thế đứng yên, và đề nghị báo mọi điểm cạnh các tín hiệu đã biết nội dung, đọc bằng cùng một bộ dịch công khai (Uni-Sign). Trên CSL thước này tách rất rõ: người thật 22,4, người ký khác 22,2, còn 25 % biên độ / đứng yên / câu sai đều dưới 0,5. **Trên How2Sign nó nằm ở sàn** (người thật 6,9; SOKE 0,74; đứng yên 0,79–0,87; câu sai 0,68), nên BLEU trên How2Sign không nói được gì về nội dung.
+- **Câu hỏi.** Nội dung mà hai mạng đọc từ do nhánh này tự học báo ra có được một người đọc bên ngoài xác nhận không, và `ct_s2` có giữ được nội dung của `dat_v1` không?
+- **Phép đo.** `bt_caf.py` rồi `known_content.py report` trên CSL validation: người thật, người ký khác (560 clip), 25 % biên độ, đứng yên, câu sai, `dat_v1`, `dat_v1` đổi câu, bộ vẽ không vận chuyển, `residual`, pilot A (độ dài tự đoán), `ct_s2`. Đã có sẵn: MaDiS 2,71, SignNMFlow 12,07, V23 6,18, người thật 19,76.
+- **Đoán.** Đối chứng không nội dung < 1. `dat_v1` 19 đến 24; `residual` 12 đến 18; pilot A 20 đến 25. Bản PRR cũ được 22,9, cao hơn người thật, vì bản sinh ký theo dạng phổ biến nhất của từng từ.
+- **Quy tắc.** Thước dùng được trên CSL nếu mọi đối chứng không nội dung < 1,5 và người ký khác ≥ 80 % người thật. Khi đó BLEU-4 là thước nội dung thứ ba của CT-1 và CT-2: bản mới không được thấp hơn `dat_v1` với khoảng tin cậy 95 % không chứa 0. Cao hơn người thật **không** được kể là ký tốt hơn người.
+- **Giá.** Khoảng 15 phút GPU, chạy sau `ct_s2` CSL.
+
+**Ghi thêm trước khi có số (28/12, 11:00).** Bản dịch đã có từ trước, chấm lại bằng `known_content.py report csl` (validation): người thật 19,76 [18,4; 21,2]; SignNMFlow 12,07 [10,8; 13,3] = 61 %; V23 6,18 = 31 %; MaDiS 2,71 [2,2; 3,3] = 14 %. **How2Sign:** Uni-Sign gốc chỉ được 6,44 trên người thật qua cách chiếu của ta (bài kiểm toán 6,85). LaCRoS được 12,5 (đứng yên 0,10) vì *tinh chỉnh* Uni-Sign trên điểm khớp chiếu từ lưới, và học thêm một bản cho PHOENIX (19,0). Nếu phiếu 5 loại thước xếp hạng, việc kế tiếp cho How2Sign là tinh chỉnh bộ dịch như vậy trên tập train, kèm đủ các đối chứng ở trên, trước khi dùng nó để chọn mô hình.
