@@ -172,6 +172,7 @@ Dọn ổ sau quyết định: 6 tệp trọng số (`once`, bốn bản `refine
 
 **Lỗi thật nhắm tới.** Nhiều từ của câu văn không được ký trong clip. Tỷ lệ ký hiệu trong dãy có bằng chứng rõ (z > 2): How2Sign 24 %, PHOENIX 35 %, CSL 84 %. Mạng thường xuyên thấy tên nói một đằng, clip ký một nẻo, nên học cách ít tin tên và làm mờ dáng.
 **Bằng chứng cũ (kiến trúc có flow, công thức cũ, một hoặc hai hạt).** Báo z cho mạng rồi hỏi mức rõ: How2Sign Uni-Sign 0,684 → 0,921, FGD 212 → 96, nhưng Hand +0,19 và Body +0,11; PHOENIX +1,8 điểm nội dung, DTW ngang; CSL không đổi. Dáng do mạng viết giải thích nhiều phương sai latent hơn bảng trung bình ở cả ba bộ (7,68 so với 5,92 %; 31,4 so với 30,0 %; 5,99 so với 3,52 %).
+**Nội dung How2Sign của Residual gần sàn.** Theo người dịch Uni-Sign đã tinh chỉnh trên điểm khớp chiếu (`reader_tune.py`, BLEU-4, mọi clip validation): `residual` 1,4; câu tráo 0,6; đứng yên 0,9; người thật 11,8. Các bản có báo độ rõ, ở nhánh khác: `draft53` 3,6; `dat_v1` 8,0. MRR 0,684 của Residual vì vậy nói quá về nội dung. Bằng chứng từ nhánh khác chỉ là gợi ý, không phải đối chứng.
 **Bằng chứng mới, đo trên đầu ra cũ (CPU).** Lỗi "bàn tay nửa nắm" giảm khi hỏi ký rõ. Tỷ lệ ngón duỗi hẳn hoặc gập hẳn ở How2Sign: `residual` 24,1 %, báo z và hỏi z = 2: 27,7 % và 32,5 % (hai hạt), người thật 40 %; khoảng cách phân bố 5,2 → 2,9 và 3,1 (`crisp.py`).
 PHOENIX gần như không đổi (30,1 → 31,2 %), CSL giảm nhẹ (28,6 → 26,9 %). Vậy đây không phải lời giải chung cho bàn tay nửa nắm; ở hai bộ đó lỗi này cần cơ chế khác, hoặc phải ghi là giới hạn.
 **Chưa biết.** Cái giá DTW ở How2Sign có phải do pha 2 quá ngắn (0,47 lượt dữ liệu) không; và dáng tự viết có giúp khi đi qua cả hệ không.
@@ -188,7 +189,7 @@ PHOENIX gần như không đổi (30,1 → 31,2 %), CSL giảm nhẹ (28,6 → 2
 **Tiêu chí ở How2Sign,** so với nền cùng hạt, độ dài tự đoán, chấm một lần ở `signed` (chính) và một lần ở mức thường gặp (phụ):
 - Uni-Sign cao hơn ít nhất 0,10 và FGD thấp hơn ít nhất 20 %;
 - Body không quá +0,05, Hand không quá +0,05; biên độ mỗi tay giảm không quá 0,03; độ dài 0,98–1,02; rung không tăng quá 0,15 lần.
-- Phụ, để kiểm tra cơ chế: tỷ lệ ngón duỗi hẳn hoặc gập hẳn tăng ít nhất 3 điểm.
+- Phụ, để kiểm tra cơ chế: tỷ lệ ngón duỗi hẳn hoặc gập hẳn tăng ít nhất 3 điểm. BLEU-4 của người dịch tinh chỉnh cao hơn nền ít nhất 1,0. Nếu MRR tăng mà BLEU-4 không tăng thì không được gọi là thêm nội dung.
 
 **Quyết định.**
 - `signed` đạt hết: nhận, sang (2).
