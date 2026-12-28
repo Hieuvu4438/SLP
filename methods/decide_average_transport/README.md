@@ -41,13 +41,22 @@ python scripts/run.py --method decide_average_transport --data phoenix_smplx --n
 
 ## Results
 
-Validation, predicted lengths, **one seed: a pilot, not a confirmed result**. DTW-JPE Body / Hand; signs of the sentence found by two readers (people: 61 %); FGD of two feature extractors. All tables, what is worse and the videos: [docs/03_ket_qua.md](docs/03_ket_qua.md).
+Validation, predicted lengths, **one seed: a pilot, not a confirmed result** (seeds 1 and 2 are queued). DTW-JPE Body / Hand, lower is better; signs of the sentence that a sign reader finds (it finds 68.8 % in the real clips of PHOENIX, 71.5 % in those of CSL-Daily); BLEU-4 of a released sign translator (Uni-Sign; 19.8 on the real clips); FGD in the features of the sign reader. MaDiS: weights released by the authors. SignNMFlow: trained again by us, it does not reach its printed numbers.
 
 | PHOENIX-2014T | Body | Hand | Signs (%) | FGD | Length ratio |
 |---|---:|---:|---:|---:|---:|
-| MaDiS (rerun) | 5.186 | 6.942 | 18.0 / 17.3 | 101.5 / 82.7 | 0.989 |
-| SignNMFlow (rerun) | 5.173 | 6.980 | 23.4 / 24.6 | 51.2 / 40.3 | 0.991 |
-| `sign_residual_flow` | 4.680 | 6.134 | 39.4 / 39.2 | 170.2 / 140.2 | 1.015 |
-| this method (`dat_v1`) | 4.662 | 6.416 | 47.4 / 47.2 | 54.3 / 43.5 | 1.024 |
+| MaDiS | 5.186 | 6.942 | 17.6 | 101.5 | 0.99 |
+| SignNMFlow | 5.173 | 6.980 | 24.0 | **51.2** | 0.99 |
+| `sign_residual_flow` | 4.680 | **6.134** | 39.3 | 170.2 | 1.02 |
+| **this method** (`dat_v2`) | **4.629** | 6.405 | **48.3** | 53.5 | 1.02 |
 
-CSL-Daily and How2Sign: running.
+| CSL-Daily | Body | Hand | Signs (%) | BLEU-4 | FGD | Length ratio |
+|---|---:|---:|---:|---:|---:|---:|
+| MaDiS | 5.781 | 7.650 | 14.8 | 2.7 | 44.1 | 0.82 |
+| SignNMFlow | 5.719 | 7.381 | 33.3 | 12.1 | **13.4** | 0.89 |
+| `sign_residual_flow` | **5.265** | **6.774** | 45.2 | 18.9 | 46.0 | 0.97 |
+| **this method** (`dat_v2`) | 5.346 | 6.975 | 45.0 | **23.4** | 18.1 | 0.98 |
+
+How2Sign with this recipe is running; `dat_v1` (half as many passes) has 6.192 / 9.665, FGD 49.3 and BLEU-4 8.0 of a translator tuned on key points (11.8 on the real clips; MaDiS 1.4, SignNMFlow 1.1, `sign_residual_flow` 1.4).
+
+**What is worse:** Hand is behind `sign_residual_flow` on all three corpora, FGD behind SignNMFlow on PHOENIX and CSL-Daily and behind MaDiS on How2Sign. **What Body and Hand do not say:** a real clip damped to a quarter of its amplitude, which nobody can read, beats every system in both. All tables, paired differences, controls and videos: [docs/03_ket_qua.md](docs/03_ket_qua.md).
