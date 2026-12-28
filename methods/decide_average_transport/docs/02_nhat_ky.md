@@ -45,6 +45,22 @@ Các phép thử dẫn tới thiết kế này (vòng 81) nằm trong [nhật k�
 - **Phép thử** (`choice_h2s_controls`, cùng một lượt chấm): người thật, `dat_v1`, `dat_v1` đổi chuyển động giữa hai câu khác video có độ dài gần bằng nhau, chỉ bộ vẽ, bộ vẽ + cổng theo độ chắc, bộ vẽ cũ, pilot A.
 - **Đọc kết quả.** Bản đổi câu ≤ 0,55: thước đọc nội dung, dùng được để so các hệ với nhau, luôn ghi kèm rằng cao hơn người thật không có nghĩa là ký tốt hơn người. Bản đổi câu > 0,65: bỏ thước này.
 
+**Sau chạy (28/12, 11:24; `outputs/caf_improve/logs/choice_h2s_controls.log`, `exit 0`; 223 nhóm, 1.634 clip, ngẫu nhiên 0,358).**
+
+| | MRR | đúng ngay lần đầu | kém `dat_v1` |
+|---|---|---|---|
+| người thật | 0,757 | 63,5 % | −0,178 [−0,208; −0,147] |
+| `dat_v1` | 0,935 | 88,8 % | |
+| **`dat_v1` đổi câu** | **0,368** | 15,2 % | −0,567 [−0,585; −0,550] |
+| chỉ bộ vẽ (`none`) | 0,814 | 69,8 % | −0,121 [−0,135; −0,107] |
+| chỉ bộ vẽ + cổng theo độ chắc | 0,832 | 72,6 % | −0,103 [−0,116; −0,090] |
+| bộ vẽ cũ `compact_told_x` | 0,840 | 73,6 % | −0,095 [−0,108; −0,082] |
+| pilot A | 0,854 | 75,9 % | −0,081 [−0,094; −0,067] |
+
+- **Kết luận:** đổi câu thì về đúng mức ngẫu nhiên, dù độ dài gần bằng nhau. Thước đọc nội dung, **dùng được để so các hệ trên How2Sign**. Cao hơn người thật nghĩa là ký từng từ theo dạng dễ đoán nhất, không phải ký tốt hơn người.
+- `dat_v1` hơn pilot A về nội dung ở How2Sign (+0,081) và thua về Hand (+0,301). Phiếu 1 vẫn ghi là trượt theo tiêu chí cũ. Phép đo người thật thứ hai ở [nhật ký `coupled_transport`](../../coupled_transport/docs/02_nhat_ky.md) cho thấy tiêu chí Hand đó không đo việc ký đúng trên How2Sign.
+- Phép vận chuyển góp phần lớn nội dung ở How2Sign (0,814 → 0,935, gồm cả cổng 0,7 và ngưỡng khuất tay). Bản mới không được làm mất phần này.
+
 ## Phiếu 2. Ngón tay: quyết định hay vận chuyển? `dat_v1_fingers` (viết 28/12, 01:42, trước khi có số nào của `dat_v1`)
 
 - **Trạng thái:** khám phá, một hạt giống, validation.

@@ -16,9 +16,9 @@ Trang bàn giao ngắn cho phiên SLP (Claude nhận lại từ agy tab 4 lúc 1
 
 ## Điểm tiếp quản
 
-**28/12/2026, 10:45 giờ Việt Nam. Nhánh `articulator-flow`.** Kiểm lại log trước khi nối việc.
+**28/12/2026, 11:24 giờ Việt Nam. Nhánh `articulator-flow`.** Kiểm lại log trước khi nối việc.
 - Runner: `chain.sh outputs/caf_improve/jobs.txt 40` (PID `2946445`, **không** khởi động bản thứ hai). Xem hàng đợi: `python docs/caf_sign_improve/audit/jobs.py show`.
-- Thứ tự đang chờ: học `draft53` CSL (đang chạy từ 10:38) → phiếu 5 (`choice_h2s_controls`) → chấm `draft53` CSL → **CT-1** `ct_s2` PHOENIX rồi CSL.
+- Thứ tự đang chờ: chấm `draft53` CSL (đã học xong 11:20) → **CT-1** `ct_s2` PHOENIX rồi CSL → phiếu 6 (`bt_csl_known`) → **CT-1b** (`ct_r_long` CSL, `ct_r_full` CSL, PHOENIX) → phiếu 7 (người đọc chung).
 - Chấm một lượt đã xong trên CPU: `outputs/dat/eval_run.sh <bộ> <thư mục lượt> <tên> [hệ khác]` (nội dung, FGD, ngón, phần thân, hai tay gặp nhau), rồi `docs/slp_redesign/audit/{compare,siclip}.py` qua `outputs/dat/cpu.sh`.
 - Đợt dọn 09:31 (người dùng yêu cầu ở phiên khác) xoá vài đầu vào dựng lại được. Đã dựng lại phần cần, chi tiết ở nhật ký dọn trong [02_nhat_ky.md](../../methods/decide_average_transport/docs/02_nhat_ky.md). Bộ nhớ đệm `v20/cache_caget` của PHOENIX và How2Sign **chưa** dựng lại (cần khi học lại `draft53`/`residual`).
 
@@ -30,7 +30,7 @@ Trang bàn giao ngắn cho phiên SLP (Claude nhận lại từ agy tab 4 lúc 1
 | SEEL (test in trong bài) | 4,45 / 6,19 | 5,48 / 7,36 | 5,62 / 8,88 |
 | `residual` (val) | 4,680 / 6,134 · 39,4/39,2 · 170/140 | 5,265 / 6,774 · 45,2/45,4 · 46/– | 6,333 / 8,926 · 0,684 · 212/226 |
 | Pilot A (`draft53`/`draft`, 0,7 Hz) | 4,566 / 6,473 · 38,5/38,6 · 53,8/43,0 | 5,335 / 7,042 · 45,9/46,2 · 12,7/10,4 (ownlen 0,959) | 6,208 / 9,364 · 0,854 · 46,1/49,0 (dài 0,991) |
-| **`dat_v1`** (`decide_average_transport`) | **4,662 / 6,416 · 47,4/47,2 · 54,3/43,5** | 5,390 / 7,037 · 43,0/42,9 · 20,9/17,8 | 6,193 / 9,664 · 0,935 (chờ phiếu 5) · 49,3/52,6 |
+| **`dat_v1`** (`decide_average_transport`) | **4,662 / 6,416 · 47,4/47,2 · 54,3/43,5** | 5,390 / 7,037 · 43,0/42,9 · 20,9/17,8 | 6,193 / 9,664 · 0,935 · 49,3/52,6 |
 | `dat_v1_fingers` (`shape=0`) | 4,661 / 6,435 · 46,3/46,4 · **44,6/34,2** | – (chuyển thẳng CT-1) | – |
 
 ### 2. Kết luận các phiếu DAT 1–4 (chi tiết ở `methods/decide_average_transport/docs/02_nhat_ky.md` & `03_ket_qua.md`)
@@ -52,7 +52,8 @@ Trang bàn giao ngắn cho phiên SLP (Claude nhận lại từ agy tab 4 lúc 1
 
 ### 4. Kế tiếp
 
-1. Phiếu 5: thước Uni-Sign trên How2Sign có đo nội dung không (đối chứng đổi câu). Chưa dùng số 0,935 trước đó.
+1. **Phiếu 5 đã chốt (11:24):** thước xếp hạng Uni-Sign trên How2Sign đọc nội dung (`dat_v1` 0,935, đổi câu 0,368, ngẫu nhiên 0,358, người thật 0,757, pilot A 0,854). Dùng được để so các hệ, không được kể là ký tốt hơn người.
+   Phiếu 6 (BLEU Uni-Sign trên CSL, có đối chứng, đã xếp hàng sau `ct_s2` CSL) và phiếu 7 (Uni-Sign tinh chỉnh làm người đọc chung ba bộ, mã đã thử, chưa xếp hàng) ở nhật ký `coupled_transport`.
 2. CT-1 theo tiêu chí viết trước, rồi bốn hàng tách yếu tố trên PHOENIX. Bỏ yếu tố không có ích trước khi học bản đủ.
-3. CT-2 trên ba bộ nếu CT-1 đạt. Đích Hand ≤ 9,20 của How2Sign khó: riêng bộ vẽ hiện là 9,387.
+3. CT-2 trên ba bộ nếu CT-1 đạt. Trên How2Sign, người thật thứ hai được Body 8,52 / Hand 10,61, tệ hơn mọi hệ: DTW ở đó không đo việc ký đúng, nên tiêu chí giữ đã chuyển sang nội dung + FGD (đích Hand ≤ 9,20 vẫn báo đạt/trượt). Xem nhật ký `coupled_transport`.
 4. Còn thiếu trước khi kết luận: ≥ 3 seed, ablation phải học lại (`told.*`, `renderer.draw`, `transport.told`), bảng ba bộ một công thức, chi phí, video ca khó, người biết ngôn ngữ ký hiệu. Muốn chấm test phải hỏi người dùng.

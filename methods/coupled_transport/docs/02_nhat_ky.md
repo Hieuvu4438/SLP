@@ -60,7 +60,7 @@ Cổng theo độ chắc trả gần như không giá ở Hand, trên cả ba b�
 
 **Ghi thêm trước khi có số (28/12, 11:00).** Bản dịch đã có từ trước, chấm lại bằng `known_content.py report csl` (validation): người thật 19,76 [18,4; 21,2]; SignNMFlow 12,07 [10,8; 13,3] = 61 %; V23 6,18 = 31 %; MaDiS 2,71 [2,2; 3,3] = 14 %. **How2Sign:** Uni-Sign gốc chỉ được 6,44 trên người thật qua cách chiếu của ta (bài kiểm toán 6,85). LaCRoS được 12,5 (đứng yên 0,10) vì *tinh chỉnh* Uni-Sign trên điểm khớp chiếu từ lưới, và học thêm một bản cho PHOENIX (19,0). Nếu phiếu 5 loại thước xếp hạng, việc kế tiếp cho How2Sign là tinh chỉnh bộ dịch như vậy trên tập train, kèm đủ các đối chứng ở trên, trước khi dùng nó để chọn mô hình.
 
-## Phiếu 7. Một người đọc chung cho ba bộ (viết 28/12, 11:13, trước khi có số của phiếu 5 và 6)
+## Phiếu 7. Một người đọc chung cho ba bộ (viết 28/12, 11:11, trước khi có số của phiếu 5 và 6)
 
 - **Thiếu gì.** Nội dung hiện đo bằng hai mạng đọc từ do nhánh này tự học (cần gloss của PHOENIX, CSL) và một thước xếp hạng cho How2Sign mà bản sinh vượt cả người thật (0,935 so với 0,757). Chưa có thước nào **chung một giao thức cho cả ba bộ** và do người khác thiết kế.
 - **Làm gì.** `docs/caf_sign_improve/audit/reader_tune.py`: Uni-Sign công khai, tinh chỉnh trên điểm khớp chiếu từ clip *train* (cách LaCRoS đã dùng). Lịch cố định (CSL 5 lượt, How2Sign 5, PHOENIX 15 lượt bắt đầu từ bản How2Sign), không chọn gì theo validation. Tiền xử lý khớp mã gốc tới 3e-7. Bộ dịch chỉ để *chấm*, không đưa vào method.
@@ -69,3 +69,24 @@ Cổng theo độ chắc trả gần như không giá ở Hand, trên cả ba b�
 - **Dùng để làm gì khi đạt.** Bảng chính: BLEU-4 và % người thật cho MaDiS, SignNMFlow, `residual`, pilot A, `dat_v1`, bản mới, cùng một người đọc. Bản mới phải không thấp hơn `dat_v1`, khoảng tin cậy 95 % không chứa 0 theo chiều xấu. Không so thẳng với số in trong LaCRoS/SeRV (khác người đọc, khác dữ liệu 3D).
 - **Đoán.** Người thật 10–13 / 20–23 / 15–19 (How2Sign / CSL / PHOENIX). How2Sign: các hệ hiện có 1–3, nghĩa là nội dung How2Sign còn rất yếu dù thước xếp hạng cho 0,93.
 - **Giá.** Khoảng 1,5–2 giờ GPU cho ba bộ. How2Sign trước, vì đó là chỗ thiếu thước nhất. Chạy sau CT-1.
+
+## 28/12, 11:16. Người thật thứ hai được bao nhiêu điểm DTW? (validation, trước khi có số của CT-1)
+
+Cùng câu, một người ký khác, chấm như một hệ thống; các hệ chấm trên đúng những clip đó (`outputs/dat/logs/twin_{csl,h2s}.log`). CSL: 560 clip. How2Sign: 429 clip, 211/218 cặp là hai người khác nhau ký cùng câu của cùng video gốc. PHOENIX chỉ có 5 câu chào lặp lại nên không đo được.
+
+| | CSL Body | CSL Hand | How2Sign Body | How2Sign Hand | độ dài CSL / H2S |
+|---|---|---|---|---|---|
+| **người thật khác** | 5,580 | **6,286** | **8,516** | **10,613** | 1,02 / 1,03 |
+| đứng yên ở tư thế trung bình của clip gốc | 5,063 | 7,997 | 3,729 | 7,734 | 1,00 |
+| `dat_v1` | 5,207 | 6,867 | 6,021 | 9,293 | 1,06 / 1,10 |
+| `dat_v1`, chỉ bộ vẽ | 5,122 | 6,703 | 5,970 | 9,026 | 1,06 / 1,10 |
+| pilot A, tự đoán độ dài | 5,148 | 6,863 | 6,027 | 8,934 | 1,04 / 1,03 |
+| `residual` | 5,097 | 6,608 | 6,329 | 8,631 | 1,03 |
+| MaDiS | 5,586 | 7,450 | 6,421 | 9,347 | 0,89 / 0,65 |
+| SignNMFlow | 5,535 | 7,175 | 7,345 | 10,537 | 0,96 / 1,03 |
+
+- **CSL Hand còn là thước có nghĩa:** người thật hơn mọi hệ (kém người thật 0,58 [0,42; 0,73] với `dat_v1`). Body thì không: mọi hệ của nhánh này đã gần clip gốc hơn cả một người ký đúng.
+- **How2Sign: cả Body lẫn Hand đều không đo việc ký đúng.** Người ký đúng câu đứng *cuối* bảng, đứng yên đứng đầu. Hạ Hand từ 9,4 xuống 9,2 ở đây nghĩa là co về trung bình nhiều hơn, không phải ký tốt hơn. Điều này mở rộng kết luận của [2612.41070](https://arxiv.org/abs/2612.41070) (họ chỉ có người ký thứ hai trên CSL). Bảng trong bài phải có hàng người thật và hàng đứng yên cho CSL và How2Sign.
+- **Kiểm tra lại How2Sign:** chỉ 26 % số cặp dài bằng nhau, nên phần lớn không bị cắt chung một mốc thời gian. Ở nhóm bằng nhau và khác nhau, ở câu ngắn, vừa và dài, người thật thứ hai đều có điểm tệ hơn `dat_v1` (`twin_len.log`: Hand 7,43 / 6,98; 11,76 / 10,13; 4,70 / 4,38; 9,24 / 8,37; 17,79 / 15,05). Chưa xem video gốc nên không loại trừ được vài cặp lệch ranh giới câu.
+
+**Sửa tiêu chí CT-2 cho How2Sign (viết trước khi có số CT-1/CT-2, lý do ở trên).** Cũ: Hand ≤ 9,20, Body ≤ 6,20, Uni-Sign MRR ≥ 0,83, FGD ≤ 48. Mới, để **quyết định giữ**: nội dung không thấp hơn `dat_v1` (thước xếp hạng Uni-Sign đã qua kiểm tra ở phiếu 5, cùng người đọc chung của phiếu 7 nếu thước đó được nhận; khoảng tin cậy 95 %), FGD ≤ 48, Hand ≤ 9,364 và Body ≤ 6,208 (mức pilot A, không được thua mốc cũ của chính nhánh). Đích Hand ≤ 9,20 vẫn được báo **đạt hay trượt** vì cần để đứng cạnh SEEL, nhưng không còn được dùng để bỏ một cơ chế làm ký rõ hơn. Tiêu chí PHOENIX và CSL giữ nguyên.
