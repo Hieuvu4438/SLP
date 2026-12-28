@@ -435,3 +435,13 @@ CT-1 đã bác tầng vận chuyển mới, nên cấu hình CT-2 ghi ở `01_th
 - **Trượt, vì phải đạt trên cả hai bộ.** Lệch nhịp là có thật (lớp thật đổi nhanh gấp đôi) nhưng sửa nó gần như không làm ngón nhanh lên. Cách hiểu (b) sai, đoán của tôi (+0,05 đến +0,10) sai.
 - Không giống "cùng đường cũ": hình tay giữ nguyên mà FGD giảm nhẹ. Nhưng mức lợi quá nhỏ để thêm một con số vào method. `shape_window` để mặc định 1, công thức `dat_v2` không đổi.
 - Lượt PHOENIX đang chạy dở thì để xong rồi ghi số, không đổi được quyết định. **Đóng chủ đề nhịp ngón tay.**
+
+**Phiếu 12, PHOENIX (18:10).** `dat_w7` so với `dat_v1`: tốc độ ngón 0,57 → 0,59, FGD 54,3 / 43,5 → 52,3 / 40,9, dấu −0,3 [−0,9; +0,4], Hand −0,013 [−0,018; −0,007], hình tay phải 19,3 → 18,8. Cũng trượt hai ngưỡng đầu. Đóng.
+
+## Phiếu 13. Trả lại ngưỡng cứng cho tay khuất? (viết 28/12, 18:10, trước khi có số của `dat_v2`)
+
+- **Quan sát.** Cột "ngón rõ" của `dat_v2` tụt 39,9 → 34,4. Đo lại đối chứng cũ `m_mixed_csl` (`dat_v1` chỉ bỏ ngưỡng, `crisp_mixed.log`): 39,9 → **33,2**. Vậy thủ phạm là `cut=null`, không phải học lâu.
+- **Thiếu sót của phiếu 4.** Khi loại ngưỡng, tôi chỉ xét Body, Hand, dấu; không xét ngón rõ. Trên PHOENIX lúc đó FGD cũng tăng 1,7. Kết luận "tương đương" vì thế chưa đủ cơ sở.
+- **Phép thử** (CPU, chỉ đổi lúc sinh): `dat_v2` CSL với `decode.cut=0,2`, so ghép cặp với `dat_v2`. Hạn chế: phép vận chuyển của `dat_v2` học trên cặp không ngưỡng.
+- **Quy tắc.** Trả lại `cut=0,2` cho cả ba bộ nếu ngón rõ tăng ≥ 4 điểm về phía người thật (40), và dấu ≥ −0,5, Body, Hand ≤ +0,02, FGD ≤ +1. Không đạt: giữ `null`.
+- **Đoán.** Đạt: ngón rõ 39–41, các cột khác trong ±0,3 điểm / 0,01.

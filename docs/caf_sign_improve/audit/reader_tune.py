@@ -147,9 +147,12 @@ def read(c, *names):
         if key in d:
             continue
         z = outputs(c, src or f"caf:{key}", sp)
-        assert len(z) == n, key
-        order, hyp = np.argsort([len(z[i]) for i in range(n)]), [None] * n
-        for s in range(0, n, 16):
+        have = sorted(z)
+        if len(have) < n:
+            print(f"{key}: {n - len(have)} clips are missing in its output and count as an empty translation", flush=True)
+        assert len(have) > 0.99 * n, key
+        order, hyp = [have[k] for k in np.argsort([len(z[i]) for i in have])], [""] * n
+        for s in range(0, len(order), 16):
             ids = order[s : s + 16]
             out = m.generate(m.encode(batch([clips(z[i]) for i in ids])), max_new_tokens=100, num_beams=4)
             for i, t in zip(ids, m.mt5_tokenizer.batch_decode(out, skip_special_tokens=True)):
