@@ -90,3 +90,21 @@ Cùng câu, một người ký khác, chấm như một hệ thống; các hệ 
 - **Kiểm tra lại How2Sign:** chỉ 26 % số cặp dài bằng nhau, nên phần lớn không bị cắt chung một mốc thời gian. Ở nhóm bằng nhau và khác nhau, ở câu ngắn, vừa và dài, người thật thứ hai đều có điểm tệ hơn `dat_v1` (`twin_len.log`: Hand 7,43 / 6,98; 11,76 / 10,13; 4,70 / 4,38; 9,24 / 8,37; 17,79 / 15,05). Chưa xem video gốc nên không loại trừ được vài cặp lệch ranh giới câu.
 
 **Sửa tiêu chí CT-2 cho How2Sign (viết trước khi có số CT-1/CT-2, lý do ở trên).** Cũ: Hand ≤ 9,20, Body ≤ 6,20, Uni-Sign MRR ≥ 0,83, FGD ≤ 48. Mới, để **quyết định giữ**: nội dung không thấp hơn `dat_v1` (thước xếp hạng Uni-Sign đã qua kiểm tra ở phiếu 5, cùng người đọc chung của phiếu 7 nếu thước đó được nhận; khoảng tin cậy 95 %), FGD ≤ 48, Hand ≤ 9,364 và Body ≤ 6,208 (mức pilot A, không được thua mốc cũ của chính nhánh). Đích Hand ≤ 9,20 vẫn được báo **đạt hay trượt** vì cần để đứng cạnh SEEL, nhưng không còn được dùng để bỏ một cơ chế làm ký rõ hơn. Tiêu chí PHOENIX và CSL giữ nguyên.
+
+## 28/12, 11:30. Hai mạng đọc từ của nhánh có đọc nội dung không? Có
+
+Kiểm bằng tín hiệu đã biết nội dung, validation, `known_scores.py` (`outputs/dat/logs/known_scores_{csl,phoenix}.log`). Phần trăm ký hiệu đọc được, giám khảo / mạng đọc:
+
+| | CSL | PHOENIX | CSL Body / Hand | PHOENIX Body / Hand |
+|---|---|---|---|---|
+| người thật | 71,5 / 71,5 | 69,8 / 67,8 | 0 | 0 |
+| người ký khác, cùng câu | 70,4 / 70,4 (560 clip) | (chỉ 15 clip) | 5,580 / 6,286 | |
+| 25 % biên độ | 0,5 / 0,8 | 5,0 / 4,9 | 3,981 / 6,437 | 2,873 / 4,987 |
+| đứng yên, tư thế trung bình clip gốc | 0,1 / 0,2 | 0,3 / 0,3 | 5,281 / 8,346 | 3,813 / 6,441 |
+| câu sai, người thật | 1,3 / 1,3 | 3,2 / 3,1 | 8,051 / 10,409 | 6,481 / 8,605 |
+| `dat_v1` đổi câu | 1,7 / 1,6 | 3,1 / 3,2 | 7,152 / 10,039 | 5,919 / 8,268 |
+| **`dat_v1`** | **43,0 / 42,9** | **47,4 / 47,2** | 5,389 / 7,037 | 4,661 / 6,416 |
+
+- Thước nội dung của CSL và PHOENIX đứng vững: người ký khác được 98 % mức người thật, mọi tín hiệu không nội dung nằm sát 0.
+- `dat_v1` ở mức 60 % người thật trên CSL và 68 % trên PHOENIX. Đây là khoảng cách thật còn lại, và phải nêu trong bài.
+- DTW lại bị đánh lừa: clip gốc thu còn 25 % biên độ, không đọc được gì, vẫn hơn `dat_v1` ở cả Body lẫn Hand trên hai bộ.
