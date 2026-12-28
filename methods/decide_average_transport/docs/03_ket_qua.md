@@ -152,3 +152,26 @@ Xếp hạng câu bằng Uni-Sign (MRR, người thật 0,757): MaDiS 0,481 · S
 - FGD: SignNMFlow tốt hơn ở PHOENIX (51,2 so với 54,3) và CSL (13,4 so với 20,9); MaDiS tốt hơn ở How2Sign (37,1 so với 49,3). **Đây là điểm yếu còn lại rõ nhất của `dat_v1`.**
 - So với pilot A, `dat_v1` chỉ hơn rõ trên PHOENIX (nội dung) và How2Sign (xếp hạng câu); thua ở CSL.
 - **DTW không đo nội dung:** bản sao 25 % biên độ thắng mọi hệ ở Body và Hand trên cả ba bộ; đứng yên thắng Body trên PHOENIX và How2Sign. FGD cũng không: clip thật của một câu *khác* được 2,8–7,5. Phải đọc cả ba loại cột cùng nhau.
+
+### 7.1 `dat_v1` trừ từng hệ, ghép cặp theo clip (28/12, 17:00, 1 hạt giống)
+
+`docs/slp_redesign/audit/final_pairs.py` (rút lại theo câu, khoảng 95 %), BLEU từ `bt_pairs.py`. Body, Hand âm là `dat_v1` tốt hơn; dấu, BLEU dương là tốt hơn.
+
+| | trừ | Body | Hand | dấu đọc được | BLEU-4 người dịch ngoài |
+|---|---|---|---|---|---|
+| PHOENIX | `residual` | −0,019 [−0,056; +0,019] | **+0,282** [+0,231; +0,335] | +8,0 [+6,6; +9,3] | chưa có |
+| | pilot A | +0,096 [+0,060; +0,131] | −0,057 [−0,113; −0,001] | +8,8 [+7,4; +10,1] | chưa có |
+| | SignNMFlow | −0,511 [−0,583; −0,441] | −0,563 [−0,654; −0,472] | +23,3 [+21,6; +25,1] | chưa có |
+| | MaDiS | −0,525 [−0,591; −0,460] | −0,526 [−0,609; −0,444] | +29,7 [+27,7; +31,7] | chưa có |
+| CSL | `residual` | **+0,124** [+0,088; +0,160] | **+0,263** [+0,218; +0,309] | **−2,2** [−3,0; −1,5] | +2,6 [+1,5; +3,8] |
+| | pilot A | **+0,130** [+0,097; +0,164] | **+0,092** [+0,049; +0,135] | **−2,6** [−3,3; −1,8] | +0,6 [−0,4; +1,5] |
+| | SignNMFlow | −0,330 [−0,403; −0,260] | −0,343 [−0,433; −0,255] | +9,7 [+8,4; +11,0] | +9,4 [+8,1; +10,8] |
+| | MaDiS | −0,391 [−0,462; −0,323] | −0,613 [−0,704; −0,525] | +28,2 [+26,7; +29,6] | – |
+| How2Sign | `residual` | −0,141 [−0,196; −0,084] | **+0,739** [+0,682; +0,796] | – | +6,6 [+6,1; +7,2] |
+| | pilot A | −0,016 [−0,058; +0,024] | **+0,301** [+0,253; +0,347] | – | +4,4 [+3,9; +5,0] |
+| | SignNMFlow | −1,307 [−1,406; −1,208] | −1,186 [−1,298; −1,075] | – | +7,0 [+6,5; +7,6] |
+| | MaDiS | −0,441 [−0,527; −0,359] | +0,013 [−0,089; +0,112] | – | chưa có |
+
+- **So với `residual`:** hơn về nội dung trên PHOENIX và How2Sign; trên CSL hai thước nội dung **trái chiều**, chưa kết luận được. FGD thấp hơn trên cả ba bộ (54 / 21 / 49 so với 170 / 46 / 212). **Hand kém hơn trên cả ba bộ**, Body kém hơn ở CSL, hoà ở PHOENIX.
+- **So với SignNMFlow:** hơn mọi cột ở cả ba bộ, trừ FGD PHOENIX và CSL.
+- **So với MaDiS:** hơn mọi cột, trừ Hand How2Sign (hoà; clip MaDiS chỉ dài 63 %) và FGD How2Sign.
