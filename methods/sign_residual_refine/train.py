@@ -186,7 +186,8 @@ def train_network(a: argparse.Namespace) -> Path:
             need = (1 - 0.5 * t) * w * mine[:, None]
             L["aligned"] = (a.aligned_weight if roll else 1.0) * (((x1 - y).square() * part).mean(-1) * need).sum() / need.sum().clamp_min(1)
             if roll:
-                z = net.generate(text, text_mask, lang, tm, fresh(src_roll), anchor_roll, feel, src_roll if corrects else None)
+                many = None if flow else int(rng.integers(1, net.steps + 1))
+                z = net.generate(text, text_mask, lang, tm, fresh(src_roll), anchor_roll, feel, src_roll if corrects else None, many)
                 st, gt = decode_state(codec, scale, fk, z, tm, half), unpack_chereme_state(s3)
                 o = chereme_bound_soft_dtw_divergence(st, gt, half, **dtw)
                 L["dtw"] = o["soft_dtw"] + 0.25 * o["dynamics"]

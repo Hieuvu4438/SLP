@@ -18,6 +18,10 @@ Mỗi phiếu được viết và commit trước khi có số. Tiêu chí khôn
 | `refine` | luôn là mẫu; chỉ biết đang ở lượt thứ mấy | 6 | có |
 | `once` | mẫu | 1 | không |
 
+**Sửa trước khi có số (28/12, 22 giờ 35).** Lượt `refine` đầu tiên bị dừng ở phút thứ nhất vì lỗi thiết kế: các lượt mạng nối với nhau chỉ qua thân 3D, mà thân 3D không mang gradient, nên năm lượt đầu không được dạy gì ở pha 2. Trong flow thì gradient đi qua trạng thái ODE. Cách sửa theo cơ chế recycling của AlphaFold 2: mỗi batch chạy ngẫu nhiên 1 đến 6 lượt, loss đặt ở lượt cuối, nên lượt nào cũng được dạy. Số bước giữ nguyên; thời gian mỗi bước giảm và sẽ được báo.
+
+**Bổ sung cách đọc `once` (cùng lúc).** Nếu `once` ngoài biên nhưng kém không quá 0,10 Hand, phiếu sau so nó với bản tốt nhất ở *cùng thời gian GPU*, vì nó rẻ hơn nhiều khi train.
+
 V23 được học bằng flow, nên `flow` có lợi thế xuất phát. Kết luận chỉ nói về giai đoạn sau V23.
 
 **Chạy.** CSL trước. Đối chứng hạt giống 0 dùng lại mốc đã có (5,3540 / 6,8786; mã đã kiểm là trùng). Học mới: `refine` hạt 0, `once` hạt 0, `flow` hạt 1 để biết nhiễu của hạt giống trên CSL (chưa từng đo). Khoảng 3 giờ GPU.

@@ -59,6 +59,18 @@ def test_a_regression_sees_only_the_prototypes_and_the_body_of_its_last_estimate
     assert seen[0][2] is None and all(b is not None for _, _, b in seen[1:]) and not out[1, 9:].any()
 
 
+def test_a_regression_learns_from_the_last_pass_and_can_stop_early():
+    torch.manual_seed(0)
+    net = SignNetwork(9, estimator="refine", steps=4, qwen_config=TINY, phases=6).eval()
+    text, mask, lang, tok = batch()
+    base = torch.randn(2, 12, 128) * tok[..., None]
+    with_gradient, estimate = [], net.estimate
+    net.estimate = lambda *q: with_gradient.append(torch.is_grad_enabled()) or estimate(*q)
+    out = net.generate(text, mask, lang, tok, base, None, feel, base, 3)
+    assert with_gradient == [False, False, True] and out.requires_grad
+    assert not torch.allclose(out, net.generate(text, mask, lang, tok, base, None, feel, base))
+
+
 def test_padding_does_not_matter_and_a_new_network_returns_the_prototypes():
     torch.manual_seed(0)
     net = SignNetwork(9, estimator="refine", steps=3, qwen_config=TINY, phases=6).eval()

@@ -39,9 +39,9 @@ class Generator:
         self.feel = make_proprio_feedback_fn(self.codec, self.scale, self.fk)
 
     @torch.no_grad()
-    def __call__(self, inputs: list[dict], plans: list[list[str]], frames: list[int] | None = None, batch: int = 32, stretch: float = 1.0, steps: int | None = None) -> list[np.ndarray]:
+    def __call__(self, inputs: list[dict], plans: list[list[str]], frames: list[int] | None = None, batch: int = 32, stretch: float = 1.0, passes: int | None = None) -> list[np.ndarray]:
         """plans: signs per sentence; stretch: factor on the clip lengths that the network tells, not on given `frames` (diagnosis only);
-        steps: passes of `refine`, if other than in training; 0 = the prototypes as laid out"""
+        passes: stop `refine` after so many; 0 = the prototypes as laid out"""
         out: list = [None] * len(inputs)
         for s in range(0, len(inputs), batch):
             ids = list(range(s, min(s + batch, len(inputs))))
@@ -63,7 +63,7 @@ class Generator:
                         z.append(sample_smooth_gp_noise((1, k, self.net.latent_dim), device=self.dev, ell=self.net.gp_ell, generator=g)[0])
                     z = pad_sequence(z, batch_first=True)
                     start = z if src is None else src + self.spread * z
-                y = src if steps == 0 else self.net.generate(text, mask, lang, tm, start, anchor, self.feel, src if self.residual else None, steps)
+                y = src if passes == 0 else self.net.generate(text, mask, lang, tm, start, anchor, self.feel, src if self.residual else None, passes)
                 x = self.codec.decode(self.scale.inverse(y, tm), tm, self.fk).pose_133.float().cpu().numpy()
             for i, q, k in zip(ids, x, n.tolist()):
                 out[i] = q[: 4 * k].copy()

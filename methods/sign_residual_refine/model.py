@@ -6,7 +6,8 @@ What differs is `ESTIMATORS`, how the clean latent is then found:
 
   flow     the reported method: noise around the prototypes, six coarse-to-fine steps of an ODE, trained by flow matching
   refine   no noise, no ODE state, no clock per token: the network sees the prototypes and the 3D body of its last estimate, and corrects
-           the prototypes again; trained by regression
+           the prototypes again; trained by regression. The passes are joined by the body alone, which carries no gradient, so training runs
+           a random number of them and learns from the last one, as in the recycling of AlphaFold 2
   once     the first pass of `refine` alone
 """
 
@@ -159,20 +160,23 @@ class SignNetwork(nn.Module):
         out = self.out_head(self.out_norm(h) * (1 + scale) + shift)
         return (out if base is None else base + out) * w
 
-    def generate(self, text: Tensor, text_mask: Tensor, lang: Tensor, tok: Tensor, start: Tensor, anchor: Tensor | None = None, feel: Callable[[Tensor, Tensor], Tensor] | None = None, base: Tensor | None = None, steps: int | None = None) -> Tensor:
+    def generate(self, text: Tensor, text_mask: Tensor, lang: Tensor, tok: Tensor, start: Tensor, anchor: Tensor | None = None, feel: Callable[[Tensor, Tensor], Tensor] | None = None, base: Tensor | None = None, passes: int | None = None) -> Tensor:
         """all passes; start = where the flow starts, for the other estimators the prototypes themselves.
-        feel(x1, tok) = 3D state of an estimate, shown to the next pass"""
+        feel(x1, tok) = 3D state of an estimate, shown to the next pass; passes: stop after so many (not for the flow).
+        Without a flow only the last pass has a gradient"""
         n, w = tok.shape[1], tok.float()[..., None]
-        flow, steps = self.estimator == "flow", steps or self.steps
+        flow, steps = self.estimator == "flow", self.steps
+        last = steps if flow else min(passes or steps, steps)
         if flow:
             clock = torch.tensor(STAGGERED_SCHEDULE_6, device=tok.device)[:, token_scale_ids(n, tok.device).expand(len(tok), -1)]
         else:  # the clock only says which pass this is
             clock = (torch.arange(steps + 1, device=tok.device) / steps)[:, None, None].expand(-1, len(tok), n)
         y, body = start.float() * w, None
-        for k in range(steps):
+        for k in range(last):
             t, u = clock[k], clock[k + 1]
-            x1 = self.estimate(text, text_mask, lang, y, t, tok, anchor, body, base)
-            if k == steps - 1:
+            with torch.set_grad_enabled(torch.is_grad_enabled() and (flow or k == last - 1)):
+                x1 = self.estimate(text, text_mask, lang, y, t, tok, anchor, body, base)
+            if k == last - 1:
                 return x1 * w
             if feel is not None:
                 body = feel(x1, tok)
