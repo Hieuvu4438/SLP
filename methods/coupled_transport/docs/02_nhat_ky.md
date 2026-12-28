@@ -20,3 +20,31 @@ Thiết kế và tiêu chí: [01_thiet_ke.md](01_thiet_ke.md). Mọi số là va
 | `ct_s2_white` | `noise_smooth=0`, `start=0,2` | nhiễu mượt |
 
 Giữ một yếu tố khi bỏ nó làm xấu ít nhất một trong: FGD ≥ 3 điểm (cả hai bộ đọc cùng chiều), nội dung ≥ 1 điểm với khoảng tin cậy không chứa 0, Hand ≥ 0,03 với khoảng tin cậy không chứa 0. Không thì bỏ.
+
+## 28/12, 10:50. Hai phép đo CPU trước CT-1
+
+**Cổng hình tay khi chưa vận chuyển** (bộ vẽ `dat_v1`, cùng độ dài, `outputs/dat/logs/gates_*.log`; nội dung: giám khảo / mạng đọc):
+
+| | PHOENIX Hand · nội dung | CSL Hand · nội dung | How2Sign Hand |
+|---|---|---|---|
+| không dính (`none`) | 6,260 · 45,9 / 45,4 | 6,887 · 42,1 / 41,9 | 9,387 |
+| dính cố định 0,7 (`const`) | 6,281 · 45,8 / 45,7 | 6,920 · 41,9 / 41,7 | 9,508 |
+| theo độ chắc (`entropy`) | 6,264 · 46,4 / 45,9 | 6,903 · 42,1 / 41,6 | 9,415 |
+
+Cổng theo độ chắc trả gần như không giá ở Hand, trên cả ba bộ. Nó chưa cho thấy lợi về nội dung khi chưa vận chuyển: PHOENIX +0,5 / +0,4, CSL 0 / −0,3, chưa có khoảng tin cậy. Độ chắc trung vị (1 − H/log 64): CSL 0,36, PHOENIX 0,20, How2Sign 0,15.
+
+**Trần của người thật, CSL** (`parts_other_signer.log`): hai người ký cùng một câu lệch hướng lòng bàn tay 45° / 42° và trùng hình tay 33 % (tay phải). `dat_v1` là 52° / 49° và 25 %. Phần còn lấy lại được ở lòng bàn tay là khoảng 7°, không phải 52°.
+
+## Phiếu CT-1b. Bộ vẽ: học lâu hơn hay kiến trúc khác? (viết 28/12, 10:50, trước khi có số của CT-1)
+
+- **Câu hỏi.** CT-2 đổi bộ vẽ bốn thứ một lúc (28 lượt thay cho 14, trung bình trọng số 25 % cuối, 6D, đầu tách khớp có loss lòng bàn tay và trọng số tay 8). Cần biết phần nào đáng giữ trước khi trả khoảng 8 giờ GPU cho ba bộ.
+- **Hai cách hiểu.** (a) CSL và How2Sign chỉ thiếu lượt học. (b) Cách biểu diễn và đầu ra mới là chỗ nghẽn.
+- **Lượt chạy** (chỉ bộ vẽ, `transport=null`, `decode.gate=none`, hạt giống 0; mốc là hàng `none` ở bảng trên, cùng cách sinh):
+  1. `ct_r_long`, CSL: bộ vẽ cũ (`repr=aa`, đầu phẳng, `palm=0`, trọng số tay 5) với 28 lượt và trung bình 25 %.
+  2. `ct_r_full`, CSL: mặc định của CT-2.
+  3. `ct_r_full`, PHOENIX: mặc định của CT-2. PHOENIX vốn đã học 36 lượt nên hàng này gần như chỉ đổi kiến trúc.
+- **Đoán của tôi.** `long`: nội dung +0,5 đến +1,5, Hand ±0,03. `full` so với `long`: lòng bàn tay −1°, Hand −0,02 đến −0,06, nội dung ±0,5.
+- **Quy tắc** (so ghép cặp, khoảng tin cậy 95 %):
+  - Giữ 28 lượt nếu `long` hơn mốc: nội dung ≥ +1,0 hoặc Hand ≤ −0,03, khoảng tin cậy không chứa 0, và cột kia không xấu đi quá 0,5 điểm / 0,02.
+  - Giữ kiến trúc mới nếu `full` hơn `long` trên CSL **và** hơn mốc trên PHOENIX theo cùng ngưỡng. Chỉ hơn ở một bộ: thêm một hạt giống trước khi quyết định. Không hơn: bỏ cả gói, CT-2 dùng bộ vẽ cũ.
+- **Giá.** Khoảng 70 + 80 + 40 phút GPU. Lượt được chọn nối tiếp được bằng `init_renderer`, không học lại bộ vẽ.

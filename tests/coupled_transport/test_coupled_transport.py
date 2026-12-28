@@ -203,3 +203,15 @@ def test_end_to_end_fit_predict_save_and_no_dup_on_decode(env):
     assert len(st2.predict(val.inputs)) == 3
     st2.save()
     assert (st2.ctx.ckpt_dir / "model.pt").exists() and not (st2.ctx.ckpt_dir / "folds.pt").exists()
+
+    # A renderer-only run can be continued: it learns the folds, works the prices out again on unseen clips and keeps both
+    alone = make(transport=None)
+    alone.fit(train, val)
+    alone.save()
+    assert not (alone.ctx.ckpt_dir / "folds.pt").exists()
+    on = make(init_renderer=str(alone.ctx.run_dir.relative_to(M.PROJECT_ROOT)))
+    on.fit(train, val)
+    assert len(on.folds) == 2 and on.transport is not None and not torch.equal(on.law["price"], alone.law["price"])
+    assert all(torch.equal(a, b) for a, b in zip(on.renderer.state_dict().values(), alone.renderer.state_dict().values()))
+    on.save()
+    assert (on.ctx.ckpt_dir / "folds.pt").exists()

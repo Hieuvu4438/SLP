@@ -43,6 +43,7 @@ class Method(BaseMethod):
     codec: PoseCodec | None = None
     law: dict[str, Tensor] = {}
     folds: list[Renderer] = []
+    own_folds: bool = False
 
     def _setup(self, corpus: str) -> None:
         hp = self.hparams
@@ -94,7 +95,7 @@ class Method(BaseMethod):
             self.load(PROJECT_ROOT / hp["trained"] / "checkpoints")
             self.log(f"networks of {hp['trained']}")
         elif hp["init_renderer"]:
-            self._load_renderer_only(PROJECT_ROOT / hp["init_renderer"] / "checkpoints")
+            self.load(PROJECT_ROOT / hp["init_renderer"] / "checkpoints", only_renderer=True)
             self.log(f"frozen renderer + folds of {hp['init_renderer']}")
         else:
             self._setup(corpus)
@@ -259,6 +260,7 @@ class Method(BaseMethod):
         part = self._parts(clips, np.random.default_rng(self.ctx.seed + 1))
         for k in range(folds):
             self.folds = [*self.folds, self._train_renderer(clips, clips.keep[part != k], 1 - 1 / folds, f"fold{k + 1}")]
+        self.own_folds, self.law = True, {}  # prices are worked out on clips the network has not seen: again, now that this is possible
 
     @torch.no_grad()
     def _law(self, clips: Clips, nets: list[tuple[Renderer, np.ndarray]], size: int = 3000) -> None:
@@ -459,33 +461,11 @@ class Method(BaseMethod):
             ),
             self.ctx.ckpt_dir / "model.pt",
         )
-        # Only save folds.pt if we trained them fresh (never duplicate folds.pt when initialized from another run).
-        if self.folds and not self.hparams["init_renderer"] and not self.hparams["trained"]:
+        if self.own_folds:  # those of another run stay there
             torch.save([net.state_dict() for net in self.folds], self.ctx.ckpt_dir / "folds.pt")
 
-    def _load_renderer_only(self, ckpt_dir: Path) -> None:
-        """Load frozen renderer + OOF folds from a compatible checkpoint to isolate Stage-2 transport."""
-        own = ckpt_dir / self.cfg["data"]["source"]
-        ckpt_dir = own if own.exists() else ckpt_dir
-        d = torch.load(ckpt_dir / "model.pt", map_location="cpu", weights_only=False)
-        rcfg = d.get("renderer_cfg", dict(repr="aa", factored_head=False))
-        self.hparams["renderer"]["repr"] = rcfg["repr"]
-        self.hparams["renderer"]["factored_head"] = rcfg["factored_head"]
-        self._setup(d["corpus"])
-        self.vocab, self.signers, self.share, self.levels, self.length = d["vocab"], d["signers"], d["share"], d["levels"], ClipLength()
-        self.law = {k: v.to(self.dev) for k, v in d["law"].items()}
-        vars(self.length).update(d["length"])
-        self.shapes = HandShapes(self._joints, state=d["shapes"], device=self.dev)
-        self.renderer = self._network().eval().requires_grad_(False)
-        self.renderer.load_state_dict(d["renderer"])
-        if (ckpt_dir / "folds.pt").exists():
-            self.folds = []
-            for w in torch.load(ckpt_dir / "folds.pt", map_location="cpu"):
-                net = self._network().eval().requires_grad_(False)
-                net.load_state_dict(w)
-                self.folds.append(net)
-
-    def load(self, ckpt_dir) -> None:
+    def load(self, ckpt_dir, only_renderer: bool = False) -> None:
+        """a finished run. only_renderer: its renderer and the renderers of the folds, to learn another transport for them"""
         ckpt_dir = Path(ckpt_dir)
         ref = ckpt_dir / "checkpoint_ref.txt"
         if ref.exists() and not (ckpt_dir / "model.pt").exists():
@@ -493,22 +473,21 @@ class Method(BaseMethod):
         own = ckpt_dir / self.cfg["data"]["source"]
         ckpt_dir = own if own.exists() else ckpt_dir
         d = torch.load(ckpt_dir / "model.pt", map_location="cpu", weights_only=False)
-        rcfg = d.get("renderer_cfg", dict(repr="aa", factored_head=False))
-        self.hparams["renderer"]["repr"] = rcfg["repr"]
-        self.hparams["renderer"]["factored_head"] = rcfg["factored_head"]
+        self.hparams["renderer"] |= d.get("renderer_cfg", dict(repr="aa", factored_head=False))
         self._setup(d["corpus"])
         self.vocab, self.signers, self.share, self.levels, self.length = d["vocab"], d["signers"], d["share"], d["levels"], ClipLength()
         self.law = {k: v.to(self.dev) for k, v in d["law"].items()}
         vars(self.length).update(d["length"])
         self.shapes = HandShapes(self._joints, state=d["shapes"], device=self.dev)
-        self.renderer = self._network().eval().requires_grad_(False)
-        self.renderer.load_state_dict(d["renderer"])
-        if d["transport"]:
+
+        def frozen(weights: dict) -> Renderer:
+            net = self._network().eval().requires_grad_(False)
+            net.load_state_dict(weights)
+            return net
+
+        self.renderer = frozen(d["renderer"])
+        if d["transport"] and not only_renderer:
             self.transport, self.sigma = self._new_transport().eval().requires_grad_(False), d["sigma"].to(self.dev)
             self.transport.load_state_dict(d["transport"])
-        if self.hparams["again"] and (ckpt_dir / "folds.pt").exists():
-            self.folds = []
-            for w in torch.load(ckpt_dir / "folds.pt", map_location="cpu"):
-                net = self._network().eval().requires_grad_(False)
-                net.load_state_dict(w)
-                self.folds.append(net)
+        if (only_renderer or self.hparams["again"]) and (ckpt_dir / "folds.pt").exists():
+            self.folds = [frozen(w) for w in torch.load(ckpt_dir / "folds.pt", map_location="cpu")]
