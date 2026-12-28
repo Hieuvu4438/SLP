@@ -18,11 +18,12 @@
 - Đã dựng lại cache latent train/val PHOENIX và How2Sign (`v20/cache_caget`), log `outputs/residual/logs/cache_phoenix_how2sign.log` kết thúc 22 giờ 07 ngày 28/12, `exit 0`.
 - Mốc phát triển (val, tự sinh độ dài): PHOENIX 4,6604 / 6,1080; CSL 5,3540 / 6,8786; How2Sign 6,3792 / 8,9687. Bảng cố định theo V23 chỉ để chẩn đoán.
 - **Folder phát triển:** [`methods/sign_residual_refine`](../../methods/sign_residual_refine/README.md) (28/12, commit 59790e1). Flow của mã mới học trùng từng bit với bản chốt. [Bảng quyết định từng khối](../../methods/sign_residual_refine/docs/01_bang_module.md), [nhật ký và phiếu](../../methods/sign_residual_refine/docs/02_nhat_ky.md).
-- **Phiếu 1, flow matching hay hồi quy lặp (28–29/12): hai bộ trả lời ngược nhau, chưa bỏ được flow.** Đều là một hạt giống, học lại, độ dài tự đoán, ghép cặp với `flow` cùng hạt.
-  - CSL hạt 0: ngang ở mọi cột (Body −0,006 [−0,033; 0,020], Hand +0,016 [−0,016; 0,049]). Một lượt mạng kém `refine` +0,059 Hand; lượt 3 đến 6 không thêm gì.
-  - PHOENIX hạt 1: hồi quy **kém** (Body +0,052, Hand +0,079 [0,021; 0,137], nội dung −2,8 điểm, FGD 238 so với 146, biên độ tay phải 0,63 so với 0,80). Quyết định "bỏ flow" ghi lúc 23 giờ 35 vì vậy bị rút lại.
-- **Đang chạy, phiếu 2 và 1b** (PHOENIX hạt 1, lịch 5 + 3 lượt dữ liệu): `t2_schedule` (hồi quy), `t1b_flow`, `t1b_jitter` (hồi quy + nhiễu lúc train). Hỏi: flow giúp PHOENIX vì mạng học quá lâu, hay vì nhiễu có ích. Đã bỏ cách chọn mốc bằng clip train để riêng, vì V23 đã học các clip đó.
-- **Quyết định kế tiếp:** chọn bộ ước lượng và công thức train làm nền chung. How2Sign của phiếu 2 chờ ở `outputs/residual/held.jsonl`. Sau đó mới tới phiếu 3: mạng tự viết dáng ký hiệu và được báo từ nào thật sự được ký.
+- **Quyết định 1 (29/12, 1 giờ 20): giữ flow matching, câu hỏi đóng.** PHOENIX hạt 1, cùng lịch: hồi quy lặp kém `flow` 0,283 / 0,444; thêm nhiễu lúc train thì còn kém 0,060 / 0,183 và 3,2 điểm nội dung. Nhiễu lúc train là phần lợi lớn nhất. CSL hạt 0, lịch cũ: hai cách ngang nhau. Bản ghi "bỏ flow" lúc 23 giờ 35 đã rút.
+- **Phiếu 2, công thức train (tuning, không phải đóng góp): đạt trên PHOENIX.** 5 + 3 lượt dữ liệu thay cho 3.000 + 1.200 bước, batch pha 2 là 24: 4,724 / 6,221 → **4,656 / 6,099** (hạt 1; −0,068 [−0,105; −0,031], −0,122 [−0,169; −0,077]), nội dung +1,0, độ dài 0,995.
+- **Lưu ý khi chấm:** bộ đọc nội dung cho điểm dao động nhanh. Dùng `methods/sign_residual_refine/audit/tremor.py` trước khi tin một mức tăng nội dung.
+- **Đang chạy:** `t2_flow_how2sign_s0` (từ 1 giờ 15, khoảng 2 giờ), so với 6,379 / 8,969.
+- **Dọn ổ 29/12:** 5,19 GiB, `outputs/residual/removed.jsonl`. Trống 122 GiB.
+- **Quyết định kế tiếp:** công thức mới có thành nền cho cả ba bộ không. Sau đó phiếu 3 (đã viết): mạng tự viết dáng ký hiệu và được báo từ nào thật sự được ký.
 
 ## Lưu trữ
 

@@ -143,3 +143,49 @@ Kết quả CSL **không** lặp lại. Quyết định "bỏ flow" ở trên ch
 - Ở cùng biên độ cổ tay, `flow` lịch cũ còn hơn `refine` lịch cũ nhiều hơn: +0,108 / +0,102 thay vì +0,052 / +0,079. Lợi thế không đến từ việc cử động rộng hơn.
 
 Đang chạy `t1b_jitter` để trả lời (b2).
+
+**Kết quả `t1b_jitter` và quyết định phiếu 1 + 1b (29/12, 1 giờ 16).** `outputs/runs/t1b_jitter/…/seed1_*`.
+
+| PHOENIX hạt 1, lịch 5 + 3 lượt | Body | Hand | Nội dung | sau khi làm mượt | FGD | Rung cổ tay / đầu ngón |
+|---|---:|---:|---:|---:|---:|---:|
+| `refine` | 4,939 | 6,544 | 39,5 / 38,7 | 35,4 / 35,1 | 194 / 166 | 1,07 / 1,04 |
+| `refine` + nhiễu lúc train | 4,716 | 6,282 | 35,4 / 35,9 | 33,9 / 34,7 | 150 / 127 | 0,41 / 0,38 |
+| **`flow`** | **4,656** | **6,099** | **38,6 / 39,3** | **37,1 / 38,0** | 152 / 126 | 0,46 / 0,37 |
+| nhiễu giúp hồi quy | −0,223 [−0,282; −0,164] | −0,261 [−0,326; −0,192] | | | | |
+| `flow` hơn hồi quy + nhiễu | −0,060 [−0,100; −0,020] | −0,183 [−0,232; −0,137] | +3,2 [2,0; 4,5] | | | |
+
+**Quyết định: giữ flow matching. Câu hỏi flow đóng ở đây.**
+
+- *Flow giúp bằng hai phần.* Nhiễu lúc train chiếm phần lớn: khoảng 80 % ở Body, 60 % ở Hand, và chữa hẳn chứng rung. Phần còn lại, chủ yếu ở bàn tay và nội dung, đến từ trạng thái trộn dần và lịch từ thô đến mịn.
+- *Trái với Much Ado About Noising ở một điểm:* ở đó hồi quy có nhiễu và tính lặp ngang flow. Ở đây còn kém 0,18 Hand.
+- *Giới hạn.* PHOENIX, một hạt giống. Trên CSL với lịch cũ hai cách ngang nhau. `refine` có 2 lượt mạng, `flow` có 6. V23 đã học trước bằng flow, có thể lợi cho flow. Bảng chính cần thêm hạt giống và CSL.
+
+**Phiếu 2, lượt còn lại:** How2Sign hạt 0, `flow`, 5 + 3 lượt (4.834 + 3.867 bước, khoảng 2 giờ), so với mốc 6,379 / 8,969. Tiêu chí như đã viết. Trọng số: cuối cùng, trung bình.
+
+Dọn ổ sau quyết định: 6 tệp trọng số (`once`, bốn bản `refine`, một bản chạy thử), 5,19 GiB, danh mục có mã băm ở `outputs/residual/removed.jsonl`. Dự đoán, cấu hình, mã và số liệu của mọi lượt còn nguyên.
+
+## Phiếu 3. Mạng tự viết dáng ký hiệu và được báo từ nào thật sự được ký (viết 29/12/2026, 1 giờ 17, trước khi có số nền How2Sign và trước khi train)
+
+**Lỗi thật nhắm tới.** Nhiều từ của câu văn không được ký trong clip. Tỷ lệ ký hiệu trong dãy có bằng chứng rõ (z > 2): How2Sign 24 %, PHOENIX 35 %, CSL 84 %. Mạng thường xuyên thấy tên nói một đằng, clip ký một nẻo, nên học cách ít tin tên và làm mờ dáng.
+**Bằng chứng cũ (kiến trúc có flow, công thức cũ, một hoặc hai hạt).** Báo z cho mạng rồi hỏi mức rõ: How2Sign Uni-Sign 0,684 → 0,921, FGD 212 → 96, nhưng Hand +0,19 và Body +0,11; PHOENIX +1,8 điểm nội dung, DTW ngang; CSL không đổi. Dáng do mạng viết giải thích nhiều phương sai latent hơn bảng trung bình ở cả ba bộ (7,68 so với 5,92 %; 31,4 so với 30,0 %; 5,99 so với 3,52 %).
+**Chưa biết.** Cái giá DTW ở How2Sign có phải do pha 2 quá ngắn (0,47 lượt dữ liệu) không; và dáng tự viết có giúp khi đi qua cả hệ không.
+
+**Thay đổi so với nền (Residual + công thức của phiếu 2).**
+1. `writes`: dáng 6 pha viết từ tên ký hiệu bằng bình phương nhỏ nhất, thay bảng trung bình. Không giữ chuyển động train nào.
+2. `evidence`: mạng được báo z của từng ký hiệu, giấu ở 10 % clip. z đo bằng mạng gióng chéo, không thấy clip đang đo, không dùng gloss.
+3. Lúc sinh: tay hỏi mức trung bình của chính từ đó *ở những lần thật sự được ký* (`signed`); thân, cổ, đầu hỏi mức thường gặp. Mức này tính từ train, không có số nào chọn tay trên validation.
+
+**Hai cách giải thích nếu nội dung tăng.** (a) Mạng ký đúng từ hơn. (b) Mạng chỉ ký rõ hơn từng từ tiếng Anh, kể cả từ mà người ký bỏ. Phân biệt bằng DTW Hand và bằng phần chỉ gồm các ký hiệu có trong clip.
+**Dự đoán.** Lợi nội dung theo thứ tự How2Sign > PHOENIX > CSL ≈ 0. Nếu CSL cũng tăng nhiều thì cách hiểu sai.
+
+**Chạy, theo bậc.** (1) How2Sign hạt 0, đủ cả ba thay đổi, khoảng 2 giờ. (2) Chỉ khi (1) đạt: PHOENIX hạt 1. (3) Chỉ khi cả hai đạt: CSL, rồi tách `writes` và `evidence`.
+**Tiêu chí ở How2Sign,** so với nền cùng hạt, độ dài tự đoán, chấm một lần ở `signed` (chính) và một lần ở mức thường gặp (phụ):
+- Uni-Sign cao hơn ít nhất 0,10 và FGD thấp hơn ít nhất 20 %;
+- Body không quá +0,05, Hand không quá +0,05; biên độ mỗi tay giảm không quá 0,03; độ dài 0,98–1,02; rung không tăng quá 0,15 lần.
+
+**Quyết định.**
+- `signed` đạt hết: nhận, sang (2).
+- `signed` trượt DTW nhưng mức thường gặp đạt DTW và Uni-Sign ≥ +0,05: nhận với mức thường gặp làm hàng chính, `signed` trình bày là nút chỉnh có đánh đổi. Sang (2).
+- Cả hai trượt: bỏ cả gói, giữ Residual đã tune, và tìm cơ chế khác thay vì thử mức z khác.
+
+**Tính mới.** Cơ chế gốc "cho biết điều kiện đáng tin đến đâu" là của [Coherence-Aware Diffusion](https://arxiv.org/abs/2405.20324), không nhận. Phần có thể nhận: đo từng từ có được ký không bằng gióng chéo, không gloss, và báo theo từng ký hiệu cho cả dáng lẫn neo. [MV-Sign](https://arxiv.org/abs/2611.07811) (đọc toàn bộ phần chính, chưa đọc phụ lục) cũng coi câu văn là nhiễu, nhưng dùng pseudo-gloss của GPT và clip từ điển, không báo độ tin cậy cho bộ sinh.
