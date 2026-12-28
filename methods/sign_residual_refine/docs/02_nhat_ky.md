@@ -164,6 +164,10 @@ Kết quả CSL **không** lặp lại. Quyết định "bỏ flow" ở trên ch
 
 Dọn ổ sau quyết định: 6 tệp trọng số (`once`, bốn bản `refine`, một bản chạy thử), 5,19 GiB, danh mục có mã băm ở `outputs/residual/removed.jsonl`. Dự đoán, cấu hình, mã và số liệu của mọi lượt còn nguyên.
 
+**Nhìn bằng mắt, công thức cũ và mới, PHOENIX hạt 1** (`outputs/slp_review/phoenix_recipe_v1`, 6 clip chọn theo tầng độ dài bằng hạt ngẫu nhiên, chấm trước khi mở khóa; xem dải ảnh cách 6–8 khung, chưa phải người biết ký chấm): cũ hơn chút ở 2 clip (001, 003), mới hơn ở 1 clip (002, ngón trỏ duỗi đúng ở cuối câu), hòa 3 clip (004, 005, 006). **Mức giảm DTW không nhìn thấy được.** Hai lỗi còn nguyên ở cả hai bản: bàn tay nửa nắm khi người thật chỉ hoặc xòe (001, 005), và sai nội dung cả đoạn (003, nửa sau 004, 005).
+
+**Bổ sung phiếu 2 (29/12, 1 giờ 19, chưa có số How2Sign):** thêm CSL hạt 0, `flow`, 5 + 3 lượt (khoảng 1 giờ), so với mốc 5,354 / 6,879. Trước đây chưa nêu tiêu chí cho CSL. Tiêu chí: mỗi cột không xấu đi quá 0,04; nội dung giảm không quá 1,5 điểm; biên độ, FGD, độ dài như hai bộ kia. CSL chỉ cần không trượt, không cần đạt mức giảm.
+
 ## Phiếu 3. Mạng tự viết dáng ký hiệu và được báo từ nào thật sự được ký (viết 29/12/2026, 1 giờ 17, trước khi có số nền How2Sign và trước khi train)
 
 **Lỗi thật nhắm tới.** Nhiều từ của câu văn không được ký trong clip. Tỷ lệ ký hiệu trong dãy có bằng chứng rõ (z > 2): How2Sign 24 %, PHOENIX 35 %, CSL 84 %. Mạng thường xuyên thấy tên nói một đằng, clip ký một nẻo, nên học cách ít tin tên và làm mờ dáng.
