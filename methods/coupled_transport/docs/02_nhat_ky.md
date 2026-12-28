@@ -598,3 +598,22 @@ CT-1 đã bác tầng vận chuyển mới, nên cấu hình CT-2 ghi ở `01_th
 **Phiếu 13, lần hai, PHOENIX (20:14; `outputs/dat/logs/v2_cut_phoenix_{crisp,cmp,fgd}.log`).** `cut=0,2` trừ `dat_v2`: ngón rõ 36,3 → 38,7 (+2,5, cần ≥ 4) **trượt**; Body +0,025 [+0,019; +0,032] (cho phép 0,02) **trượt**; Hand +0,005, dấu +0,0 [−0,8; +0,8], FGD −1,7 / −1,1 đạt. Quy tắc đòi cả hai bộ mới, nên How2Sign không còn đổi được quyết định và không chạy. **Đóng: công thức cuối là `cut=null`.**
 
 **Công thức chốt (20:14).** `renderer.passes=28`, `renderer.average=0,25`, `decode.cut=null` nay là mặc định trong `methods/decide_average_transport/config.yaml`. Muốn sinh lại đúng `dat_v1` phải ghi `method.decode.cut=0.2`. Hạt giống 1 và 2 trên ba bộ đã xếp hàng (phiếu 18), chấm tự động bằng `outputs/dat/seeds_eval.sh`. Lưu ý: `dat_v2` CSL hạt giống 0 dùng lại bộ vẽ 28 lượt học trong `coupled_transport` (đã kiểm cùng mã sinh, phiếu CT-1b); hạt giống 1 và 2 học từ đầu trong thư mục này.
+
+## Phiếu 20. Các hàng ablation phải học lại (viết 28/12, 20:25, trước khi có số)
+
+- **Câu hỏi.** Mỗi thành phần của công thức chốt có đáng giữ không, khi bỏ riêng nó và học lại từ đầu? Phiếu 4 chỉ đổi lúc *sinh*.
+- **Chạy.** PHOENIX và CSL, hạt giống 0, mọi thứ khác như mặc định. Chạy **sau** phiếu 18, vì độ lệch giữa các hạt giống là thước để đọc các hàng này. Bốn hàng đầu học lại tất cả; hàng 5 chỉ học lại phép vận chuyển trên bộ vẽ có sẵn; hàng 6 chỉ học một mạng.
+
+| hàng | đổi | đoán (dấu; Hand; FGD so với bản đủ) |
+|---|---|---|
+| 1. không báo mức rõ | `told.evidence=false` | PHOENIX −4 đến −8 điểm, CSL −0,5 đến −2; Hand −0,05 đến −0,1; FGD ±5 |
+| 2. không báo người ký | `told.signer=false` | −1 đến −3; Hand +0,02 đến +0,06; FGD +0 đến +5 |
+| 3. không đọc cả câu | `renderer.read=false` | −1 đến −3; Hand +0,02; FGD ±2 |
+| 4. cặp học từ câu bộ vẽ đã thấy | `transport.folds=0` | −0,5 đến −2; Hand +0,03; FGD +5 đến +15 |
+| 5. flow có điều kiện, xuất phát từ nhiễu | `transport.told=true` | −1 đến −3; Hand +0,1 đến +0,3; FGD −5 đến +5 |
+| 6. một tầng: cùng mạng là flow từ nhiễu | `renderer.draw=true`, `transport=null` | −8 đến −15; Hand +0,3 đến +0,6; FGD thấp hơn bản đủ |
+
+- **Đọc.** So ghép cặp với `dat_v2` cùng hạt giống. Một thành phần được **giữ** nếu bỏ nó làm xấu ít nhất một trong dấu, Hand, FGD nhiều hơn 2 lần độ lệch chuẩn qua hạt giống (phiếu 18), ở ít nhất một bộ, mà không cột nào tốt lên tương xứng ở cùng bộ. Nếu bỏ nó không đổi gì ở cả hai bộ: **bỏ khỏi method** và nói rõ trong bài. Hàng 5 và 6 là câu hỏi về kiến trúc: nếu hàng 6 ngang bản đủ về dấu và Hand thì ba tầng của ta là thừa.
+- **Sau sàng lọc,** hàng nào vào bài thì thêm hạt giống 1 và 2.
+- **Giá.** Khoảng 2 giờ PHOENIX và 5 giờ CSL trên GPU.
+- **Thử khô (CPU, 160 clip, 6 bước):** từng cấu hình phải chạy hết trước khi xếp hàng.
