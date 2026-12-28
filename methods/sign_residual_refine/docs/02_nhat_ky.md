@@ -288,3 +288,28 @@ BLEU-4 của người thật hơn mốc 10,11; câu tráo kém mốc 1,02.
 **Chạy.** Lịch gốc, mã mới (đã chứng minh trùng từng bit với bản chốt): How2Sign hạt 1, CSL hạt 1; rồi hạt 2 cho cả ba bộ. Khoảng 4 giờ GPU. Các lượt này cần cho bảng chính dù bản đề xuất cuối là gì.
 **Đọc.** Trung bình và độ lệch chuẩn từng cột; chênh ghép cặp với hạt 0. Không chọn hạt nào.
 **Quyết định.** Nếu hai hạt How2Sign lệch ≥ 0,10 Body thì phần "trượt Body" của mức thường gặp và của lịch dài được ghi lại là *chưa kết luận*; phần "trượt Hand" +0,211 của `signed` chỉ đổi nếu Hand cũng lệch cỡ đó. Không mở lại lượt nào chỉ vì chuyện này. Biên dùng cho phiếu sau phải lớn hơn độ lệch giữa hai hạt.
+
+## Phiếu 3c. Giá Hand của ký rõ là do dáng sai hay do từ không được ký? (viết 29/12/2026, 6 giờ 09, trước khi có số; CPU, không train)
+
+**Vì sao hỏi.** Hai cách hiểu cho hai việc làm khác nhau. (a) *Từ không được ký:* người trong clip bỏ từ đó, nên ký nó ra, dù đúng dáng, vẫn bị thước phạt. Câu văn không cho biết từ nào bị bỏ (R² 0,09), nên không cơ chế nào chữa được. (b) *Dáng sai:* mạng ký rõ một dáng không đúng. Khi đó dáng tốt hơn sẽ giảm Hand, và đáng xây tiếp.
+**Phép đo.** Chia 1.722 clip validation How2Sign thành bốn phần theo độ rõ trung bình của các từ trong clip *thật*, đo bằng mạng gióng chưa thấy clip (`outputs/caf_improve/ground/how2sign_part*_curves.pt`). Trong mỗi phần: Hand của `signed` trừ mốc và trừ mức thường gặp, ghép cặp.
+**Dự đoán.** (a) đúng thì chênh giảm đều theo độ rõ, và ở phần rõ nhất ≤ +0,05. (b) đúng thì chênh gần như nhau ở cả bốn phần.
+**Quyết định.** (a): ghi là giới hạn của dữ liệu tham chiếu, đưa vào báo cáo điểm nghẽn, không xây thêm module để chữa Hand của ký rõ. (b): câu hỏi kế tiếp là dáng ký hiệu. Ở giữa: báo phần nào thuộc về đâu.
+
+**Sửa phép đo trước khi kết luận.** Lần đo đầu chia theo z thô; phần có z cao cũng là phần có clip dài (Hand 5,2 so với 11,0), nên không dùng được. Bản dùng: z của từ trong câu trừ z của từ thuộc câu khác *trên cùng clip*, chia bốn phần trong từng nhóm độ dài. Bốn phần có độ dài trung bình 140–149 khung.
+
+**Kết quả (29/12, 6 giờ 17): cách hiểu (a).** `audit/when_signed.py`, How2Sign hạt 0, log `outputs/residual/logs/when_h2s*.log`.
+
+| Clip thật ký các từ của câu rõ tới đâu | Hand: `signed` − mức thường gặp (cùng mạng) | Hand: `signed` − mốc | Theo máy dịch Uni-Sign: `signed` − mức thường gặp |
+|---|---:|---:|---:|
+| phần kém rõ nhất | +0,439 [0,376; 0,506] = +4,8 % | +0,386 = +4,2 % | +0,425 [0,362; 0,488] = +4,8 % |
+| | +0,279 = +2,9 % | +0,282 = +2,9 % | +0,221 = +2,3 % |
+| | +0,157 = +1,7 % | +0,204 = +2,2 % | +0,154 = +1,7 % |
+| **phần rõ nhất** | **−0,167 [−0,236; −0,099] = −2,0 %** | −0,037 [−0,094; 0,026] | **−0,075 [−0,145; −0,004] = −0,9 %** |
+
+- Ở phần rõ nhất, Body của `signed` cũng thấp hơn mức thường gặp: −0,155 [−0,200; −0,110].
+- Cột cuối chia clip bằng một thước không liên quan tới z: tỷ lệ từ dài của câu mà máy dịch tinh chỉnh tìm được trong clip *thật*, trừ cùng số đo với bản dịch của clip khác. Hai thước cho cùng quan hệ.
+- **Đọc ra.** Thước DTW phạt việc ký một từ mà người ký trong clip tham chiếu đã bỏ. Câu văn không cho biết từ nào bị bỏ (R² 0,09, vòng 32b), nên đây là giới hạn của dữ liệu tham chiếu, không phải lỗi dáng ký hiệu.
+- *Giới hạn.* Một hạt giống, một bộ. Cách chia cần clip thật, nên chỉ dùng để chẩn đoán. Ở phần rõ nhất `signed` chỉ *ngang* mốc, không hơn.
+- **Quyết định theo phiếu:** không xây thêm module để chữa Hand của ký rõ. Đưa vào báo cáo điểm nghẽn.
+
