@@ -313,3 +313,20 @@ BLEU-4 của người thật hơn mốc 10,11; câu tráo kém mốc 1,02.
 - *Giới hạn.* Một hạt giống, một bộ. Cách chia cần clip thật, nên chỉ dùng để chẩn đoán. Ở phần rõ nhất `signed` chỉ *ngang* mốc, không hơn.
 - **Quyết định theo phiếu:** không xây thêm module để chữa Hand của ký rõ. Đưa vào báo cáo điểm nghẽn.
 
+## Phiếu 5. Ký rõ chỉ tốn sai số ở chỗ người ký bỏ từ: có đúng trên hạt và bộ khác không? (viết 29/12/2026, 6 giờ 30, trước khi train)
+
+**Vì sao mở lại sau khi phiếu 3 trượt.** Phiếu 3c là bằng chứng mới và cho dự đoán khác: cái giá của ký rõ phải tỷ lệ với phần từ bị bỏ của từng bộ. Phần này đã đo trước, không liên quan tới bản đang thử: z < 1 ở How2Sign 69 %, PHOENIX 54 %, CSL 14 % (vòng 38). Phiếu này **không** cứu kết luận của phiếu 3 và không đổi mạng, mức hỏi hay lịch train.
+**Thay đổi so với đối chứng.** Đúng gói của phiếu 3, lịch gốc, hỏi `signed`; cùng mạng hỏi mức thường gặp.
+**Chạy.** How2Sign hạt 1 (đối chứng `t4_residual` hạt 1), PHOENIX hạt 1 (đối chứng `own_length_residual_s1`), CSL hạt 0 (đối chứng mốc). Mỗi lượt có một lần sinh thêm ở mức thường gặp. Khoảng 2 giờ 45 phút GPU.
+**Dự đoán.** (1) Trong mỗi bộ, chênh Hand `signed` − mức thường gặp giảm theo độ rõ của clip thật, và ở phần rõ nhất của How2Sign, PHOENIX là âm. (2) Giá Hand toàn bộ xếp theo How2Sign > PHOENIX > CSL ≈ 0. (3) Lợi nội dung cũng xếp như vậy.
+**Tiêu chí, so với đối chứng cùng hạt.**
+- How2Sign hạt 1: MRR ≥ +0,10, BLEU-4 ≥ +1,0 với khoảng tin cậy không chứa 0, FGD thấp hơn ≥ 20 %, Body ≤ +0,10, và phần rõ nhất có Hand `signed` − mức thường gặp < 0, khoảng tin cậy không chứa 0.
+- PHOENIX hạt 1: Body và Hand ≤ +0,05; nội dung ≥ +1,5 điểm ở cả hai bộ đọc; FGD không tăng quá 10 %.
+- CSL hạt 0: Body và Hand ≤ +0,04; nội dung không giảm quá 1,5 điểm.
+- Mọi bộ: biên độ mỗi tay giảm không quá 0,03, độ dài 0,98–1,02, rung không tăng quá 0,15 lần.
+
+**Quyết định.**
+- Cả ba bộ đạt: gói này thành *ứng viên*, trình người dùng cùng cái giá Hand ở How2Sign; người dùng quyết định nó có là hàng chính không. Sau đó mới tách `writes` và `evidence` và chạy ba hạt.
+- How2Sign đạt nhưng PHOENIX hoặc CSL trượt: chỉ là một phân tích và một nút chỉnh cho How2Sign, không vào phương pháp.
+- How2Sign trượt: phiếu 3 là may rủi của một hạt, bỏ hẳn.
+

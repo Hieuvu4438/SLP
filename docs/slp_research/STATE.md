@@ -23,9 +23,10 @@
 - **Quyết định 3 (29/12, 5 giờ 52): "báo từ nào được ký + mạng tự viết dáng" không vào phương pháp chính.** How2Sign hạt 0, một mạng. Hỏi rõ: 6,403 / 9,180, Hand +0,211 (cho phép 0,05); đổi lại MRR 0,692 → 0,839, BLEU-4 +2,80, FGD giảm một nửa, ngón rõ 24 → 34 %. Hỏi mức thường gặp: 6,446 / 9,001, không thêm nội dung. Tráo từng phần cơ thể (phiếu 3b): cánh tay và ngón mỗi bên mang khoảng nửa cái giá. Không thử thêm mức rõ. Checkpoint `outputs/runs/t3_told/…` được giữ.
 - **Cần người dùng cân nhắc:** có chấp nhận khoảng +2 % Hand ở How2Sign để đổi lấy nội dung và FGD như trên không. Các ô thắng, thua SEEL và SignNMFlow không đổi theo số validation. Tôi không tự nới tiêu chí đã viết.
 - **Lưu ý khi chấm:** bộ đọc nội dung cho điểm dao động nhanh. Dùng `methods/sign_residual_refine/audit/tremor.py` trước khi tin một mức tăng nội dung.
-- **Đang chạy (phiếu 4, từ 6 giờ 06, khoảng 4 giờ):** Residual gốc, hạt 1 và 2, `t4_residual_{how2sign,csl}_s1`, rồi hạt 2 của ba bộ. Để biết nhiễu hạt giống và để có bảng chính.
+- **Phiếu 3c (29/12, 6 giờ 17), làm đổi cách hiểu:** giá Hand của ký rõ đến từ clip mà người ký đã *bỏ từ*. Ở một phần tư clip ký rõ nhất, hỏi rõ còn thấp hơn mức thường gặp 2,0 % Hand và 2,5 % Body; ở phần kém rõ nhất cao hơn 4,8 %. Máy dịch độc lập cho cùng quan hệ. Câu văn không cho biết từ nào bị bỏ, nên đây là giới hạn của dữ liệu tham chiếu.
+- **Đang chạy, theo thứ tự:** phiếu 4, `t4_residual_how2sign_s1` (từ 6 giờ 06); phiếu 5, cùng gói của phiếu 3 trên How2Sign hạt 1, PHOENIX hạt 1, CSL hạt 0 (`t5_told_*`, `t5_usual_*`); rồi các hạt còn lại của phiếu 4. Tổng khoảng 7 giờ GPU.
 - **Dọn ổ 29/12:** 5,19 + 1,75 + 0,86 GiB, `outputs/residual/removed.jsonl`.
-- **Quyết định kế tiếp:** cơ chế nào dời được đường đánh đổi giữa sai số và nội dung, thay vì đi dọc theo nó. Nếu không có giả thuyết đủ căn cứ, báo điểm nghẽn kèm bằng chứng.
+- **Quyết định kế tiếp:** phiếu 5 có đạt ở cả ba bộ không. Đạt thì trình người dùng gói này như ứng viên, kèm cái giá Hand ở How2Sign. Trượt thì viết báo cáo điểm nghẽn.
 
 ## Lưu trữ
 

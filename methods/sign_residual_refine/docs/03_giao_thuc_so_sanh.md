@@ -37,6 +37,23 @@
 - **Không so được:** SignNMFlow trên How2Sign, vì tham chiếu là NSA. Muốn so phải chạy lại trên tư thế SOKE.
 - **Hai ô khó.** (1) Hand PHOENIX 5,57 của SignNMFlow: ta còn cách 0,2 trên test. (2) Body How2Sign 5,62 của SEEL: một tư thế đứng yên với độ dài đúng được 5,87 trên validation, nên con số này thấp hơn cả đứng yên. Mọi bản ký đủ biên độ của ta nằm ở 6,3–6,5.
 
+## Độ dài clip đáng giá bao nhiêu điểm (chẩn đoán, 29/12)
+
+Cùng một chuyển động của Residual, hạt 0, validation, co giãn đều (`audit/length_effect.py`). DTW-JPE cộng dọc đường ghép, nên clip ngắn hơn có số thấp hơn mà không ký đúng hơn. **Không hàng nào ngoài hàng 1,0 là số của ta**, và không độ dài nào được chọn theo bảng này.
+
+| Độ dài so với bản tự đoán | PHOENIX Body / Hand, nội dung | CSL Body / Hand, nội dung | How2Sign Body / Hand |
+|---|---:|---:|---:|
+| 1,0 (tự đoán) | 4,660 / 6,108, 39,2 | 5,354 / 6,879, 45,2 | 6,379 / 8,969 |
+| 0,9 | 4,450 / 5,839, 39,1 | 5,110 / 6,576, 45,4 | 6,091 / 8,603 |
+| 0,8 | 4,270 / 5,590, 39,1 | 4,886 / 6,286, 45,4 | 5,841 / 8,251 |
+| 0,7 | 4,118 / 5,365, 38,8 | 4,687 / 6,019, 44,4 | 5,628 / 7,924 |
+| 0,6 | – | – | 5,455 / 7,623 |
+| đứng yên ở tư thế trung bình của clip thật, đúng độ dài | 3,813 / 6,441 | 5,281 / 8,346 | 4,018 / 8,368 |
+
+- Mỗi 10 % độ dài đáng 0,21–0,29 Body và 0,27–0,37 Hand. Các ô ta thua sát (PHOENIX Body 0,08; CSL Body 0,04; How2Sign Hand 0,05 trên test) ứng với 1–4 % độ dài.
+- SEEL và SignNMFlow không công bố tỷ lệ độ dài. Không có căn cứ để nói họ sinh clip ngắn; chỉ có thể nói các ô sát nhau **không phân định được** khi thiếu con số này.
+- Body How2Sign 5,62 của SEEL tương đương Residual co còn 0,7. Hand của SEEL (8,88) thì tương đương độ dài gần 1,0, nên độ dài một mình cũng không giải thích được cả cặp số.
+
 ## Điều phải làm trước khi viết chữ "vượt"
 
 1. Số test hợp lệ, cấu hình đã khóa, ít nhất ba hạt giống. Hiện chưa có quyền mở test mới.
