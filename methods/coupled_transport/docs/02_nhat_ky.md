@@ -573,3 +573,24 @@ CT-1 đã bác tầng vận chuyển mới, nên cấu hình CT-2 ghi ở `01_th
 
 - **Chốt 28 lượt cho cả ba bộ, không thử số nào khác.** Đoán (dấu +0,3 đến +1,0, Hand −0,02 đến 0) đúng. Bộ vẽ đã gần bão hoà theo số lượt.
 - `dat_v2` PHOENIX và How2Sign chạy tiếp như đã xếp.
+
+## Phiếu 19. Thước thứ ba cho nội dung: giống clip gốc trong không gian nhúng (viết 28/12, 19:36, trước khi có số)
+
+- **Vì sao.** BackTranslation2.0 [2606.28673], Bảng 3, đối chiếu các thước với người chấm trên 6 hệ sinh BSL (Pearson / Spearman, cột "hiểu được"): **DTW-MPJPE −0,14 / −0,03**, BLEU-4 dịch ngược −0,38 / −0,44 (bộ dịch của họ), **SignCLIP chuyển động ↔ clip gốc 0,85 / 0,90**. Chỉ 6 hệ, một ngôn ngữ, bộ dịch khác; nhưng ta chưa có thước nào thuộc loại tốt nhất đó.
+- **Phép đo** (CPU, đầu ra đã lưu, ba bộ). Bộ mã hoá chuyển động của SiCLIP (mạng có sẵn, không do ta học): trung bình các token, trừ trung bình chung của clip thật, cos. Với mỗi clip sinh ra, xếp hạng clip gốc của nó giữa các clip thật có **câu khác**; báo MRR và R@1. Bản phụ: khớp từng token (trung bình của cực đại hai chiều). Bản chính được chọn ở đây, trước khi có số: trung bình token.
+- **Nhận thước cho một bộ** nếu người ký khác cùng câu có MRR ≥ 0,5 và mọi đối chứng không nội dung (đứng yên, 25 % biên độ, câu sai, `dat_v1` đổi câu) ≤ 1/5 của nó. PHOENIX có quá ít câu lặp: chỉ xét vế đối chứng và ghi là chưa kiểm đủ. Nếu bản chính trượt mà bản phụ đạt thì dùng bản phụ và nói rõ đã đổi.
+- **Dùng.** Nếu được nhận: cột thứ ba của nội dung trong bảng chính. Không dùng để chọn cấu hình nào đã quyết.
+- **Đoán (CSL, MRR).** Người ký khác 0,6; `dat_v2` và pilot A khoảng 0,35; `residual` 0,3; SignNMFlow 0,2; MaDiS 0,05; đối chứng < 0,03.
+
+**Phiếu 19, sau chạy (19:40; `outputs/dat/logs/t19_csl.log`, mã `docs/slp_redesign/audit/siclip_p2p.py`).** CSL, chỉ đối chứng, chưa chấm hệ nào:
+
+| | trung bình token, MRR | từng token, MRR |
+|---|---|---|
+| người ký khác, cùng câu (560) | 0,387 [0,344; 0,430] | 0,406 |
+| đứng yên (tư thế trung bình của clip gốc) | **0,240** | **0,340** |
+| 25 % biên độ | **0,337** | **0,577** |
+| câu sai | 0,019 | 0,020 |
+| `dat_v1` đổi câu | 0,005 | 0,007 |
+
+- **Không nhận.** Người ký khác < 0,5 và hai đối chứng vượt xa 1/5, ở cả hai bản. Một tư thế bất động mang dáng của clip gốc được điểm gần bằng một người thật ký đúng câu: thước này nhận ra *dáng người ký*, không đọc nội dung. PHOENIX và How2Sign không chạy. Không sửa thước sau khi thấy số.
+- **Cho bài báo.** Bảng 3 của BackTranslation2.0 là bằng chứng bên ngoài, có người chấm, rằng DTW-MPJPE không theo mức hiểu được (6 hệ, BSL, cỡ mẫu nhỏ). Cùng bảng đó cũng cho BLEU dịch ngược điểm thấp, nên phải trích **cả hai** dòng, và lý do ta tin người đọc của mình là các đối chứng có nội dung biết trước ở phiếu 6 và 7, chứ không phải bài đó.
