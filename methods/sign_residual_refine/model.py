@@ -9,6 +9,12 @@ What differs is `ESTIMATORS`, how the clean latent is then found:
            the prototypes again; trained by regression. The passes are joined by the body alone, which carries no gradient, so training runs
            a random number of them and learns from the last one, as in the recycling of AlphaFold 2
   once     the first pass of `refine` alone
+
+Two options for the signs themselves:
+
+  writes   the network writes the usual form of a sign from its name, by least squares, instead of looking it up in a table of means
+  clarity  the network is told how surely every sign of the plan is really signed in the clip, as measured by an aligner that has not
+           seen the clip; many words of a sentence are not signed. At inference it is asked for signs as clear as where they are signed
 """
 
 from __future__ import annotations
@@ -32,7 +38,7 @@ from .language import (
 from .prototypes import lay_out
 
 UNUSED = ("lpa_in.", "null_text_emb.", "sal_emb.")  # parts of V23 that are not taken over
-NEW = ("signs", "proto", "plan_sep", "length", "anchor", "anchor_norm")  # parts that V23 does not have
+NEW = ("signs", "proto", "plan_sep", "length", "anchor", "anchor_norm", "form", "form_clear", "clear", "usual", "signed")  # parts that V23 does not have
 ESTIMATORS = ("flow", "refine", "once")
 WAVES = 4
 
@@ -55,9 +61,15 @@ def owners(start: Tensor, end: Tensor, item: Tensor, tok: Tensor) -> tuple[Tenso
     return own, torch.cat([(u[..., None] * k).sin(), (u[..., None] * k).cos(), n.log()[..., None] / 2], -1)
 
 
+def shown(evidence: Tensor) -> Tensor:
+    """evidence z of every item, nan = not known -> what a network is shown of it [..., 3]"""
+    z = evidence.nan_to_num().clamp(-3, 5) / 3
+    return torch.stack([z, z.square(), (~evidence.isnan()).to(z.dtype)], -1)
+
+
 class SignNetwork(nn.Module):
     def __init__(self, signs: int, *, estimator: str = "flow", steps: int = 6, qwen_path=DEFAULT_QWEN_PATH, qwen_config: dict | None = None,
-                 phases: int = 0, latent_dim: int = 128, langs: int = 3, dropout: float = 0.1, gp_ell: float = 1.15):
+                 phases: int = 0, writes: bool = False, clarity: bool = False, latent_dim: int = 128, langs: int = 3, dropout: float = 0.1, gp_ell: float = 1.15):
         """signs = number of entries; a rare name shares one and is told apart by its word pieces.
         phases > 0: there are prototypes of the signs (see prototypes.py); steps: passes of `refine` (`flow` has six)"""
         super().__init__()
@@ -82,14 +94,20 @@ class SignNetwork(nn.Module):
         # --- sign anchors
         self.signs = nn.Embedding(signs, dim)
         nn.init.zeros_(self.signs.weight)
-        self.register_buffer("proto", torch.zeros(signs, phases, latent_dim) if phases else None)
+        self.register_buffer("proto", torch.zeros(signs, phases, latent_dim) if phases and not writes else None)
         self.plan_sep = nn.Parameter(torch.randn(dim) * 0.02)
         self.length = nn.Sequential(nn.LayerNorm(dim), nn.Linear(dim, 256), nn.SiLU(), nn.Linear(256, 1))
         self.anchor = nn.Sequential(nn.Linear(dim + 2 * WAVES + 1, dim), nn.SiLU(), nn.Linear(dim, dim))
         self.anchor_norm = nn.LayerNorm(dim)
-        for q in (self.length[-1], self.anchor[-1]):
-            nn.init.zeros_(q.weight)
-            nn.init.zeros_(q.bias)
+        told = lambda: nn.Sequential(nn.Linear(3, 256), nn.SiLU(), nn.Linear(256, dim)) if clarity else None  # noqa: E731
+        self.form = nn.Sequential(nn.LayerNorm(dim), nn.Linear(dim, dim), nn.SiLU(), nn.Linear(dim, phases * latent_dim)) if phases and writes else None
+        self.clear, self.form_clear = told(), told() if self.form is not None else None
+        self.register_buffer("usual", torch.zeros(signs) if clarity else None)  # mean evidence of every sign in the training clips
+        self.register_buffer("signed", torch.zeros(signs) if clarity else None)  # and where it is signed at all, see plans.evidence_of_names
+        for q in (self.length, self.anchor, self.form, self.clear, self.form_clear):
+            if q is not None:
+                nn.init.zeros_(q[-1].weight)
+                nn.init.zeros_(q[-1].bias)
 
     def load_v23(self, state: dict[str, Tensor]) -> None:
         own = self.state_dict()
@@ -130,11 +148,24 @@ class SignNetwork(nn.Module):
         w = (pieces >= 0).float()[..., None]
         return (self.qwen.embed_tokens(pieces.clamp_min(0)).float() * w).sum(-2) / w.sum(-2).clamp_min(1) + self.signs(sign)
 
-    def anchors(self, state: Tensor, start: Tensor, end: Tensor, item: Tensor, tok: Tensor) -> Tensor:
-        """what every motion token is told about its sign [B,M,dim]"""
+    def anchors(self, state: Tensor, start: Tensor, end: Tensor, item: Tensor, tok: Tensor, evidence: Tensor | None = None) -> Tensor:
+        """what every motion token is told about its sign [B,M,dim]; evidence [B,K]: z of every item, nan = not known"""
         own, place = owners(start, end, item, tok)
         h = self.anchor_norm(state).gather(1, own[..., None].expand(-1, -1, state.shape[-1]))
-        return self.anchor(torch.cat([h, place], -1)) * tok[..., None]
+        x = self.anchor(torch.cat([h, place], -1))
+        if self.clear is not None and evidence is not None:
+            x = x + self.clear(shown(evidence).to(h.dtype)).gather(1, own[..., None].expand(-1, -1, x.shape[-1]))
+        return x * tok[..., None]
+
+    def forms(self, sign: Tensor, pieces: Tensor, evidence: Tensor | None = None) -> Tensor | None:
+        """the usual way to make every sign of a plan [B,K,phases,D]: written from its name, or looked up. Written by least squares it is
+        the same mean, but a rare name gets what its word pieces suggest, and no training motion is kept"""
+        if self.form is None:
+            return None if self.proto is None else self.proto[sign]
+        x = self.names(sign, pieces)
+        if self.form_clear is not None and evidence is not None:
+            x = x + self.form_clear(shown(evidence).to(x.dtype))
+        return self.form(x).float().unflatten(-1, (-1, self.latent_dim))
 
     def source(self, proto: Tensor, start: Tensor, end: Tensor, item: Tensor, tok: Tensor) -> Tensor:
         """prototypes [B,K,phases,D] of the plan on its time line"""
@@ -160,10 +191,13 @@ class SignNetwork(nn.Module):
         out = self.out_head(self.out_norm(h) * (1 + scale) + shift)
         return (out if base is None else base + out) * w
 
-    def generate(self, text: Tensor, text_mask: Tensor, lang: Tensor, tok: Tensor, start: Tensor, anchor: Tensor | None = None, feel: Callable[[Tensor, Tensor], Tensor] | None = None, base: Tensor | None = None, passes: int | None = None) -> Tensor:
+    def generate(self, text: Tensor, text_mask: Tensor, lang: Tensor, tok: Tensor, start: Tensor, anchor: Tensor | None = None, feel: Callable[[Tensor, Tensor], Tensor] | None = None, base: Tensor | None = None, passes: int | None = None,
+                 calm: Tensor | None = None, trunk: int = 32) -> Tensor:
         """all passes; start = where the flow starts, for the other estimators the prototypes themselves.
         feel(x1, tok) = 3D state of an estimate, shown to the next pass; passes: stop after so many (not for the flow).
-        Without a flow only the last pass has a gradient"""
+        Without a flow only the last pass has a gradient.
+        calm = other anchors for the first `trunk` entries of the latent, the stream of trunk, neck and head: the arms may sign clearly
+        while the posture stays the usual one; twice the work"""
         n, w = tok.shape[1], tok.float()[..., None]
         flow, steps = self.estimator == "flow", self.steps
         last = steps if flow else min(passes or steps, steps)
@@ -176,6 +210,8 @@ class SignNetwork(nn.Module):
             t, u = clock[k], clock[k + 1]
             with torch.set_grad_enabled(torch.is_grad_enabled() and (flow or k == last - 1)):
                 x1 = self.estimate(text, text_mask, lang, y, t, tok, anchor, body, base)
+                if calm is not None:
+                    x1 = torch.cat([self.estimate(text, text_mask, lang, y, t, tok, calm, body, base)[..., :trunk], x1[..., trunk:]], -1)
             if k == last - 1:
                 return x1 * w
             if feel is not None:

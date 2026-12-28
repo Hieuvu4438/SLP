@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import numpy as np
 import pytest
 import torch
 import yaml
@@ -10,7 +11,8 @@ import methods.sign_residual_refine as folder
 from methods.sign_residual_flow.model import SignAnchorFlow
 from methods.sign_residual_refine.method import options
 from methods.sign_residual_refine.model import SignNetwork, layout, owners
-from methods.sign_residual_refine.train import parser
+from methods.sign_residual_refine.plans import SignBook, evidence_of_names
+from methods.sign_residual_refine.train import hold_out, parser
 
 TINY = dict(vocab_size=128, hidden_size=64, intermediate_size=128, num_hidden_layers=2, num_attention_heads=4, num_key_value_heads=2, max_position_embeddings=256, rms_norm_eps=1e-6)
 
@@ -94,3 +96,44 @@ def test_the_configuration_is_understood_and_starts_from_the_reported_one():
     same = ("aligned", "rollout", "batch", "lr", "envelope", "unseen", "phases", "spread", "least", "long", "seed", "init")
     assert {k: a[k] for k in same} == {k: b[k] for k in same} and a["aligned_weight"] == b["flow"] and a["estimator"] == "flow" and not a["absolute"]
     assert hp["stretch"] == old["stretch"] and hp["plans"] == old["plans"]
+
+
+def test_all_clips_of_a_sentence_are_left_out_together():
+    texts = [f"s{i % 40}" for i in range(200)]
+    out = hold_out(texts, 30, np.random.default_rng(0))
+    assert 30 <= len(out) < 36 and not {texts[i] for i in out} & {texts[i] for i in np.setdiff1d(np.arange(200), out)}
+
+
+def test_the_evidence_of_a_name_is_its_mean_and_its_mean_where_it_is_signed():
+    class Tok:
+        tok_to_emb, pad_emb_id = {1: 1}, 0
+        tokenizer = staticmethod(lambda *a, **k: {"input_ids": [1]})
+
+    book = SignBook(["a", "b"], Tok())
+    usual, signed = evidence_of_names(book, [[("a", 0, 1), ("b", 0, 1)], [("a", 0, 1)], [("b", 0, 1)]], [[4.0, 0.0], [0.0], None])
+    a, b = book.index["a"], book.index["b"]
+    assert usual[a] == 2 and usual[b] == 0 and signed[a] == 4 and signed[b] == 4  # b leans on the mean of all
+
+
+def test_written_forms_and_clarity_reach_the_motion_and_a_calm_trunk_keeps_its_own():
+    torch.manual_seed(0)
+    net = SignNetwork(9, estimator="refine", steps=2, qwen_config=TINY, phases=6, writes=True, clarity=True).eval()
+    for q in (net.form, net.form_clear, net.clear, net.anchor, net.out_head):
+        torch.nn.init.normal_(q[-1].weight, std=0.1)
+    assert net.proto is None
+    text, mask, lang, tok = batch()
+    sign, item = torch.tensor([[1, 5, 2], [1, 2, 0]]), torch.tensor([[1, 1, 1], [1, 1, 0]]).bool()
+    piece, nan = torch.randint(0, 128, (2, 3, 4)), float("nan")
+    r = net.read(text, mask, lang, sign, piece, item)
+    at = layout(r["log_len"], item, tok)
+
+    def told(z):
+        z = None if z is None else torch.tensor([[nan, z, nan], [nan, nan, nan]])
+        return net.anchors(r["state"], *at, item, tok, z), net.source(net.forms(sign, piece, z), *at, item, tok)
+
+    (sure, src), (usual, low) = told(3.0), told(0.0)
+    assert not torch.allclose(src[0], low[0]) and not torch.allclose(sure[0], usual[0]) and torch.allclose(src[1], low[1])
+    mixed = torch.cat([low[..., :32], src[..., 32:]], -1)
+    out = net.generate(text, mask, lang, tok, mixed, sure, None, mixed, 1, usual)
+    alone = net.generate(text, mask, lang, tok, mixed, usual, None, mixed, 1)
+    assert torch.allclose(out[..., :32], alone[..., :32], atol=1e-5) and not torch.allclose(out[0, :, 32:], alone[0, :, 32:], atol=1e-3)

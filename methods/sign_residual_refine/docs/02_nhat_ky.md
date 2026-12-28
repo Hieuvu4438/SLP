@@ -43,7 +43,7 @@ Nếu hai hạt giống của `flow` lệch nhau hơn biên ở cột nào thì 
 
 **Kèm theo.** Chấm lại `plain` và `anchor` (checkpoint cũ, chỉ sinh) với độ dài tự đoán, để bảng khối có số loại [D].
 
-**Bài liên quan, đọc toàn văn trong lúc chạy (28/12, 22 giờ 45).** [Much Ado About Noising](https://arxiv.org/abs/2512.01809) (ICLR 2026, điều khiển robot) tách flow thành ba phần: học phân bố, bơm nhiễu lúc train, tính toán lặp có giám sát. Học phân bố không cần thiết. Lặp có giám sát *mà không có nhiễu* thì còn kém hồi quy thường; phải có cả hai mới bằng flow. Điểm khác ở đây: các lượt giữa của họ được cho xem đáp án pha loãng, nên cần nhiễu để che đáp án. `refine` xem *ước lượng của chính nó*, nên không có đáp án nào để che. Dự đoán của bài đó cho phiếu này là `refine` kém `flow`; nếu `refine` vẫn ngang thì lý do vừa nêu được ủng hộ.
+**Bài liên quan (28/12, 22 giờ 45; đã đọc mở đầu, mục 4 và phụ lục về các biến thể, chưa đọc hết).** [Much Ado About Noising](https://arxiv.org/abs/2512.01809) (ICLR 2026, điều khiển robot) tách flow thành ba phần: học phân bố, bơm nhiễu lúc train, tính toán lặp có giám sát. Học phân bố không cần thiết. Lặp có giám sát *mà không có nhiễu* thì còn kém hồi quy thường; phải có cả hai mới bằng flow. Điểm khác ở đây: các lượt giữa của họ được cho xem đáp án pha loãng, nên cần nhiễu để che đáp án. `refine` xem *ước lượng của chính nó*, nên không có đáp án nào để che. Dự đoán của bài đó cho phiếu này là `refine` kém `flow`; nếu `refine` vẫn ngang thì lý do vừa nêu được ủng hộ.
 
 **Kết quả `refine`, CSL, hạt giống 0 (23 giờ 05; `outputs/runs/t1_refine/…/seed0_20261228-223344-202408`, `check_val` đạt).**
 
@@ -54,3 +54,43 @@ Nếu hai hạt giống của `flow` lệch nhau hơn biên ở cột nào thì 
 | chênh, ghép cặp | −0,006 [−0,033; 0,020] | +0,016 [−0,016; 0,049] | +0,3 [−0,4; 0,8] | | | | |
 
 Trong biên ở mọi cột. Theo quy tắc, lặp lại trên PHOENIX hạt giống 1 (đã xếp, cùng lượt sinh lại `residual_s1` ở độ dài tự đoán làm đối chứng). Thêm một phép đọc rẻ: điểm sau từng lượt của chính mạng này (`audit/passes.py`).
+
+**Kết quả `once` và số lượt, CSL, hạt giống 0 (23 giờ 31).** `outputs/runs/t1_once/…/seed0_20261228-230209-115358`; `outputs/residual/logs/passes_csl_s0.log`.
+
+| CSL, độ dài tự đoán | Body | Hand | Nội dung | FGD | Biên độ T/P | Độ dài | Cả lượt, phút |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `once` | 5,383 | 6,954 | 45,9 / 45,8 | 42 / 35 | 1,01 / 0,82 | 1,010 | 25 |
+| so với `flow` | +0,028 [0,003; 0,053] | +0,075 [0,044; 0,105] | +0,7 [0,1; 1,3] | | | | |
+| so với `refine` | +0,035 [0,011; 0,059] | +0,059 [0,028; 0,090] | +0,4 [−0,1; 1,0] | | | | |
+
+| `refine` dừng sau | 0 lượt (chỉ mẫu) | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Body | 5,568 | 5,360 | 5,349 | 5,344 | 5,349 | 5,348 | 5,348 |
+| Hand | 7,392 | 6,973 | 6,905 | 6,900 | 6,901 | 6,896 | 6,895 |
+
+- `once` ngoài biên ở Hand (+0,059 so với `refine`), nên vòng lặp có tác dụng, nhưng nhỏ. Độ dài của `once` dài hơn 1 %, có thể giải thích một phần.
+- **Toàn bộ phần lợi nằm ở lượt thứ hai**: một lần nhìn lại thân 3D của chính mình. Lượt 3 đến 6 không thêm gì đo được.
+- Nội dung không đổi theo số lượt: nội dung đến từ dãy, neo và mẫu, không từ việc lặp.
+
+**Quyết định trên CSL.** Bỏ flow matching, nhiễu, ODE và lịch so le. Giữ một lần nhìn lại: `estimator: refine`, `steps: 2`, tức 3 lượt Qwen cho cả câu thay vì 7. Kết luận chung chờ PHOENIX hạt 1. `flow` hạt 1 trên CSL dời xuống cuối hàng đợi: nó cần cho bảng ablation nhiều hạt giống, không đổi quyết định này.
+
+## Phiếu 2. Cùng kiến trúc, công thức train nào là đối chứng mạnh? (viết 28/12/2026, 23 giờ 31, trước khi chạy)
+
+**Bằng chứng cũ.** (i) PHOENIX hạt 1: pha 1 rút từ 3.000 xuống 1.200 bước thì Hand −0,128 [−0,168; −0,088]; bản dài học thuộc câu train. (ii) 1.200 bước pha 2 chỉ là 0,47 lượt dữ liệu How2Sign, 0,78 lượt CSL, 2,03 lượt PHOENIX. (iii) Clip để riêng của PHOENIX: tốc độ học của Qwen 9e-5 → 3e-5 làm loss thấp hơn (0,9315 → 0,9270), đo trên mạng một lượt khác điểm xuất phát.
+**Chưa biết.** Ghép lại trong kiến trúc này thì được bao nhiêu, ở độ dài tự đoán. Đây là *tuning*, không phải đóng góp; mục đích là để kiến trúc sau không ăn nhờ một đối chứng yếu.
+
+**Thay đổi, một gói duy nhất cho cả ba bộ.**
+
+| | Công thức cũ | Công thức mới |
+|---|---|---|
+| Độ dài hai pha | 3.000 + 1.200 bước | 5 + 3 lượt dữ liệu |
+| Trọng số được giữ | cuối cùng | loss chuyển động thấp nhất trên ~256 clip train để riêng, nhìn mỗi 1/4 lượt |
+| Tốc độ học của Qwen | 9e-5 | 3e-5 |
+| Batch pha 2 | 12 | 24 |
+| Số lượt mạng | 6 | 2 |
+
+Validation không tham gia việc chọn mốc.
+
+**Chạy.** PHOENIX hạt 1 (so với `refine` công thức cũ, hạt 1), rồi How2Sign hạt 0 (so với mốc). Khoảng 2,5 giờ GPU.
+**Đạt, từng bộ:** tổng Body + Hand giảm ≥ 0,06 trên PHOENIX, ≥ 0,15 trên How2Sign (hai hạt giống của How2Sign từng lệch 0,117 Body), khoảng tin cậy không chứa 0; mỗi cột không xấu đi quá 0,04; nội dung giảm không quá 1,5 điểm (Uni-Sign 0,02); biên độ mỗi tay giảm không quá 0,05; FGD tăng không quá 10 %; tỷ lệ độ dài 0,98–1,02.
+**Quyết định.** Đạt ở ít nhất một bộ và không trượt ở bộ kia: dùng cho cả ba bộ, làm nền của phiếu 3. DTW giảm nhưng biên độ trượt: không nhận, vì đó là co động tác. Không đạt ở đâu: giữ công thức cũ, chỉ đổi số lượt mạng.

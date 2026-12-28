@@ -34,13 +34,14 @@ class Method(BaseMethod):
         """trains on the cached latents of the training clips; `val` gives only the names that its stored plans belong to"""
         hp, corpus = self.hparams, self.cfg["data"]["source"]
         plans = PROJECT_ROOT / hp["plans"].format(corpus=corpus)
+        told = ["--evidence", str(PROJECT_ROOT / hp["evidence"].format(corpus=corpus))] if hp["evidence"] else []
         self.plans = dict(zip([x["name"] for x in val.inputs], json.loads(plans.read_text())["val"], strict=True))
         if hp["more_plans"]:  # {name: [sign, ...]}, made from the sentences alone
             self.plans |= json.loads((PROJECT_ROOT / hp["more_plans"].format(corpus=corpus)).read_text())
         if hp["trained"]:
             self.path = PROJECT_ROOT / hp["trained"].format(corpus=corpus)
         else:
-            self.path = train_network(parser().parse_args([corpus, "model", "--plans", str(plans), "--seed", str(self.ctx.seed), "--out", str(self.ctx.ckpt_dir), *options(hp["train"])]))
+            self.path = train_network(parser().parse_args([corpus, "model", "--plans", str(plans), "--seed", str(self.ctx.seed), "--out", str(self.ctx.ckpt_dir), *told, *options(hp["train"])]))
         self.ctx.logger.info(f"network {self.path}")
 
     def predict(self, inputs: list[dict]) -> list[np.ndarray]:
@@ -52,7 +53,7 @@ class Method(BaseMethod):
         stretch = self.hparams["stretch"]
         if isinstance(stretch, dict):
             stretch = stretch[self.cfg["data"]["source"]]
-        out = self.generator(inputs, [self.plans[x["name"]] for x in inputs], batch=self.hparams["batch_size"], stretch=stretch)
+        out = self.generator(inputs, [self.plans[x["name"]] for x in inputs], batch=self.hparams["batch_size"], stretch=stretch, clear=self.hparams["clear"], calm=self.hparams["calm"])
         np.savez_compressed(Path(self.ctx.ckpt_dir).parent / "predictions.npz", **{x["name"].replace("/", "__"): y for x, y in zip(inputs, out)})
         return out
 

@@ -9,6 +9,9 @@ eval:
 method:
   trained: null            # null = train; or a checkpoint, {corpus} is filled in: prediction only
   plans: outputs/sign_residual_flow/plans/{corpus}.json   # gloss-free signs of the training and validation sentences, those of the reported method
+  evidence: null           # {corpus} file of how surely every sign of a training clip is signed; null = the network is not told
+  clear: signed            # with evidence: how clearly to sign, signed | usual | a number z | null
+  calm: true               # with evidence: trunk, neck and head as usual, only arms and hands as clear as that; twice the work
   more_plans: null         # signs of further sentences, {name: [sign, ...]}, made beforehand from the sentences alone
   batch_size: 32           # at prediction
   stretch: {phoenix: 1.0, csl: 1.092, how2sign: 1.058}    # factor on the clip lengths that the network tells, taken over from the reported method
@@ -20,5 +23,6 @@ method:
     batch: [32, 12]
     lr: [0.00009, 0.0003]  # language model, other parts
     phases: 6              # frames of a sign prototype
+    writes: false          # true: the network writes the prototypes from the names, there is no table
     spread: 0.3            # flow: noise around the prototypes
     memory: 20             # GB
