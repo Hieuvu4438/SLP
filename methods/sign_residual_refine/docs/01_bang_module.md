@@ -1,0 +1,59 @@
+# Đường đi thật và bảng quyết định từng khối
+
+Bảng sống, sửa sau mỗi quyết định. Lập 28/12/2026.
+
+## Đường đi từ câu tới SMPL-X
+
+```
+HUẤN LUYỆN TRƯỚC (kế thừa V20–V23)                    LÚC SINH: chỉ có câu
+ codec 3D 128 chiều, 4 khung/token  ────────────┐      câu
+ V22: flow chung ba bộ, 16.000 bước             │       │  planner (có trước, học từ câu + dãy ký hiệu của tập train)
+ V23: flow + rollout riêng từng bộ              │       ▼
+        │ trọng số đầu                          │      dãy ký hiệu
+        ▼                                       │       │
+HỌC RESIDUAL                                    │       ▼  Qwen3-0.6B, lượt 1 đọc [câu | dãy]
+ dãy ký hiệu của clip train                     │      độ dài clip, thời lượng từng ký hiệu
+  + mốc thời gian (gióng cục bộ)                │       ▼
+ bảng mẫu: trung bình latent, 6 pha,            │      neo: mỗi token biết mình thuộc ký hiệu nào, ở đâu trong đó
+  bỏ clip đang học                              │      mẫu trải lên trục thời gian = src
+ pha 1: 3.000 bước, khớp latent                 │       ▼  Qwen3-0.6B, lượt 2–7
+ pha 2: 1.200 bước, chạy cả 6 bước,             │      flow 6 bước: src + 0,3·nhiễu → src + phần sửa
+  soft-DTW trên thân 3D                         │        mỗi bước được xem thân 3D của ước lượng trước
+                                                └────▶  codec giải mã → 133 số SMPL-X mỗi khung
+```
+
+Dãy ký hiệu không dùng gloss của người chú giải: PHOENIX và How2Sign lấy từ nội dung của câu, CSL lấy tên tự tìm. Chi phí: 7 lượt Qwen mỗi câu; học 0,9 giờ (CSL), 1,6 giờ (PHOENIX), 1,2 giờ (How2Sign), 17 GB, *chưa kể* V22, V23, codec và planner.
+
+## Hai loại số
+
+- **[D]** = độ dài mạng tự đoán, `scripts/run.py`: bảng phát triển.
+- **[C]** = cùng độ dài V23, `audit/score.py`: chỉ để chẩn đoán. Không trộn hai loại trong một phép so.
+
+Nội dung = tỷ lệ ký hiệu bộ đọc trên ba bộ nhận ra, %. Nếu không ghi khác thì mỗi số là một hạt giống.
+
+## Bảng
+
+| Khối | Loại | Bằng chứng đã có | Xếp loại bằng chứng | Nhiễu còn lại, điều chưa biết | Đối chứng tối giản | Kết luận hiện tại |
+|---|---|---|---|---|---|---|
+| Học tiếp từ V23 cùng ngân sách | kỹ thuật train | [C] V23 → `plain`: PHX 4,696/6,184 → 4,734/6,248; CSL 5,274/6,976 → 5,247/6,901; H2S 6,449/9,121 → 6,356/9,058. Nội dung +1,3 / +2,4 / – | dùng trực tiếp, 1 hạt giống | `plain` bỏ cả lexical phase của V23 | `plain` | không phải nguồn cải thiện chính; PHX còn kém đi |
+| Dãy ký hiệu + neo + thời lượng | **đóng góp** | [C] `plain` → `anchor`: Hand −0,007 / −0,086 / −0,106; nội dung +8,0 / +10,9 / –. Tráo dãy thì mất nội dung | dùng trực tiếp, 1 hạt giống | lợi hình học trên PHX không thấy | `plain`, `anchor` | **giữ**: nguồn nội dung chính |
+| Bảng mẫu làm đích trải, dự đoán tuyệt đối (`proto`) | thử nghiệm | [C] CSL 5,258/6,822, nội dung 35,4 (không hơn `anchor`) | dùng trực tiếp, chỉ CSL | – | `--absolute` | **loại** |
+| Mẫu + dự đoán phần sửa | **đóng góp** | [C] `anchor` → `residual`: CSL 5,231/6,815 → 5,265/6,774, nội dung 35,5 → 45,2; PHX 4,723/6,241 → 4,680/6,134, 35,2 → 39,4; H2S 6,373/8,952 → 6,333/8,926 | dùng trực tiếp, 1 hạt giống; PHX hạt 1 kém hẳn (6,250) | cờ này đổi luôn khởi tạo bằng 0 của lớp cuối | `anchor` + khởi tạo bằng 0 | **giữ**; phần khởi tạo chưa tách |
+| Mẫu có phải truy hồi không | nghi vấn | bỏ clip đang học; mạng nhỏ viết được mẫu ngang bảng (sai số 0,993 / 0,993 / 0,997 của bảng) | dùng trực tiếp (CPU, latent) | chưa thay trong Residual | mạng viết mẫu | có đường thoát nếu bị hỏi |
+| **Flow matching + ODE** | nghi vấn | [C] tắt lúc sinh, CSL: bỏ nhiễu 5,264/6,772/45,2; không đưa trạng thái ODE 5,325/6,805/45,0; mọi token chung một nhịp 5,265/6,774/45,2 (gốc 5,265/6,774/45,1) | **chỉ gợi ý**: mạng đã học cùng flow | chưa có bản hồi quy nào học lại cùng đích, điều kiện, mạng | `--estimator refine`, `once` | **chưa rõ → phiếu 1** |
+| Lặp 6 bước + phản hồi 3D | nghi vấn | [C] CSL, tắt lúc sinh: bỏ phản hồi 5,975/7,591; 1 bước 5,292/7,007/43,7 | **chỉ gợi ý** (tắt thứ mạng đã quen) | mạng một lượt học lại có bù được không? `split` một lượt đạt 5,275/6,844 nhưng khác công thức | `once` so với `refine` | **chưa rõ → phiếu 1** |
+| Lịch từng token so le | kế thừa V23 | tắt lúc sinh không mất gì trên CSL; để lại nhịp giả 16 khung (H2S 2,5–8,1 %) | gợi ý | – | `refine` không có lịch này | bỏ nếu phiếu 1 cho phép |
+| Soft-DTW + dynamics + envelope (pha 2) | kế thừa V23 | loss đúng bằng thước đo: CSL 5,156/6,633 nhưng nội dung 40,3, biên độ 0,65 | dùng trực tiếp | chưa bỏ từng loss | – | giữ nguyên khi chưa có giả thuyết |
+| Số bước pha 1 | kỹ thuật train | [C] PHX hạt 1: 3.000 → 1.200 bước, Hand 6,250 → 6,122 [−0,168; −0,088] | dùng trực tiếp, 1 hạt giống | hạt 0 chưa chạy bản ngắn | bản ngắn, nhiều hạt | ứng viên cho công thức đã tune |
+| Số lượt pha 2 | kỹ thuật train | 1.200 × 12 clip = 2,03 (PHX) / 0,78 (CSL) / 0,47 (H2S) lượt dữ liệu | chỉ gợi ý | CSL và H2S có thể chưa học đủ | – | ứng viên cho công thức đã tune |
+| Nhân tốc độ 1,092 / 1,058 | hiệu chỉnh độ dài | mạng đoán ngắn hơn thật; nhân để tổng độ dài khớp validation | – | – | – | giữ, báo tỷ lệ độ dài |
+
+## Lỗi của Residual, xếp theo phần còn có thể sửa
+
+| Lỗi | Bằng chứng | Có sửa được từ câu không |
+|---|---|---|
+| Sai hoặc thiếu ký hiệu | nội dung khoảng 40–45 %; dãy ký hiệu thật (chỉ chẩn đoán) đưa CSL xuống 4,693/5,721, nội dung 74 % | một phần: planner thêm 2 điểm F1 mỗi lần gấp đôi dữ liệu |
+| Chuyển động nhỏ và mờ | biên độ tay phải 0,72 / 0,67 / 0,48 người thật; FGD 170 / 46 / 212, SignNMFlow 51 / 13 / 50 | có, nhưng cho tới nay luôn đổi bằng DTW: Hand +0,2 |
+| Tên không quyết định động tác | tên giải thích 30 % latent trên CSL, 6 % PHX, 3,5 % H2S; hơn nửa số từ của PHX và H2S không được ký | một phần (`told`) |
+| Tư thế nền theo người ký | biết đúng người ký đáng 0,45/0,44 | không: câu không nói ai ký |
+| Phụ thuộc hạt giống, PHX | Hand 6,134 và 6,250 | có: công thức train |
