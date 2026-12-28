@@ -1,0 +1,87 @@
+# coupled_transport: Calibrated Kinematic Rendering + Coupled No-Leak Posterior-Mean Transport.
+# Defaults = one unified recipe across PHOENIX-2014T, CSL-Daily, and How2Sign (gloss-free, text-only, own predicted length).
+eval:
+  metrics: [soke_dtw_jpe_all, soke_dtw_jpe_body, soke_dtw_jpe_hand,
+            soke_dtw_pa_jpe_all, soke_dtw_pa_jpe_body, soke_dtw_pa_jpe_hand,
+            soke_dtw_pa_jpe_body_ua, soke_speed_ratio_body, soke_speed_ratio_hand,
+            length_ratio, wrist_range_left, wrist_range_right,
+            part_error_arms, part_error_palms, part_error_fingers, part_error_all,
+            nearness_body, nearness_arms, nearness_hands]
+  primary_metric: soke_dtw_jpe_hand
+  higher_is_better: false
+
+train:
+  deterministic: false
+
+method:
+  device: auto
+  language_model: facebook/mbart-large-cc25
+  plans: outputs/sign_plans/{corpus}
+  trained: null                # finished run dir of coupled_transport: reuse its networks (another decode or `again: true`)
+  init_renderer: null          # optional checkpoint dir (model.pt + folds.pt) to test Stage-2 transport in isolation on a fixed renderer
+  again: false                 # with `trained` or `init_renderer`: re-train only the transport stage
+  debug_limit: null            # first N training clips, for smoke runs
+
+  told:
+    evidence: true             # cross-fitted word evidence; new sentences ask for clear signing
+    signer: true               # training signer ID; new sentences average over all training signers
+
+  renderer:
+    repr: 6d                   # 6d = continuous 6D joint rotations averaged in SO(3) | aa = direct SOKE axis-angle (ablation)
+    factored_head: true        # articulator-factored decoder with wrist-to-hand conditioning | false = flat head (ablation)
+    width: 512
+    layers: 8
+    heads: 8
+    dropout: 0.1
+    shapes: 64
+    read: true
+    draw: false                # ablation: single-stage conditional flow drawing whole motion from noise (transport: null)
+    steps: 4000                # minimum steps
+    passes: 28                 # passes over training clips (unified convergence across all 3 corpora)
+    batch: 64
+    lr: 3.0e-4
+    warmup: 500
+    average: 0.25              # weight averaging over the last quarter of steps (avoids averaging underfit early weights)
+    predicted_plans: 0.5
+    least: 5
+    hide_name: 0.15
+    hide_signer: 0.15
+    hide_word: 0.1
+    weights: {pose: 1.0, joint: 1.0, choice: 1.0, speed: 1.0, state: 0.1, shape: 0.2, duration: 0.2, palm: 0.5}
+    hand_joint_weight: 8.0     # balanced against body joint weight (10.0) so hands are not starved of FK gradient
+
+  transport:                   # null = return renderer output directly
+    folds: 2                   # OOF renderers so transport pairs match unseen-sentence distribution
+    coupled: true              # 4-part cross-attending transport (trunk+arms, L hand, R hand, face) | false = isolated streams
+    gt_leak: false             # false = OOF predicted shapes (exact inference match) | true = oracle GT shapes (DAT ablation)
+    steady: 0.24               # low-pass target at 6 Hz to remove pose-tracker jitter
+    start: 0.25                # starting perturbation scale in units of channel RMS spread
+    noise_smooth: 2.5          # temporal Gaussian kernel std (frames) for starting noise; 0.0 = frame-IID white noise
+    told: false                # ablation: true = conditional flow told the rendering, starting from noise
+    width: 384
+    heads: 6
+    window: 16
+    layers: 6
+    steps: 4000
+    batch: 64
+    lr: 3.0e-4
+    warmup: 500
+    second: 0.25               # Self-Flow two-level time augmentation
+    weights: {pose: 1.0, joint: 1.0, speed: 1.0, palm: 0.5}
+
+  decode:
+    clear: true
+    signer: mean               # mean | draw
+    gate: entropy              # entropy = confidence-gated shape blend | const = fixed `shape` | none = 0
+    shape: 0.7                 # used when gate == const
+    shape_scale: 1.5           # w = clip(shape_scale * (1 - H(p)/log K), 0, shape_max) when gate == entropy
+    shape_max: 0.85
+    shape_smooth: 3            # single smoothing kernel width (frames) for chosen handshape transitions
+    choose: law                # law = OT frequency-balanced prices | top | draw
+    cut: null                  # null = soft probability mix (cleaner; Ticket 4 showed 0.2 had no significant gain) | float | law
+    steps: 25
+    hold: 0.7                  # Hz: slow trunk+arm movement stays as rendered; null = transport all
+    meet: null
+    guide: 1.0
+    seed: 0
+    batch: 32
