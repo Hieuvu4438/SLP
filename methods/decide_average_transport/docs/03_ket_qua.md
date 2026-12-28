@@ -175,3 +175,21 @@ Xếp hạng câu bằng Uni-Sign (MRR, người thật 0,757): MaDiS 0,481 · S
 - **So với `residual`:** hơn về nội dung trên PHOENIX và How2Sign; trên CSL hai thước nội dung **trái chiều**, chưa kết luận được. FGD thấp hơn trên cả ba bộ (54 / 21 / 49 so với 170 / 46 / 212). **Hand kém hơn trên cả ba bộ**, Body kém hơn ở CSL, hoà ở PHOENIX.
 - **So với SignNMFlow:** hơn mọi cột ở cả ba bộ, trừ FGD PHOENIX và CSL.
 - **So với MaDiS:** hơn mọi cột, trừ Hand How2Sign (hoà; clip MaDiS chỉ dài 63 %) và FGD How2Sign.
+
+## 8. `dat_v2` trên CSL (28/12, 18:38, validation, 1 hạt giống)
+
+Bộ vẽ học 28 lượt, trung bình trọng số 25 % cuối, không ngưỡng cứng cho tay khuất. Lượt chạy: `outputs/runs/dat_v2/decide_average_transport/seed0_20261228-162854-665983`. Ghép cặp theo clip, khoảng tin cậy 95 %.
+
+| `dat_v2` trừ | Body | Hand | dấu (giám khảo) | BLEU-4 Uni-Sign |
+|---|---|---|---|---|
+| `dat_v1` | −0,043 | −0,063 | +2,0 [+1,4; +2,6] | +1,89 [+1,04; +2,68] |
+| `residual` | **+0,081** [+0,046; +0,115] | **+0,201** [+0,159; +0,242] | −0,2 [−1,0; +0,5] | +4,46 [+3,35; +5,65] |
+
+Dương ở Body và Hand là xấu hơn. So với `residual`, `dat_v2` hơn ở BLEU và FGD (18,1 so với 46,0), ngang ở số dấu, thua ở cả hai cột DTW.
+
+**Xem mù với `residual`** (`outputs/slp_review/csl_v2_vs_residual_v1`, 6 clip chọn theo độ dài trước khi có điểm, nhận xét khoá trong `notes_before_key.json` trước khi mở `key.json`): `dat_v2` được chọn 3 (`clip_001, 002, 003`), hòa 3 (`clip_004, 005, 006`), `residual` 0. Lý do ở ba clip: giữ hình tay cuối câu và ngón trỏ lâu như clip gốc, đủ dấu theo thứ tự.
+
+Giới hạn của lượt xem này:
+- 6 clip, một người xem không biết ngôn ngữ ký hiệu; 3 thắng 0 thua chưa loại được may rủi (kiểm định dấu hai phía p = 0,25).
+- Xem bằng dải ảnh 5 khung một hình, nên không đánh giá được độ mượt hay nhịp ở tốc độ thật. Video tốc độ gốc nằm trong `blind/`.
+- Cả hai hệ đều bỏ dấu của clip gốc ở `clip_001, 004, 005`.
