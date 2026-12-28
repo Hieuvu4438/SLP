@@ -561,3 +561,15 @@ CT-1 đã bác tầng vận chuyển mới, nên cấu hình CT-2 ghi ở `01_th
 - **Quyết định.** Nếu (i) hoặc (ii) không giữ dấu trên một bộ: bỏ tuyên bố đó cho bộ đó, không thêm hạt giống để tìm lại.
 - **Giá.** Bước mỗi lượt (vẽ + hai bản học chéo + vận chuyển): PHOENIX 12.000, CSL 20.100, How2Sign 31.100. Ở 2,4–4,5 bước/giây trên máy dùng chung: khoảng 4 đến 7,5 giờ cho một hạt giống ba bộ.
 - **Đoán.** Độ lệch chuẩn khoảng 0,02–0,04 (Body, Hand) và 0,5–1 điểm dấu; (i) giữ trên PHOENIX và How2Sign, (ii) giữ cả ba bộ, (iii) giữ.
+
+**Phiếu CT-1d, sau chạy (19:30; `outputs/dat/logs/dat_r56_csl_*.log`).** CSL, chỉ bộ vẽ, 56 lượt trừ 28 lượt:
+
+| | ngưỡng | đo được | |
+|---|---|---|---|
+| dấu (giám khảo) | ≥ +1,0 | +0,7 [+0,0; +1,3] | **trượt** |
+| Hand | ≤ −0,03, không chứa 0 | −0,013 [−0,038; +0,011] | **trượt** |
+| Body | | +0,001 [−0,016; +0,018] | |
+| FGD (giám khảo / mạng đọc) | | 38,5 → 36,4 / 32,0 → 30,4 | |
+
+- **Chốt 28 lượt cho cả ba bộ, không thử số nào khác.** Đoán (dấu +0,3 đến +1,0, Hand −0,02 đến 0) đúng. Bộ vẽ đã gần bão hoà theo số lượt.
+- `dat_v2` PHOENIX và How2Sign chạy tiếp như đã xếp.

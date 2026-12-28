@@ -170,9 +170,12 @@ Xếp hạng câu bằng Uni-Sign (MRR, người thật 0,757): MaDiS 0,481 · S
 | How2Sign | `residual` | −0,141 [−0,196; −0,084] | **+0,739** [+0,682; +0,796] | – | +6,6 [+6,1; +7,2] |
 | | pilot A | −0,016 [−0,058; +0,024] | **+0,301** [+0,253; +0,347] | – | +4,4 [+3,9; +5,0] |
 | | SignNMFlow | −1,307 [−1,406; −1,208] | −1,186 [−1,298; −1,075] | – | +7,0 [+6,5; +7,6] |
-| | MaDiS | −0,441 [−0,527; −0,359] | +0,013 [−0,089; +0,112] | – | chưa có |
+| | MaDiS | −0,441 [−0,527; −0,359] | +0,013 [−0,089; +0,112] | – | +6,7 [+6,2; +7,2] |
+| | V23 | – | – | – | +7,0 [+6,4; +7,6] |
+| | `dat_v1`, chỉ bộ vẽ | – | – | – | +1,9 [+1,5; +2,4] |
 
 - **So với `residual`:** hơn về nội dung trên PHOENIX và How2Sign; trên CSL hai thước nội dung **trái chiều**, chưa kết luận được. FGD thấp hơn trên cả ba bộ (54 / 21 / 49 so với 170 / 46 / 212). **Hand kém hơn trên cả ba bộ**, Body kém hơn ở CSL, hoà ở PHOENIX.
+- **Phép vận chuyển giúp nội dung trên How2Sign** theo người đọc ngoài: BLEU-4 6,1 → 8,0 (+1,9 [+1,5; +2,4]) so với chỉ bộ vẽ. MaDiS và V23 ở mức không nội dung (1,4 và 1,0; các đối chứng 0,6–1,0; trên câu mới 1,2 và 0,9). Lưu ý với MaDiS: clip chỉ dài 63 %, nhịp nhanh hơn thứ người đọc đã học, và 5 clip thiếu đầu ra tính là câu rỗng.
 - **So với SignNMFlow:** hơn mọi cột ở cả ba bộ, trừ FGD PHOENIX và CSL.
 - **So với MaDiS:** hơn mọi cột, trừ Hand How2Sign (hoà; clip MaDiS chỉ dài 63 %) và FGD How2Sign.
 
