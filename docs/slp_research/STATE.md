@@ -1,40 +1,58 @@
 # Trạng thái nghiên cứu SLP
 
-Trang bàn giao ngắn cho Claude. Cập nhật sau mỗi quyết định làm thay đổi hướng nghiên cứu và trước khi thu gọn ngữ cảnh nếu có thể. Giữ lịch sử chi tiết ở nhật ký từng phương pháp. Khi đọc lại, kiểm tra mốc thời gian và log thực tế trước khi nối việc.
+Trang bàn giao ngắn cho phiên SLP (Claude nhận lại từ agy tab 4 lúc 10:12 ngày 28/12/2026). Cập nhật sau mỗi quyết định làm thay đổi hướng nghiên cứu và trước khi thu gọn ngữ cảnh. Luôn kiểm tra mốc thời gian, PID, GPU, dung lượng và log thực tế trước khi nối việc.
 
 ## Mục tiêu và phạm vi
 
-- Text → SMPL-X, gloss-free, tự dự đoán thời lượng, trên PHOENIX-2014T, CSL-Daily và How2Sign. Hướng đến vượt các đối chứng phù hợp ở cả số liệu và chất lượng ký. Công bố cả điểm yếu.
-- Bảo toàn bản đã báo cáo trong `methods/sign_residual_flow/`. Có thể thay toàn bộ kiến trúc. Mỗi phương pháp mới có thư mục `methods/<tên_mới>/` riêng.
-- Quy trình nằm ở [skill slp-research](../../.claude/skills/slp-research/SKILL.md). Chỉ dùng validation để phát triển. Chưa có quyền mở test mới từ lần thiết lập này.
+- Text → SMPL-X, gloss-free, tự dự đoán thời lượng, trên PHOENIX-2014T, CSL-Daily và How2Sign. Hướng đến vượt các đối chứng phù hợp (SEEL, MaDiS, SignNMFlow; đối chiếu LaCRoS, SeRV) ở cả số liệu lẫn chất lượng ký. Công bố cả điểm yếu.
+- Bảo toàn bản đã báo cáo `methods/sign_residual_flow/` và mốc V23. Không can thiệp `methods/pseudo_gt`, `outputs/pseudo_gt`, `report/` hay tab khác.
+- Quy trình: [skill slp-research](../../.claude/skills/slp-research/SKILL.md) và 3 tệp `references/`. Chỉ dùng validation để phát triển (`scripts/run.py`). **Không tự mở test mới.** Mỗi lúc tối đa 1 job GPU cho nhánh này.
+
+## Quy tắc dọn dung lượng (bắt buộc áp dụng kể cả sau compact)
+
+- Kiểm kê `df`/`du` ngay, trước mỗi job lớn và cuối mỗi vòng.
+- Chỉ dọn file dư đã xác minh an toàn (`realpath`, không mở, không tham chiếu trong code/config/hàng đợi/tab khác) thuộc `outputs/dat`, `outputs/caf_improve`, `outputs/runs` đúng metadata method nhánh tab 4. Bảo toàn `residual`, V23, `draft53*`, `planner*.pt`, dữ liệu gốc, mô hình dùng chung, log/config/metric/video/quyết định âm và tránh tuyệt đối `pseudo_gt`.
+- **Đã dọn 28/12 (09:32–10:04):** 35 tệp xác minh an toàn (8 `model.pt` trùng của `m_*`, 1 `folds.pt` trùng của `dat_v1_fingers`, 4 `model.pt` trùng của `t3_*`, 1 `model.pt` trùng của `m_mixed_csl`, và 21 checkpoint CAF đã bác từ vòng 64–76): thu hồi **~25,1 GiB**, đưa `/` lên **136 GiB trống (97%)**. Method mới `coupled_transport` không nhân bản `model.pt`/`folds.pt` ở lượt decode hoặc `init_renderer`.
 
 ## Điểm tiếp quản
 
-**28/12/2026, 01:43. Nhánh `articulator-flow`.** Kiểm lại log trước khi nối việc: hàng đợi `outputs/caf_improve/jobs.txt` (+ `.log`), log từng lượt ở `outputs/caf_improve/logs/`.
+**28/12/2026, 10:45 giờ Việt Nam. Nhánh `articulator-flow`.** Kiểm lại log trước khi nối việc.
+- Runner: `chain.sh outputs/caf_improve/jobs.txt 40` (PID `2946445`, **không** khởi động bản thứ hai). Xem hàng đợi: `python docs/caf_sign_improve/audit/jobs.py show`.
+- Thứ tự đang chờ: học `draft53` CSL (đang chạy từ 10:38) → phiếu 5 (`choice_h2s_controls`) → chấm `draft53` CSL → **CT-1** `ct_s2` PHOENIX rồi CSL.
+- Chấm một lượt đã xong trên CPU: `outputs/dat/eval_run.sh <bộ> <thư mục lượt> <tên> [hệ khác]` (nội dung, FGD, ngón, phần thân, hai tay gặp nhau), rồi `docs/slp_redesign/audit/{compare,siclip}.py` qua `outputs/dat/cpu.sh`.
+- Đợt dọn 09:31 (người dùng yêu cầu ở phiên khác) xoá vài đầu vào dựng lại được. Đã dựng lại phần cần, chi tiết ở nhật ký dọn trong [02_nhat_ky.md](../../methods/decide_average_transport/docs/02_nhat_ky.md). Bộ nhớ đệm `v20/cache_caget` của PHOENIX và How2Sign **chưa** dựng lại (cần khi học lại `draft53`/`residual`).
 
-**1. Đang có gì** (Body / Hand là DTW-JPE; mọi số chỉ có một seed)
+### 1. Tổng hợp kết quả hiện có (validation, độ dài tự đoán trừ khi ghi khác, 1 seed)
 
-| Hạng | Bản | PHOENIX | CSL | How2Sign |
-|---|---|---:|---:|---:|
-| Mốc đã báo cáo, **test** | `residual` ([bảng](../../methods/sign_residual_flow/bao_cao/BAO_CAO.md)) | 4,450 / 5,785 | 5,519 / 7,130 | 6,457 / 8,930 |
-| SEEL, test in trong bài | | 4,45 / 6,19 | 5,48 / 7,36 | 5,62 / 8,88 |
-| Ứng viên xác nhận trên cả ba bộ | **chưa có** | | | |
-| Pilot A, validation | mốc `draft53`: ước lượng Qwen + vận chuyển, 0,7 Hz ([bảng](../../methods/articulator_flow/docs/03_ket_qua_thi_nghiem.md)) | 4,566 / 6,473 | 5,355 / 7,067 | 6,208 / 9,364 |
-| Pilot B, validation | bộ vẽ gọn đã lưu + quyết định giữ tần suất + vận chuyển giữ phần chậm 0,7 Hz | 4,591 / 6,335 | 5,343 / 6,959 | chưa vận chuyển: 6,126 / 9,489 |
+| Hệ thống | PHOENIX Body/Hand · Dấu % · FGD | CSL Body/Hand · Dấu % · FGD | How2Sign Body/Hand · Uni-Sign · FGD |
+|---|---|---|---|
+| Mốc báo cáo **test** `residual` | 4,450 / 5,785 | 5,519 / 7,130 | 6,457 / 8,930 |
+| SEEL (test in trong bài) | 4,45 / 6,19 | 5,48 / 7,36 | 5,62 / 8,88 |
+| `residual` (val) | 4,680 / 6,134 · 39,4/39,2 · 170/140 | 5,265 / 6,774 · 45,2/45,4 · 46/– | 6,333 / 8,926 · 0,684 · 212/226 |
+| Pilot A (`draft53`/`draft`, 0,7 Hz) | 4,566 / 6,473 · 38,5/38,6 · 53,8/43,0 | 5,335 / 7,042 · 45,9/46,2 · 12,7/10,4 (ownlen 0,959) | 6,208 / 9,364 · 0,854 · 46,1/49,0 (dài 0,991) |
+| **`dat_v1`** (`decide_average_transport`) | **4,662 / 6,416 · 47,4/47,2 · 54,3/43,5** | 5,390 / 7,037 · 43,0/42,9 · 20,9/17,8 | 6,193 / 9,664 · 0,935 (chờ phiếu 5) · 49,3/52,6 |
+| `dat_v1_fingers` (`shape=0`) | 4,661 / 6,435 · 46,3/46,4 · **44,6/34,2** | – (chuyển thẳng CT-1) | – |
 
-B hơn A ở PHOENIX (nội dung +7 điểm, hai tay gặp nhau 31 so với 6 %). A hơn B ở CSL (FGD 10–13 so với 19–22, nội dung +3 điểm) và ở Hand của How2Sign.
+### 2. Kết luận các phiếu DAT 1–4 (chi tiết ở `methods/decide_average_transport/docs/02_nhat_ky.md` & `03_ket_qua.md`)
 
-**2. Câu hỏi đang mở.** Cho **mỗi loại điều câu không nói một cách xử lý riêng** (hỏi, lấy trung bình, quyết định, vận chuyển mù) có hơn dùng một phép cho tất cả không? Method: [`methods/decide_average_transport`](../../methods/decide_average_transport/README.md), thiết kế và điều kiện dừng ở [docs/01](../../methods/decide_average_transport/docs/01_thiet_ke.md), nhật ký và phiếu ở [docs/02](../../methods/decide_average_transport/docs/02_nhat_ky.md). Nó nối tiếp phát hiện của hướng PRR đang tạm dừng, không đụng vào PRR, V23, `sign_residual_flow`.
+- **Phiếu 4 (Ma trận 8 hàng PHOENIX + `m_mixed_csl`, đã chốt):** 7/8 cơ chế xác nhận đúng chiều và vượt ngưỡng bằng khoảng tin cậy ghép cặp 95% (`m_mean`, `m_bare`, `m_nohold` +0,636/+0,465, `m_drawsigner` +0,482/+0,431/−6,2 dấu, `m_usual` −2,4 dấu, `m_top` +8,2 FGD/−1,1 dấu, `m_drawshape` −5,7 dấu/+0,049 Hand/−14,9 FGD). **Riêng `m_mixed` (`cut=null`) không vượt ngưỡng trên cả PHOENIX lẫn CSL** (CSL: Body −0,005 [−0,012; +0,001], Hand +0,010 [−0,003; +0,025], dấu −0,3 [−0,8; +0,2]) → **LOẠI ngưỡng cứng `cut=0,2`**.
+- **Phiếu 1 (`dat_v1`):** PHOENIX **ĐẠT** cả 3 tiêu chí (47,4 % dấu so với 38,5 % của Pilot A, hai tay gặp nhau 34,4 % so với 6 %, hình tay đúng 19,3/18,5 %). CSL **TRƯỢT** ở nội dung (−2,9 [−3,6; −2,2]) và FGD (+8,1/+7,4 so với Pilot A 12,7/10,4), dù thắng Pilot A ở hình tay đúng (25,4/28,9 vs 22,3/26,6 %) và độ rõ ngón (39,9 vs 33,4 %). Video mù CSL (`outputs/slp_review/csl_dat_vs_pilot_v1`): Pilot A 3, `dat_v1` 2, ngang 1; `dat_v1` lộ nhấp nháy hình tay rời rạc ở `clip_005`. **How2Sign TRƯỢT ở Hand** (+0,301 [+0,256; +0,346] so với pilot A; Body −0,016, FGD +3 trong ngưỡng; video mù 3 thắng, 3 ngang, 0 thua). **Vậy `dat_v1` chỉ đạt trên PHOENIX.** Hand của How2Sign: chỉ bộ vẽ 9,387, dính hình tay mức 0,7 thêm 0,121 (theo độ chắc chỉ 0,028), vận chuyển và ngưỡng khuất tay thêm 0,156.
+- **Phiếu 2 (`dat_v1_fingers`, PHOENIX, đã chốt):** Bỏ quyết định (`shape=0`) giảm FGD sâu **−9,6 / −9,2** xuống **44,6 / 34,2** (vượt SignNMFlow 51,2/40,3) và tăng tốc độ ngón (0,57 → 0,67), **nhưng** tụt dấu giám khảo **−1,2 [−2,3; −0,1]** (vượt ngưỡng −1), tụt `shape_acc` 19,3/18,5 → 15,7/15,7 %, Hand +0,018 [+0,005; +0,031], ngón mềm hơn (33,7 vs 38,4 %). Video mù (`phx_dat_vs_fingers_v1`): hòa 2–2–2. **Kết luận:** Giữ quyết định theo quy tắc. Giả thuyết nguyên nhân, CT-1 kiểm: nhồi hình tay GT vào `_pairs` làm lệch lúc học với lúc sinh (đo được: độ tin cậy $1 - H(p)/\log 64$ phân tách độ chính xác hình tay 4–6 lần trên PHOENIX và CSL).
+- **Phiếu 3 (`dat_together`, đã chốt cả 3 bộ — BÁC BỎ):** Học chung 1 bộ vẽ 70M trong 14 lượt làm xấu cả ba bộ: trung bình Δ Hand **+0,030** (cần ≤ −0,08), PHOENIX tụt −6,3/−5,9 điểm dấu (45,2 → 38,8 %), CSL Body +0,056 / Hand +0,080 / dấu −3,8, How2Sign +0,021 / +0,031. Dừng hướng học chung; tập trung đủ lượt học riêng từng bộ + kiến trúc mới.
 
-**3. Vừa kết luận** ([vòng 81](../caf_sign_improve/01_vong_nghien_cuu.md), quy tắc viết trước):
+### 3. Vòng nghiên cứu mới đang triển khai: `methods/coupled_transport/`
 
-- Báo bằng chứng từng từ, How2Sign: chọn đúng câu 0,636 → **0,840** (cần 0,80), Body +0,08, Hand +0,16. **Điều kiện sống còn đạt.**
-- Báo số đo cách ký thay tên người ký: trượt → nhãn người ký và trung bình trên mọi người ký trở lại.
-- Hình tay đúng tần suất thật: đạt ở phép kiểm độc lập trên PHOENIX (FGD −10, nội dung +1,9, Hand −0,02). Ngưỡng khuất tay theo tần suất: không đổi gì đáng kể → bỏ, giữ 0,2.
-- CSL nghẽn ở dãy ký hiệu đoán từ câu (dãy đúng: 5,28 / 6,86 → 4,81 / 5,90). How2Sign: đúng độ dài thật thì ta 5,79, đứng yên 5,87.
+- Thiết kế & phiếu CT-1 / CT-2 viết trước: [methods/coupled_transport/docs/01_thiet_ke.md](../../methods/coupled_transport/docs/01_thiet_ke.md).
+- **Bốn đổi mới giải đúng bốn lỗi đo được:**
+  1. **Loại rò rỉ hình tay GT trong cặp học vận chuyển (`gt_leak=false`) + mạng vận chuyển mù 4 bộ phận có attention chéo (`coupled=true`, thân+tay, tay trái, tay phải, mặt) + nhiễu xuất phát mượt theo thời gian (`noise_smooth=2,5` khung).**
+  2. **Quyết định hình tay giữ tần suất hiệu chuẩn theo độ tin cậy entropy (`gate=entropy`, $w = \operatorname{clip}(1.5(1 - H/\log 64), 0, 0.85)$)**, tự động giảm ép cứng trên khung mơ hồ / How2Sign.
+  3. **Bộ vẽ 6D liên tục (`repr=6d`) + đầu giải mã tách khớp điều kiện cổ tay → bàn tay (`factored_head=true`) + loss hướng cổ tay toàn cục (`palm=0,5`) + cân bằng khớp bàn tay (`hand_joint_weight=8`) + lịch 28 lượt với trung bình 25 % cuối (`average=0,25`).**
+  4. **Lược bỏ ngưỡng cứng `cut=0,2` (`cut=null`).**
+- **Soát lại mã trước khi chạy (10:22):** sửa một lệch giữa lúc học và lúc sinh (trạng thái khuất tay làm tròn khi học, để mềm khi sinh). Phiếu CT-1 đổi bảy thứ cùng lúc nên chỉ kết luận được cả tầng; bốn hàng tách yếu tố đã viết trước ở [nhật ký](../../methods/coupled_transport/docs/02_nhat_ky.md). 57 kiểm thử qua.
 
-**4. Đang chạy** (một tiến trình GPU, theo thứ tự): lượt đầy đủ đầu tiên `dat_v1` trên PHOENIX (từ 01:28) → CSL → phép thử ngón tay "quyết định hay vận chuyển" (`dat_v1_fingers`, PHOENIX; đạt thì chạy cả CSL) → How2Sign → mốc `draft53` cho CSL. Đoán và tiêu chí ở phiếu 1 và 2 của docs/02.
+### 4. Kế tiếp
 
-**5. Nhánh đã dừng.** Danh sách ở mục "đã bác" của nhật ký và [thí nghiệm PRR](../slp_redesign/03_thi_nghiem.md) mục 9. Không quay lại đổi loss, lịch, mốc Hz, mức xin rõ của pilot A. Mở lại chỉ khi có nguồn thông tin mới.
-
-**6. Còn thiếu trước khi kết luận.** Bảng ba bộ từ một công thức, độ dài tự đoán, qua `scripts/run.py`; ≥ 3 seed; ma trận phép × điều chưa biết (cờ đã có đủ, kể cả hai đối chứng "bốc thăm": `renderer.draw`, `transport.told`); video ghép cặp mù theo ID cố định; người biết ngôn ngữ ký hiệu chưa có; hàng so sánh LaCRoS [2612.15280](https://arxiv.org/abs/2612.15280) và SeRV [2609.05742](https://arxiv.org/abs/2609.05742). Phải nói rõ: DTW-JPE là tổng không chia độ dài nên thưởng clip ngắn và tư thế đứng yên; số "đứng yên" 5,87 của How2Sign dùng độ dài thật, ở độ dài tự đoán là 6,22.
+1. Phiếu 5: thước Uni-Sign trên How2Sign có đo nội dung không (đối chứng đổi câu). Chưa dùng số 0,935 trước đó.
+2. CT-1 theo tiêu chí viết trước, rồi bốn hàng tách yếu tố trên PHOENIX. Bỏ yếu tố không có ích trước khi học bản đủ.
+3. CT-2 trên ba bộ nếu CT-1 đạt. Đích Hand ≤ 9,20 của How2Sign khó: riêng bộ vẽ hiện là 9,387.
+4. Còn thiếu trước khi kết luận: ≥ 3 seed, ablation phải học lại (`told.*`, `renderer.draw`, `transport.told`), bảng ba bộ một công thức, chi phí, video ca khó, người biết ngôn ngữ ký hiệu. Muốn chấm test phải hỏi người dùng.
