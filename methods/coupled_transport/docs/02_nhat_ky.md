@@ -458,3 +458,90 @@ CT-1 đã bác tầng vận chuyển mới, nên cấu hình CT-2 ghi ở `01_th
 
 - **Kết luận của vòng này: giữ `cut=null`.** Trượt sát nút vẫn là trượt; quy tắc không ghi dùng mạng nào nên tôi lấy mạng đã dùng ở mọi phiếu trước, dù cách đọc kia cho đạt.
 - **Kiểm lại bằng bằng chứng độc lập** (viết bây giờ, trước khi có số): khi có `dat_v2` PHOENIX và How2Sign, sinh thêm hàng `cut=0,2` ở hai bộ đó. Hàng này đằng nào cũng cần cho bảng ablation. Chỉ trả lại ngưỡng nếu **cả hai** bộ mới đạt đủ các ngưỡng trên, với nội dung đọc bằng mạng giám khảo (PHOENIX) và Uni-Sign tinh chỉnh (How2Sign, khoảng tin cậy không nằm hẳn dưới 0).
+
+## Phiếu 14. FGD thấp của pilot A đến từ không gian của codec? (viết 28/12, 18:39, trước khi có số)
+
+- **Quan sát.** Trên CSL pilot A có FGD 13,7 với 45,5 % dấu; `dat_v2` 18,1 với 45,0 %. Phiếu 9–11: khoảng cách không phải biên độ, không phải lệch chung, mà là phương sai sai hướng. Khác biệt chưa thử của pilot A: mọi khung nó xuất ra đi qua một bộ giải mã học trên chuyển động thật (codec CAGE), còn `dat` xuất thẳng 133 số.
+- **Hai cách hiểu.** (a) `dat` ra những tổ hợp khớp, nhịp mà người thật không có; chiếu lên đa tạp của codec là hết. (b) Tổ hợp nào cũng hợp lệ, cái sai là *chọn* chuyển động nào cho câu nào; chiếu không đổi gì.
+- **Phép thử** (CPU, CSL, đầu ra đã lưu): mã hoá rồi giải mã `dat_v2`, pilot A và clip thật; so FGD, dấu, Body, Hand trước và sau.
+- **Quy tắc.** `dat_v2` giảm ≥ 3 điểm FGD ở cả hai mạng đọc và dấu ≥ −1,0: (a), kiến trúc kế tiếp đặt phép vận chuyển trong một không gian ẩn học được. Giảm < 1: (b), bỏ hướng không gian ẩn như lời giải thích cho FGD. Ở giữa: chưa kết luận, không xây gì trên nó.
+- **Kiểm.** Clip thật qua codec phải còn FGD ≤ 3, nếu không thì phép chiếu tự làm hỏng và phiếu vô hiệu.
+- **Giới hạn.** Chiếu sau khi sinh yếu hơn học vận chuyển trong không gian ẩn; kết quả (b) không loại hẳn ích lợi của thước đo khoảng cách trong đó.
+- **Đoán.** Giảm 0–1: (b).
+
+**Phiếu 14, sau chạy (18:45; `outputs/dat/logs/t14_{make,fgd,cmp,cmpA,crisp}.log`, mã `codec_project.py`).** CSL, FGD giám khảo / mạng đọc:
+
+| | trước | qua codec | dấu |
+|---|---|---|---|
+| clip thật | 0 | 0,25 / 0,20 | – |
+| `dat_v2` | 18,1 / 15,5 | 19,3 / 16,6 | +0,1 [−0,2; +0,3] |
+| pilot A | 13,7 / 11,3 | 14,7 / 12,3 | −0,3 [−0,5; −0,0] |
+
+- Kiểm đạt (clip thật 0,25). FGD **tăng** 1,1 thay vì giảm ≥ 3 → **(b)**: từng khung của `dat_v2` hợp lệ, đa tạp tư thế không giải thích FGD. Không xây vận chuyển trong không gian ẩn vì lý do này. Đoán (giảm 0–1) đúng hướng kết luận, sai dấu.
+- Phụ: codec tự nó làm mờ ngón của clip thật (ngón rõ 40,0 → 34,6), thêm một lý do để không dùng.
+
+## Phiếu 15. FGD là do ký dấu nào, hay do ký mỗi dấu ra sao? (viết 28/12, 18:45, trước khi có số)
+
+- **Quan sát.** FGD ở đây tính trên từng khung (bước 4), lớp ngay trước đầu ra của mạng đọc từ. Vậy hiệp phương sai chứa cả *tần suất các dấu* lẫn *cách thể hiện trong một dấu*. Mọi phiếu trước chỉ tìm ở vế sau.
+- **Phép thử** (CPU, CSL, đầu ra đã lưu; `dat_v2`, pilot A, SignNMFlow). Gán mỗi khung một lớp bằng dấu mạng đọc đoán (kể cả lớp trống), rồi thay từng phần bằng của người thật:
+  1. *chỉ tần suất:* khung thật, cân lại theo tần suất lớp của máy → FGD do chọn dấu;
+  2. *sửa tần suất:* khung của máy, cân lại theo tần suất thật;
+  3. *sửa thêm trung bình từng dấu:* (2) và dời trung bình mỗi lớp về của người thật → còn lại là biến thiên trong một dấu.
+  Kèm hàng dãy dấu đúng (`compact_oracle`, `residual_oracle`) so với chính hệ đó khi tự lập dãy.
+- **Quy tắc.** Phần nào mất ≥ 50 % FGD của `dat_v2` khi được sửa thì là đích của kiến trúc kế tiếp: (1–2) bộ lập dãy và độ rõ, (3) bộ vẽ trung bình, còn lại là phép vận chuyển. Không phần nào ≥ 50 %: báo là chia đều, thôi tìm một nguyên nhân cho FGD.
+- **Giới hạn.** Lớp do chính mạng đọc gán, nên khung ký mờ bị đẩy sang lớp trống; dùng cả hai mạng để kiểm.
+- **Đoán.** Tần suất 30–40 %, phần lớn do lớp trống; trong một dấu khoảng một nửa.
+
+**Phiếu 15, sau chạy (18:49; `outputs/dat/logs/t15.log`, mã `docs/slp_redesign/audit/fgd_signs.py`).** CSL, mạng giám khảo (mạng đọc cho cùng bức tranh):
+
+| | FGD | chỉ tần suất dấu | sửa tần suất | sửa thêm trung bình từng dấu |
+|---|---|---|---|---|
+| `dat_v2` | 18,1 | **0,17** | 17,2 | 12,8 |
+| pilot A | 13,7 | 0,16 | 13,1 | 10,2 |
+| SignNMFlow | 13,4 | 0,36 | 12,8 | 9,6 |
+| `residual` | 46,1 | 0,15 | 44,8 | 30,3 |
+| `residual`, dãy dấu đúng | 43,2 | 0,32 | 42,0 | 28,0 |
+| người ký khác, cùng câu | 2,3 | 0,05 | 2,2 | 2,0 |
+
+- **Ký dấu nào góp khoảng 1 %.** Dãy dấu đúng chỉ bớt 6 % (`residual`) và 8 % (bộ vẽ cũ `compact_x`). FGD không phải thước nội dung và không chữa được bằng bộ lập dãy.
+- **Trong một dấu: 71 %** của FGD `dat_v2` → theo quy tắc đây là đích, tức phép vận chuyển. Trung bình từng dấu 24 %, tần suất 5 %. Đoán của tôi (tần suất 30–40 %) sai xa.
+
+## Phiếu 16. Hỏng kiểu gì ở clip thật thì giống lỗi của `dat_v2`? (viết 28/12, 18:49, trước khi có số)
+
+- **Phép thử** (CPU, CSL). Làm hỏng clip thật theo từng cách, mỗi cách một cơ chế, lấy độ lệch hiệp phương sai so với clip thật (D_hỏng), rồi so **hướng** với độ lệch của `dat_v2` (D_máy): cos = ⟨D_hỏng, D_máy⟩ / (|D_hỏng| |D_máy|). Hướng không phụ thuộc cỡ của phép làm hỏng.
+- **Các cách:** ngón mờ theo thời gian; tay mờ; ngón biên độ nhỏ; tay biên độ nhỏ; lòng bàn tay mờ; ngón gán về 64 dáng (chính phép quyết định của ta); ngón lệch nhịp với tay; hai tay lệch nhịp; tay lệch chỗ chậm; rung; nhịp đều hoá; trung bình hai người ký cùng câu; ghép ngón người này với tay người kia.
+- **Quy tắc.** Cách có cos ≥ 0,6 ở cả hai mạng và cao hơn hẳn các cách khác (≥ 0,15) là cơ chế để sửa. Nếu nhiều cách cùng ≥ 0,6: không phân biệt được bằng phép này. Không cách nào ≥ 0,4: lỗi không thuộc danh sách, thôi đoán.
+- **Đoán.** Ngón mờ hoặc gán 64 dáng cao nhất, khoảng 0,6; lệch nhịp khoảng 0,3.
+
+**Phiếu 16, sau chạy (18:53; `outputs/dat/logs/t16.log`, mã `docs/slp_redesign/audit/fgd_like.py`).** CSL, cos với `dat_v2` / pilot A / SignNMFlow / `residual`, mạng giám khảo:
+
+| cách làm hỏng clip thật | cos | | cách làm hỏng | cos |
+|---|---|---|---|---|
+| trung bình hai người ký | +0,29 / +0,37 / +0,52 / **+0,55** | | ngón biên độ 0,7 | **−0,33** / −0,03 / +0,10 / +0,18 |
+| tay biên độ 0,8 | +0,27 / +0,35 / +0,40 / +0,32 | | ngón gán 64 dáng | −0,23 / +0,10 / +0,21 / +0,23 |
+| tay mờ theo thời gian | +0,23 / +0,20 / +0,51 / +0,35 | | ngón chậm 5 khung | −0,23 / +0,00 / +0,02 / −0,02 |
+| lòng bàn tay mờ | +0,16 / +0,17 / +0,31 / +0,25 | | ngón mờ theo thời gian | −0,21 / −0,10 / +0,04 / +0,15 |
+
+- **Không cách nào ≥ 0,4 với `dat_v2`** → theo quy tắc, lỗi không thuộc danh sách, thôi đoán theo danh sách. Đoán của tôi (ngón mờ, 0,6) sai cả dấu.
+- Phép đo có hiệu lực: nó nhận ra đúng `residual` là hệ lấy trung bình (0,55).
+- `dat_v2` và pilot A lệch cùng hướng (0,66), nên phần lớn lỗi là chung cho hai hệ, pilot A chỉ nhẹ hơn.
+- Dấu âm ở mọi hàng làm mờ hay thu nhỏ ngón: ngón của `dat_v2` lệch về phía ngược với mờ.
+
+## Phiếu 17. FGD của `dat_v2` nằm ở phần nào của cơ thể và nhịp? (viết 28/12, 18:53, trước khi có số)
+
+- **Phép thử** (CPU, CSL). Kéo clip thật về dòng thời gian của `dat_v2` bằng DTW, chia chuyển động thành bốn phần: thân và tay **chậm** (< 0,7 Hz, phần được giữ nguyên từ bản vẽ trung bình), thân và tay **nhanh**, **cổ tay** (hướng lòng bàn tay), **ngón**. Chấm FGD cả 16 tổ hợp máy / thật, chia cho từng phần bằng giá trị Shapley. Làm y hệt với pilot A.
+- **Khác phiếu 9:** phiếu 9 ghép với pilot A nên chỉ thấy phần *hơn kém nhau*; ở đây ghép với người thật.
+- **Kiểm.** Clip thật kéo giãn (0 phần của máy) phải có FGD ≤ 1/4 của `dat_v2`, nếu không thì phép kéo giãn che mất câu trả lời.
+- **Quy tắc.** Một phần chiếm ≥ 50 %: chỗ đó được thiết kế lại. Tay chậm ≥ 50 % nghĩa là *giữ* bản vẽ trung bình là sai lầm. Không phần nào ≥ 50 %: lỗi nằm ở cả chuyển động, không sửa được bằng một bộ phận; dừng nhánh chẩn đoán FGD, chuyển sang ba bộ và nhiều hạt giống.
+- **Đoán.** Ngón 45 %, tay chậm 25 %, cổ tay 20 %, tay nhanh 10 %.
+
+**Phiếu 17, sau chạy (18:58; `outputs/dat/logs/t17.log`, mã `docs/slp_redesign/audit/fgd_shares.py`).** CSL, mạng giám khảo / mạng đọc, giá trị Shapley:
+
+| | clip thật kéo giãn | cả hệ | tay chậm | tay nhanh | cổ tay | ngón |
+|---|---|---|---|---|---|---|
+| `dat_v2` | 1,9 / 1,5 | 18,1 / 15,5 | 33 / 34 % | 15 / 14 % | 26 / 26 % | 26 / 26 % |
+| pilot A | 1,5 / 1,1 | 13,7 / 11,3 | 38 / 40 % | 19 / 17 % | 26 / 26 % | 17 / 17 % |
+
+- Kiểm đạt. **Không phần nào ≥ 50 %** → theo quy tắc: lỗi trải trên cả chuyển động, **dừng nhánh chẩn đoán FGD** (phiếu 9–12, 14–17), chuyển sang ba bộ và nhiều hạt giống. Đoán (ngón 45 %) sai.
+- Khoảng cách với pilot A nằm ở ngón: thân, tay và cổ tay của máy với ngón của người thật cho 12,9 (`dat_v2`) và 13,6 (pilot A), tức ngang nhau; thêm ngón của chính hệ thì +5,2 và +0,1. Đây là cái giá của bước quyết định hình tay đã biết ở CT-1c (ngón của pilot A ghép vào thì 21,6 → 13,9), đổi lấy ngón rõ và nội dung. Đánh đổi đó đã đóng, không mở lại.
+- **Cho bài báo:** FGD của `dat` phải được nêu là điểm yếu, kèm hai điều đo được: nó không do chọn sai dấu (1 %) và không do tư thế không hợp lệ (phiếu 14).
