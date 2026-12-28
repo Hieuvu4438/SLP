@@ -26,3 +26,4 @@ Mặc định là Residual học lại. Đầu ra dùng độ dài mạng tự �
 
 - [01, đường đi từ câu tới SMPL-X và bảng quyết định từng khối](docs/01_bang_module.md)
 - [02, nhật ký: phiếu viết trước khi chạy, kết quả, quyết định](docs/02_nhat_ky.md)
+- [03, giao thức so với SEEL và SignNMFlow, ô nào so được](docs/03_giao_thuc_so_sanh.md)
