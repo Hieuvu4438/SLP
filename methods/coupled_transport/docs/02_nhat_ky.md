@@ -445,3 +445,16 @@ CT-1 đã bác tầng vận chuyển mới, nên cấu hình CT-2 ghi ở `01_th
 - **Phép thử** (CPU, chỉ đổi lúc sinh): `dat_v2` CSL với `decode.cut=0,2`, so ghép cặp với `dat_v2`. Hạn chế: phép vận chuyển của `dat_v2` học trên cặp không ngưỡng.
 - **Quy tắc.** Trả lại `cut=0,2` cho cả ba bộ nếu ngón rõ tăng ≥ 4 điểm về phía người thật (40), và dấu ≥ −0,5, Body, Hand ≤ +0,02, FGD ≤ +1. Không đạt: giữ `null`.
 - **Đoán.** Đạt: ngón rõ 39–41, các cột khác trong ±0,3 điểm / 0,01.
+
+**Phiếu 13, sau chạy CSL (18:36; `outputs/dat/logs/v2_cut_{crisp,cmp,fgd,parts}.log`).** `dat_v2` với `cut=0,2` trừ `dat_v2`:
+
+| | ngưỡng | đo được | |
+|---|---|---|---|
+| ngón rõ | ≥ +4 về phía 40 | 34,4 → 41,0 | đạt |
+| dấu, mạng giám khảo (thước của mọi quy tắc trước) | ≥ −0,5 | **−0,53** [−1,0; −0,1] | **trượt** 0,03 điểm |
+| dấu, mạng đọc | | −0,02 | |
+| Body · Hand | ≤ +0,02 | +0,009 · +0,005 [−0,007; +0,016] | đạt |
+| FGD | ≤ +1 | −0,1 / −0,2 | đạt |
+
+- **Kết luận của vòng này: giữ `cut=null`.** Trượt sát nút vẫn là trượt; quy tắc không ghi dùng mạng nào nên tôi lấy mạng đã dùng ở mọi phiếu trước, dù cách đọc kia cho đạt.
+- **Kiểm lại bằng bằng chứng độc lập** (viết bây giờ, trước khi có số): khi có `dat_v2` PHOENIX và How2Sign, sinh thêm hàng `cut=0,2` ở hai bộ đó. Hàng này đằng nào cũng cần cho bảng ablation. Chỉ trả lại ngưỡng nếu **cả hai** bộ mới đạt đủ các ngưỡng trên, với nội dung đọc bằng mạng giám khảo (PHOENIX) và Uni-Sign tinh chỉnh (How2Sign, khoảng tin cậy không nằm hẳn dưới 0).
