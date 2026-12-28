@@ -121,3 +121,25 @@ Kết quả CSL **không** lặp lại. Quyết định "bỏ flow" ở trên ch
 *Lỗi trong thiết kế.* Mốc được chọn trên clip train để riêng, nhưng V23, điểm xuất phát, đã học chính các clip đó. Loss độ dài trên chúng tăng 0,116 → 0,173 trong khi mạng đang học: mạng *quên* chúng, không phải học quá lâu. Phép chọn này nghiêng về dừng sớm. Hai bằng chứng cũ dính cùng lỗi và bị hạ xuống "chỉ gợi ý": tốc độ học của Qwen 3e-5 hoặc 1e-5 tốt hơn 9e-5 (vòng 77), và chọn mốc bằng `--watch`. Còn nguyên giá trị, vì đo trên validation: pha 1 dài 13,5 lượt hại PHOENIX (Hand +0,13), và lịch 5 + 3 lượt.
 
 *Gói mới, ít thay đổi hơn:* 5 + 3 lượt dữ liệu cố định, trọng số trung bình cuối cùng, batch pha 2 là 24, `refine` 2 lượt mạng. **Tốc độ học giữ 9e-5 / 3e-4 như bản gốc.** Không chọn mốc bằng gì cả. Tiêu chí và quyết định của hai phiếu giữ nguyên. Tên lượt: `t2_schedule`, `t1b_flow`, `t1b_jitter`, đều hạt 1 PHOENIX.
+
+**Kết quả phiếu 1b và 2 trên PHOENIX, hạt 1, hai lượt đầu (29/12, 0 giờ 56).** `outputs/runs/t2_schedule/…/seed1_20261229-000653-420698`, `outputs/runs/t1b_flow/…/seed1_*`.
+
+| PHOENIX, độ dài tự đoán, hạt 1 | Body | Hand | Nội dung | FGD | Biên độ T/P | Độ dài |
+|---|---:|---:|---:|---:|---:|---:|
+| `flow`, lịch cũ (đối chứng) | 4,724 | 6,221 | 37,6 / 37,7 | 146 / 122 | 0,93 / 0,80 | 1,003 |
+| **`flow`, 5 + 3 lượt** | **4,656** | **6,099** | 38,6 / 39,3 | 152 / 126 | 0,95 / 0,78 | 0,995 |
+| chênh với lịch cũ | −0,068 [−0,105; −0,031] | −0,122 [−0,169; −0,077] | +1,0 [−0,2; 2,2] | | | |
+| `refine` (2 lượt mạng), 5 + 3 lượt | 4,939 | 6,544 | 39,5 / 38,7 | 194 / 166 | 0,77 / 0,75 | 0,988 |
+| `flow` so với `refine`, cùng lịch | −0,283 [−0,328; −0,238] | −0,444 [−0,505; −0,384] | −0,9 [−2,3; 0,5] | | | |
+
+- **(b1) bị bác.** Học ngắn hơn không cứu hồi quy. Nó còn làm hồi quy hỏng hẳn, trong khi làm `flow` tốt lên.
+- Lưu ý: `refine` ở đây có 2 lượt mạng, bản lịch cũ có 6. Trên CSL số lượt sau thứ hai không đổi gì, trên PHOENIX chưa đo riêng.
+- **Phiếu 2 đạt trên PHOENIX với `flow`:** tổng −0,190 (cần −0,06), không cột nào ngoài biên. Còn How2Sign.
+
+*Vì sao hồi quy hỏng?* Hai quan sát, một giả thuyết đã bị bác.
+- Nó **rung**. Phần gia tốc trên 4 Hz ở cổ tay, so với dữ liệu: `flow` 0,42–0,46 lần, `refine` lịch cũ 0,59, `refine` lịch mới **1,07** (đầu ngón: 0,35–0,37; 0,45; 1,04). Rung có ngay từ lượt mạng đầu. `dynamics` trong loss pha 2 khớp tốc độ và gia tốc *từng khung* với dữ liệu, mà dữ liệu có rung do bước dựng tư thế, nên tự rung là cách rẻ để giảm loss này.
+- *Giả thuyết "DTW kém vì rung": bác.* Làm mượt đầu ra (Hann 9 khung, chỉ để chẩn đoán) đưa `refine` từ 4,939 / 6,544 về 4,875 / 6,556, vẫn kém xa. Phần lớn là sai vị trí thật.
+- Làm mượt cũng làm nội dung của nó rơi từ 39,5 xuống 35,4, trong khi `flow` chỉ rơi 0,6–1,6. **Bộ đọc cho điểm dao động nhanh**, vì nó học trên dữ liệu có rung. Từ nay nội dung cao hơn đi kèm rung cao hơn thì không được tính là tốt hơn. Công cụ: `audit/tremor.py`.
+- Ở cùng biên độ cổ tay, `flow` lịch cũ còn hơn `refine` lịch cũ nhiều hơn: +0,108 / +0,102 thay vì +0,052 / +0,079. Lợi thế không đến từ việc cử động rộng hơn.
+
+Đang chạy `t1b_jitter` để trả lời (b2).
