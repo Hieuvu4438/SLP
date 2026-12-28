@@ -217,5 +217,13 @@ Kiểm bằng tín hiệu đã biết nội dung, validation, `known_scores.py` 
 
 - **Theo quy tắc: giữ quyết định.** Mất nội dung trung bình 0,85 điểm (trong ngưỡng), nhưng Hand CSL tăng quá 0,02 và FGD CSL chỉ giảm 3, nên điều kiện "FGD giảm ≥ 5 ở hai bộ, Hand không bộ nào tăng quá 0,02" đã trượt dù How2Sign ra sao. Đoán của tôi sai ở Hand (đoán −0,03) và FGD (đoán 13–16).
 - Cách hiểu (b) đúng: khi bộ vẽ chắc hơn (CSL), quyết định làm bàn tay *gần đúng hơn*, không chỉ rõ hơn.
-- FGD CSL của bản không quyết định vẫn hơn pilot A 4 điểm (17,8 so với 13,7). Vậy phần còn lại của khoảng cách nằm ở thân và tay của bộ vẽ, không ở ngón. Phiếu CT-1b hỏi đúng chỗ này.
+- **Người dịch độc lập đồng ý:** bỏ quyết định làm BLEU-4 Uni-Sign giảm 1,75 [1,08; 2,49] (21,51 → 19,76).
+- **Khoảng cách FGD với pilot A nằm ở đâu?** Ghép ngón của bản này vào thân và tay của bản kia (ngón kéo giãn theo thời gian, nên chỉ là ước lượng), FGD giám khảo / mạng đọc:
+
+  | thân, tay ↓ · ngón → | pilot A | DAT không quyết định | DAT quyết định |
+  |---|---|---|---|
+  | pilot A | 13,7 / 11,3 | 15,1 / 12,1 | 16,2 / 13,4 |
+  | DAT | 15,5 / 12,9 | 17,8 / 14,6 | 20,9 / 17,8 |
+
+  Thân và tay của bộ vẽ DAT góp 1,8–4,7 điểm, ngón không quyết định 1,4–2,3, bước quyết định 1,1–3,1. Không có một thủ phạm duy nhất. Phần lớn nhất là thân và tay (cổ tay trái chỉ nhanh 0,64 so với 0,81 của pilot A), nên CT-1b đáng chạy trước.
 - **Bỏ khỏi hàng đợi** `dat_v1_fingers` How2Sign và `ct_none` PHOENIX: kết quả nào cũng không đổi được quyết định. Giữ `ct_s2_leak`: đó là cách duy nhất còn lại để thay tầng vận chuyển của `dat_v1`.
