@@ -44,8 +44,7 @@ Nội dung = tỷ lệ ký hiệu bộ đọc trên ba bộ nhận ra, %. Nếu 
 | Lặp + phản hồi 3D | kế thừa V23, rút gọn | [D] CSL học lại: một lượt kém `refine` +0,035 / +0,059; điểm bão hòa sau lượt thứ hai | dùng trực tiếp, 1 hạt giống | chưa tách phản hồi 3D khỏi phản hồi latent | `once` | **giữ** cùng flow, 6 bước |
 | Lịch từng token so le | kế thừa V23 | tắt lúc sinh không mất gì trên CSL; để lại nhịp giả 16 khung (H2S 2,5–8,1 %) | gợi ý | – | `refine` không có lịch này | **giữ** cùng flow |
 | Soft-DTW + dynamics + envelope (pha 2) | kế thừa V23 | loss đúng bằng thước đo: CSL 5,156/6,633 nhưng nội dung 40,3, biên độ 0,65 | dùng trực tiếp | chưa bỏ từng loss | – | giữ nguyên khi chưa có giả thuyết |
-| Số bước pha 1 | kỹ thuật train | [C] PHX hạt 1: 3.000 → 1.200 bước, Hand 6,250 → 6,122 [−0,168; −0,088] | dùng trực tiếp, 1 hạt giống | hạt 0 chưa chạy bản ngắn | bản ngắn, nhiều hạt | ứng viên cho công thức đã tune |
-| Số lượt pha 2 | kỹ thuật train | 1.200 × 12 clip = 2,03 (PHX) / 0,78 (CSL) / 0,47 (H2S) lượt dữ liệu | chỉ gợi ý | CSL và H2S có thể chưa học đủ | – | ứng viên cho công thức đã tune |
+| Độ dài hai pha (lịch train) | kỹ thuật train | [D] 5 + 3 lượt dữ liệu thay cho 3.000 + 1.200 bước. PHX hạt 1 −0,068 / −0,122 (đạt); H2S hạt 0 +0,163 / +0,068 (trượt, tư thế nền kém đi, động tác không kém); CSL hạt 0 +0,003 / +0,011 (ngang, độ dài 1,021) | dùng trực tiếp, 1 hạt giống mỗi bộ | đổi cùng lúc hai pha và batch pha 2 | PHX hạt 0 | **giữ lịch gốc** ở CSL, H2S; PHX dùng 5 + 3 nếu lặp lại ở hạt 0 (phiếu 2) |
 | Nhân tốc độ 1,092 / 1,058 | hiệu chỉnh độ dài | mạng đoán ngắn hơn thật; nhân để tổng độ dài khớp validation | – | – | – | giữ, báo tỷ lệ độ dài |
 
 ## Số ở độ dài tự đoán [D] (validation, hạt giống 0, chấm 28/12)

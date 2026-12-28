@@ -187,6 +187,18 @@ Dọn ổ sau quyết định: 6 tệp trọng số (`once`, bốn bản `refine
 - PHOENIX tạm dùng 5 + 3 lượt. Phải lặp lại ở hạt 0: tổng giảm ≥ 0,06 so với mốc 4,660 / 6,108, khoảng tin cậy không chứa 0, các biên khác như cũ. Không lặp lại thì về lịch gốc.
 - CSL dùng 5 + 3 lượt chỉ khi tổng giảm ≥ 0,06, khoảng tin cậy không chứa 0, các biên khác như cũ. Nếu không thì lịch gốc.
 
+**Phiếu 2, kết quả CSL hạt 0 (29/12, 4 giờ 35): ngang, giữ lịch gốc.** `outputs/runs/t2_flow/sign_residual_refine/seed0_20261229-033721-676978`, 1.077 clip.
+
+| CSL hạt 0, độ dài tự đoán | Body | Hand | Nội dung | FGD | Biên độ T/P | Độ dài |
+|---|---:|---:|---:|---:|---:|---:|
+| Lịch gốc | 5,354 | 6,879 | 45,2 / 45,7 | 46 / 39 | 1,01 / 0,80 | 1,000 |
+| 5 + 3 lượt | 5,357 | 6,890 | 45,0 / 45,0 | 41 / 34 | 1,00 / 0,79 | 1,021 |
+| chênh | +0,003 [−0,023; 0,030] | +0,011 [−0,021; 0,044] | −0,2 [−0,8; 0,4] | −12 % | | |
+
+Không đạt mức −0,06 và độ dài ra ngoài 0,98–1,02. **CSL giữ lịch gốc.** Còn PHOENIX chờ hạt 0 (`t2_flow_phoenix_s0`).
+Bài học: lịch train của Residual đã gần mức tốt nhất ở hai bộ lớn. Khoảng cách còn lại tới SEEL và SignNMFlow không đóng được bằng cách học lâu hơn. Không mở thêm vòng tuning lịch.
+Dọn ổ: hai checkpoint How2Sign và CSL của `t2_flow`, 1,75 GiB, danh mục ở `outputs/residual/removed.jsonl`.
+
 ## Phiếu 3. Mạng tự viết dáng ký hiệu và được báo từ nào thật sự được ký (viết 29/12/2026, 1 giờ 17, trước khi có số nền How2Sign và trước khi train)
 
 **Lỗi thật nhắm tới.** Nhiều từ của câu văn không được ký trong clip. Tỷ lệ ký hiệu trong dãy có bằng chứng rõ (z > 2): How2Sign 24 %, PHOENIX 35 %, CSL 84 %. Mạng thường xuyên thấy tên nói một đằng, clip ký một nẻo, nên học cách ít tin tên và làm mờ dáng.
@@ -205,7 +217,7 @@ PHOENIX gần như không đổi (30,1 → 31,2 %), CSL giảm nhẹ (28,6 → 2
 **Dự đoán.** Lợi nội dung theo thứ tự How2Sign > PHOENIX > CSL ≈ 0. Nếu CSL cũng tăng nhiều thì cách hiểu sai.
 
 **Mức hỏi thực tế** (`outputs/residual/ask_levels.py`, CPU, trước khi train). `signed` đòi z trung bình 3,00 ở How2Sign, 3,03 ở PHOENIX, 4,10 ở CSL; mức thường gặp là 0,32, 1,27, 3,58. Chỉ 11 / 16 / 46 % lần dùng trong train rõ hơn mức `signed` của chính từ đó. Từ gần như không bao giờ được ký ("kinda", "row") cũng bị đòi khoảng 3,1. Bản cũ hỏi z = 3 ở How2Sign mất khoảng 0,3 Hand, nên **tôi đoán `signed` sẽ trượt DTW ở How2Sign** và quyết định rơi vào nhánh mức thường gặp. Không đổi tiêu chí, không thêm mức nào khác.
-**Sửa nền (29/12, 3 giờ 50, trước khi train).** Phiếu 2 trượt ở How2Sign, nên nền và đề xuất đều dùng *lịch gốc*, đối chứng là mốc 6,379 / 8,969, MRR 0,692, FGD 226 / 212. Câu hỏi "giá DTW có phải do pha 2 quá ngắn không" cũng đã có trả lời ở nền: học dài hơn làm DTW *xấu* hơn. Tiêu chí và quyết định giữ nguyên. *Rủi ro viết trước:* pha 2 chỉ là 0,47 lượt dữ liệu, phần báo z học từ đầu có thể chưa hội tụ; đọc loss `form` và chênh lệch `signed` / mức thường gặp để biết.
+**Sửa nền (29/12, 3 giờ 44, trước khi train).** Phiếu 2 trượt ở How2Sign, nên nền và đề xuất đều dùng *lịch gốc*, đối chứng là mốc 6,379 / 8,969, MRR 0,692, FGD 226 / 212. Câu hỏi "giá DTW có phải do pha 2 quá ngắn không" cũng đã có trả lời ở nền: học dài hơn làm DTW *xấu* hơn. Tiêu chí và quyết định giữ nguyên. *Rủi ro viết trước:* pha 2 chỉ là 0,47 lượt dữ liệu, phần báo z học từ đầu có thể chưa hội tụ; đọc loss `form` và chênh lệch `signed` / mức thường gặp để biết.
 **Chạy, theo bậc.** (1) How2Sign hạt 0, đủ cả ba thay đổi, lịch gốc. (2) Chỉ khi (1) đạt: PHOENIX hạt 1. (3) Chỉ khi cả hai đạt: CSL, rồi tách `writes` và `evidence`.
 **Tiêu chí ở How2Sign,** so với nền cùng hạt, độ dài tự đoán, chấm một lần ở `signed` (chính) và một lần ở mức thường gặp (phụ):
 - Uni-Sign cao hơn ít nhất 0,10 và FGD thấp hơn ít nhất 20 %;
