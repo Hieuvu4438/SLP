@@ -168,6 +168,22 @@ Dọn ổ sau quyết định: 6 tệp trọng số (`once`, bốn bản `refine
 
 **Bổ sung phiếu 2 (29/12, 1 giờ 19, chưa có số How2Sign):** thêm CSL hạt 0, `flow`, 5 + 3 lượt (khoảng 1 giờ), so với mốc 5,354 / 6,879. Trước đây chưa nêu tiêu chí cho CSL. Tiêu chí: mỗi cột không xấu đi quá 0,04; nội dung giảm không quá 1,5 điểm; biên độ, FGD, độ dài như hai bộ kia. CSL chỉ cần không trượt, không cần đạt mức giảm.
 
+**Phiếu 2, kết quả How2Sign hạt 0 (29/12, 3 giờ 40): TRƯỢT.** `outputs/runs/t2_flow/sign_residual_refine/seed0_20261229-011614-576885`, so với mốc `report_residual_val`, độ dài tự đoán, 1.722 clip.
+
+| How2Sign hạt 0 | Body | Hand | MRR | BLEU-4 (người dịch tinh chỉnh) | FGD | Biên độ T/P | Rung cổ tay / đầu ngón | Độ dài |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Lịch gốc (3.000 + 1.200 bước) | **6,379** | **8,969** | 0,692 | 1,4 | 226 / 212 | 1,02 / 0,89 | 1,06 / 0,51 | 0,997 |
+| 5 + 3 lượt dữ liệu | 6,542 | 9,036 | 0,730 | 2,2 | 186 / 174 | 0,99 / 0,84 | 0,97 / 0,56 | 1,006 |
+| chênh | +0,163 [0,115; 0,213] | +0,068 [0,034; 0,104] | +0,038 | +0,77 [0,51; 1,06] | −18 % | −0,03 / −0,05 | | |
+
+- Cần tổng −0,15, được +0,23; cả hai cột ngoài biên 0,04. Nội dung và FGD tốt lên, nhưng đó là đánh đổi, không phải lý do nới tiêu chí. BLEU-4 2,2 vẫn rất thấp so với 11,8 của người thật.
+- *Giới hạn.* Một hạt giống. Hai hạt của How2Sign từng lệch 0,117 Body, nên phần chắc chắn là "không tốt hơn", không phải "kém đúng 0,16".
+
+**Quyết định phiếu 2.** Gói 5 + 3 lượt **không** thành công thức chung cho ba bộ. How2Sign giữ lịch gốc. Trường hợp "đạt một bộ, trượt bộ kia" không được viết trước, nên phần dưới đây là quy tắc mới, viết khi chưa có số CSL (đang chạy):
+- Lịch train được chọn cho từng bộ giữa đúng hai lịch đã thử, không thêm lịch nào. Mọi hàng của một bộ (Residual, đề xuất, ablation) dùng cùng một lịch. Bài báo ghi rõ đã thử hai lịch và chọn trên validation.
+- PHOENIX tạm dùng 5 + 3 lượt. Phải lặp lại ở hạt 0: tổng giảm ≥ 0,06 so với mốc 4,660 / 6,108, khoảng tin cậy không chứa 0, các biên khác như cũ. Không lặp lại thì về lịch gốc.
+- CSL dùng 5 + 3 lượt chỉ khi tổng giảm ≥ 0,06, khoảng tin cậy không chứa 0, các biên khác như cũ. Nếu không thì lịch gốc.
+
 ## Phiếu 3. Mạng tự viết dáng ký hiệu và được báo từ nào thật sự được ký (viết 29/12/2026, 1 giờ 17, trước khi có số nền How2Sign và trước khi train)
 
 **Lỗi thật nhắm tới.** Nhiều từ của câu văn không được ký trong clip. Tỷ lệ ký hiệu trong dãy có bằng chứng rõ (z > 2): How2Sign 24 %, PHOENIX 35 %, CSL 84 %. Mạng thường xuyên thấy tên nói một đằng, clip ký một nẻo, nên học cách ít tin tên và làm mờ dáng.
@@ -186,7 +202,8 @@ PHOENIX gần như không đổi (30,1 → 31,2 %), CSL giảm nhẹ (28,6 → 2
 **Dự đoán.** Lợi nội dung theo thứ tự How2Sign > PHOENIX > CSL ≈ 0. Nếu CSL cũng tăng nhiều thì cách hiểu sai.
 
 **Mức hỏi thực tế** (`outputs/residual/ask_levels.py`, CPU, trước khi train). `signed` đòi z trung bình 3,00 ở How2Sign, 3,03 ở PHOENIX, 4,10 ở CSL; mức thường gặp là 0,32, 1,27, 3,58. Chỉ 11 / 16 / 46 % lần dùng trong train rõ hơn mức `signed` của chính từ đó. Từ gần như không bao giờ được ký ("kinda", "row") cũng bị đòi khoảng 3,1. Bản cũ hỏi z = 3 ở How2Sign mất khoảng 0,3 Hand, nên **tôi đoán `signed` sẽ trượt DTW ở How2Sign** và quyết định rơi vào nhánh mức thường gặp. Không đổi tiêu chí, không thêm mức nào khác.
-**Chạy, theo bậc.** (1) How2Sign hạt 0, đủ cả ba thay đổi, khoảng 2 giờ. (2) Chỉ khi (1) đạt: PHOENIX hạt 1. (3) Chỉ khi cả hai đạt: CSL, rồi tách `writes` và `evidence`.
+**Sửa nền (29/12, 3 giờ 50, trước khi train).** Phiếu 2 trượt ở How2Sign, nên nền và đề xuất đều dùng *lịch gốc*, đối chứng là mốc 6,379 / 8,969, MRR 0,692, FGD 226 / 212. Câu hỏi "giá DTW có phải do pha 2 quá ngắn không" cũng đã có trả lời ở nền: học dài hơn làm DTW *xấu* hơn. Tiêu chí và quyết định giữ nguyên. *Rủi ro viết trước:* pha 2 chỉ là 0,47 lượt dữ liệu, phần báo z học từ đầu có thể chưa hội tụ; đọc loss `form` và chênh lệch `signed` / mức thường gặp để biết.
+**Chạy, theo bậc.** (1) How2Sign hạt 0, đủ cả ba thay đổi, lịch gốc. (2) Chỉ khi (1) đạt: PHOENIX hạt 1. (3) Chỉ khi cả hai đạt: CSL, rồi tách `writes` và `evidence`.
 **Tiêu chí ở How2Sign,** so với nền cùng hạt, độ dài tự đoán, chấm một lần ở `signed` (chính) và một lần ở mức thường gặp (phụ):
 - Uni-Sign cao hơn ít nhất 0,10 và FGD thấp hơn ít nhất 20 %;
 - Body không quá +0,05, Hand không quá +0,05; biên độ mỗi tay giảm không quá 0,03; độ dài 0,98–1,02; rung không tăng quá 0,15 lần.
