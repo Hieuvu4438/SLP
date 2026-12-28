@@ -339,3 +339,25 @@ CT-1 đã bác tầng vận chuyển mới, nên cấu hình CT-2 ghi ở `01_th
 - **Đoán.** CSL 2–4, PHOENIX 5–10.
 
 **Sau chạy (15:49; `outputs/dat/logs/{one_fgd_csl,take_fgd}.log`).** CSL: mọi clip thật mang tư thế trung bình chung: FGD **0,43 / 0,33**. Thử thêm một lời giải thích cùng loại, mỗi câu chỉ một bản ký thật dùng cho mọi clip của câu đó: FGD **0,62 / 0,44** (797 câu, nhiều nhất 2 clip một câu). Cả hai nhỏ so với 20,9 của `dat_v1` → **không phải lời giải thích**. Đoán 2–4 của tôi sai. FGD của ta kém thật sự vì chuyển động. PHOENIX không đo (tên người ký của validation không có trong bảng train của method; câu trả lời của CSL đã đủ để bỏ ý này).
+
+## 28/12, 16:35. Phiếu 7, How2Sign: thước được nhận. `dat_v1` đọc được 68 % so với người thật
+
+`tune_how2sign.log`, `read_how2sign.log` (`exit 0`), `outputs/dat/logs/{tuned_report_h2s,bp_h2s,new_h2s,new_csl}.log`. Validation, 1.722 clip, Uni-Sign tinh chỉnh trên điểm khớp chiếu của clip train, 5 lượt, không chọn gì theo validation.
+
+| How2Sign | BLEU-4 [95 %] | % người thật | so ghép cặp với `dat_v1` | riêng câu mới (82 %) |
+|---|---|---|---|---|
+| clip gốc | 11,79 [10,9; 12,6] | 100 | +3,76 [+2,78; +4,64] | 11,34 |
+| người ký khác (430 clip) | 12,76 (clip gốc trên cùng clip 12,77) | 100 | | |
+| 25 % biên độ · đứng yên · câu sai | 0,96 · 0,88 · 0,66 | 6–8 | −7,08 (25 % biên độ) | 0,83 (đứng yên) |
+| `dat_v1` đổi câu | 0,59 | 5 | | |
+| SignNMFlow | 1,05 | 9 | −6,99 [−7,59; −6,45] | 0,99 |
+| `residual` (bản đã báo cáo) | 1,42 | 12 | −6,61 [−7,22; −6,05] | 1,21 |
+| pilot A | 3,63 | 31 | −4,40 [−4,95; −3,89] | 3,21 |
+| **`dat_v1`** | **8,04** [7,5; 8,6] | **68** | | **7,39** |
+
+- **Thước đạt quy tắc:** người thật ≥ 10, mọi đối chứng không nội dung ≤ 1, người ký khác bằng clip gốc.
+- **Đoán sai:** tôi chờ các hệ hiện có chỉ được 1–3. SignNMFlow và `residual` đúng là ở đó, sát mức không nội dung. `dat_v1` thì không.
+- Thử bác: 2,4 % câu trùng câu train, 15,3 % gần giống. Bỏ chúng đi thứ hạng không đổi. CSL cũng vậy (câu mới: `dat_v1` 19,4, pilot A 18,9, `residual` 17,1, SignNMFlow 10,3, MaDiS 2,1, clip gốc 18,0).
+- Đây là bộ mà DTW xếp `dat_v1` thua pilot A ở Hand (9,665 so với 9,364) và gần bằng MaDiS. Hai thước nội dung độc lập (xếp hạng câu bằng Uni-Sign gốc, dịch bằng bản tinh chỉnh) cùng nói ngược lại.
+- **Giới hạn.** Người đọc học từ clip train của chính bộ dữ liệu, nên ưu ái cách ký phổ biến trong train. Không so được với 2,36 của LaCRoS-1B hay 4,71 của SeRV-3B: khác người đọc, khác dữ liệu 3D, họ chấm trên test. Chưa có người biết ASL xem.
+- Theo phiếu: xếp tiếp PHOENIX (chưa có người đọc bên ngoài nào) rồi CSL.

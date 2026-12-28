@@ -1,15 +1,17 @@
-"""Paired difference in Uni-Sign BLEU-4 to a reference system, sentences drawn again. (CPU)   usage: bt_pairs.py <corpus> <reference> <name> ..."""
+"""Paired difference in Uni-Sign BLEU-4 to a reference system, sentences drawn again. (CPU)   usage: bt_pairs.py <corpus> [tuned] <reference> <name> ...   tuned = translations of reader_tune.py"""
 
 import json
 import sys
 import numpy as np
 
-c, ref, *names = sys.argv[1:]
+c, *names = sys.argv[1:]
+kind = "tuned" if names[0] == "tuned" else "bt"
+ref, *names = names[kind == "tuned" :]
 sys.argv = ["x"]
-from bt_report import bleu, counts, units
-from kit import ROOT
+from bt_report import bleu, counts, units  # noqa: E402  (reads sys.argv when imported)
+from kit import ROOT  # noqa: E402
 
-d = json.loads((ROOT / "bt" / f"{c}_bt.json").read_text())
+d = json.loads((ROOT / "bt" / f"{c}_{kind}.json").read_text())
 r = [units(c, t) for t in d["refs"]]
 M = {a: np.array([counts(units(c, h), q) for h, q in zip(d[a], r)]) for a in (ref, *names)}
 _, g = np.unique(d["refs"], return_inverse=True)
