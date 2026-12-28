@@ -485,7 +485,7 @@ class Method(BaseMethod):
         self.shapes = HandShapes(self._joints, state=d["shapes"], device=self.dev)
         self.renderer = self._network().eval().requires_grad_(False)
         self.renderer.load_state_dict(d["renderer"])
-        if d["transport"]:
+        if d["transport"] and not self.hparams["again"]:  # one that is learned again may have another shape
             self.transport, self.sigma = self._new_transport().eval().requires_grad_(False), d["sigma"].to(self.dev)
             self.transport.load_state_dict(d["transport"])
         if self.hparams["again"] and (ckpt_dir / "folds.pt").exists():

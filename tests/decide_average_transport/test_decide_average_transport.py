@@ -313,6 +313,9 @@ def test_the_whole_method_runs_and_a_checkpoint_repeats_it(run):
     same = lambda a, b: all(torch.equal(p, q) for p, q in zip(a.parameters(), b.parameters(), strict=True))  # noqa: E731
     assert same(m.renderer, more.renderer) and more.vocab == m.vocab  # only the transport is learned again, with the same folds
     assert len(m.folds) == len(more.folds) == 2 and all(same(a, b) for a, b in zip(m.folds, more.folds)) and not same(m.transport, more.transport)
+    told = make(trained=str(m.ctx.run_dir.relative_to(M.PROJECT_ROOT)), again=True, transport=HP["transport"] | dict(told=True))
+    told.fit(train, val)  # the ablation has a wider input than the transport that was saved
+    assert told.transport.told and same(m.renderer, told.renderer) and len(told.predict(val.inputs)) == 3
     none = make(trained=str(m.ctx.run_dir.relative_to(M.PROJECT_ROOT)), decode=HP["decode"] | dict(steps=0))
     none.fit(train, val)
     assert [len(y) for y in none.predict(val.inputs)] == [len(y) for y in out]
