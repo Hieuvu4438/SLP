@@ -306,3 +306,27 @@ CT-1 đã bác tầng vận chuyển mới, nên cấu hình CT-2 ghi ở `01_th
 **Hệ quả.** Phần còn lại sau CT-1, CT-1b đúng bằng `decide_average_transport` với ba con số mới: 28 lượt, trung bình 25 % cuối, không ngưỡng cứng. Mã DAT sinh từ bộ vẽ `ct_r_long` cho kết quả như nhau (Body +0,000, Hand +0,001, dấu +0,0; lệch chỉ do GPU/CPU). Vậy CT-2 chạy trong `methods/decide_average_transport` dưới tên **`dat_v2`**, và `coupled_transport` khép lại như một chuỗi kết quả âm có đối chứng.
 
 **Đoán cho `dat_v2` CSL** (ghi trước khi chạy): dấu 44,5–45,5, FGD 18–21, Body 5,35–5,38, Hand 6,97–7,01. Tức là hơn `dat_v1` ở mọi cột nhưng nhiều khả năng **trượt** ngưỡng FGD 14.
+
+**Sửa quy tắc CT-2 (15:25, trước khi `dat_v2` chạy, chưa có số nào).** Quy tắc "CSL trượt cả nội dung lẫn FGD thì không chạy How2Sign" viết cho một kiến trúc mới cần chứng minh đáng giá. `dat_v2` thì chỉ là `dat_v1` học lâu hơn, và chính tôi đoán nó sẽ trượt hai ngưỡng đó, nên giữ quy tắc cũ nghĩa là bỏ một cải tiến có thật chỉ vì nó chưa đủ lớn. Tách làm hai câu hỏi:
+
+1. **Nhận công thức `dat_v2` thay `dat_v1`?** Nhận nếu trên CSL, so ghép cặp với `dat_v1`: dấu ≥ +1,0 hoặc Hand ≤ −0,03 (khoảng tin cậy không chứa 0), cột kia không xấu quá 0,5 điểm / 0,02, FGD không tăng quá 1. Khi đó chạy PHOENIX và How2Sign vì bảng chính cần một công thức cho ba bộ.
+2. **Đã là ứng viên vượt pilot A chưa?** Các ngưỡng cũ (CSL: dấu ≥ 45,5 %, FGD ≤ 14 / 11,5, Body ≤ 5,35, Hand ≤ 6,98; PHOENIX, How2Sign như trên) giữ nguyên và báo đạt hay trượt từng ô.
+
+## Phiếu 9. FGD thân và tay kém pilot A: lỗi của bộ vẽ hay của phép vận chuyển? (viết 28/12, 15:25, trước khi có số)
+
+- **Phép thử** (CPU, đầu ra đã lưu, CSL): thân và tay (30 số) của `dat_v1` và pilot A, tách ở 0,7 Hz, ghép chéo phần chậm của bản này với phần nhanh của bản kia; ngón và mặt luôn của `dat_v1`. Dòng thời gian của pilot A kéo giãn theo `dat_v1`, nên có thêm hàng kiểm: pilot A nguyên cả hai phần.
+- **Đọc.** Phần chậm được giữ nguyên từ bộ vẽ, phần nhanh do vận chuyển sinh ra. Nếu đổi phần chậm lấy lại ≥ 60 % khoảng cách: việc của bộ vẽ, `dat_v2` (28 lượt) là đúng thuốc. Nếu đổi phần nhanh lấy lại ≥ 60 %: việc của phép vận chuyển, câu hỏi kế tiếp là vì sao nó sinh thiếu chuyển động tay. Ở giữa: cả hai.
+- **Đoán.** Phần chậm chiếm hơn 60 %.
+
+**Sau chạy (15:27; `outputs/dat/logs/band_{make,fgd}.log`).** CSL, ngón và mặt luôn của `dat_v1`:
+
+| thân và tay | FGD giám khảo / mạng đọc | lấy lại |
+|---|---|---|
+| `dat_v1` cả hai phần | 20,9 / 17,8 | – |
+| phần chậm của pilot A | 19,4 / 16,6 | 38 % / 36 % |
+| phần nhanh của pilot A | 19,6 / 17,0 | 31 % / 25 % |
+| pilot A cả hai phần | 16,9 / 14,4 | 100 % |
+
+- Không bên nào đạt 60 %: **cả hai**, và khoảng 30–40 % chỉ có khi phần nhanh *khớp với* phần chậm của chính nó. Đoán của tôi (phần chậm hơn 60 %) sai.
+- Biên độ không phải lý do: so với người thật, phần chậm 0,71–0,84 (`dat_v1`) và 0,75–0,92 (pilot A); phần nhanh 0,75–0,82 và 0,75–0,79.
+- Hệ quả: không có một nút vặn nào ở phép vận chuyển chữa được. `dat_v2` thay phần chậm **và** cho phép vận chuyển học lại trên bản vẽ mới, nên là phép thử đúng cho cả hai.
