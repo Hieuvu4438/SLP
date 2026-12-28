@@ -110,3 +110,38 @@ Kiểm bằng tín hiệu đã biết nội dung, validation, `known_scores.py` 
 - Thước nội dung của CSL và PHOENIX đứng vững: người ký khác được 98 % mức người thật, mọi tín hiệu không nội dung nằm sát 0.
 - `dat_v1` ở mức 60 % người thật trên CSL và 68 % trên PHOENIX. Đây là khoảng cách thật còn lại, và phải nêu trong bài.
 - DTW lại bị đánh lừa: clip gốc thu còn 25 % biên độ, không đọc được gì, vẫn hơn `dat_v1` ở cả Body lẫn Hand trên hai bộ.
+
+## 28/12, 11:59. CT-1, PHOENIX: TRƯỢT (3 trong 5 tiêu chí)
+
+`outputs/runs/ct_s2/coupled_transport/seed0_20261228-113243-722704` (`exit 0`), chấm bằng `ct_s2_phoenix_{collect,fgd,crisp,parts,meet,compare,siclip}.log`.
+
+| PHOENIX | ngưỡng | `ct_s2` | `dat_v1` | `dat_v1_fingers` (không quyết định hình tay) |
+|---|---|---|---|---|
+| FGD giám khảo / mạng đọc | ≤ 48 / 37,5 | **45,2 / 35,0** đạt | 54,3 / 43,5 | 44,6 / 34,2 |
+| tốc độ ngón phải | ≥ 0,68 | 0,57 **trượt** | 0,57 | 0,67 |
+| dấu đọc được | ≥ 46,8 % | 45,9 / 45,7 **trượt** | 47,4 / 47,2 | 46,3 / 46,4 |
+| hình tay phải đúng | ≥ 17,8 % | 16,1 **trượt** | 19,3 | 15,7 |
+| Hand so với `dat_v1` | ≤ +0,02 | +0,013 [−0,011; +0,039] đạt | 6,416 | +0,018 |
+| Body · ngón rõ (thật 40,0) | | 4,646 · 31,8 | 4,662 · 38,4 | 4,661 · 33,7 |
+
+- **So ghép cặp với `dat_v1_fingers`:** Hand −0,005 [−0,029; +0,020], dấu −0,3 [−1,5; +0,8], Body −0,016 [−0,022; −0,009]. Tức là cả gói (bốn bộ phận nhìn nhau, cổng theo độ chắc, nhiễu mượt, loss lòng bàn tay) cộng với một bước quyết định hình tay cho ra **cùng một thứ với bản đơn giản không quyết định gì**.
+- **Cơ chế:** ở khoảng 80 % khung hình tay đã chọn khác hình thật. Học trên cặp trung thực, bản đồ vận chuyển tốt nhất là *kéo hình đã chọn về giữa*. Vì vậy quyết định bị xoá: hình tay đúng 16,1 và ngón rõ 31,8, còn thấp hơn bản không quyết định. H-Null1 đúng. Đoán của tôi (FGD −3 đến −9, hình tay quanh 16,5–18,5) đúng chiều, hình tay còn thấp hơn mức đoán.
+- **Hệ quả:** chỉ còn hai lựa chọn thật. Hoặc quyết định *và* dạy phép vận chuyển rằng quyết định là đúng (`gt_leak`, cách của `dat_v1`: rõ hơn, FGD cao hơn, ngón chậm), hoặc *không quyết định hình tay* (đơn giản hơn: bỏ bộ 64 hình mẫu, bảng giá, cổng và làm mượt).
+
+**Sửa thứ tự các hàng tách yếu tố.** Bốn hàng viết lúc 10:22 giả định `ct_s2` là bản nền tốt. Nay `ct_s2_const` và `ct_s2_white` không đổi được quyết định nào, nên bỏ. `ct_s2_split` (quyết định + cặp trung thực, không nối bộ phận) cũng bỏ vì quyết định đã bị xoá. Giữ `ct_s2_leak`, thêm `ct_none`.
+
+## Phiếu CT-1c. Có cần quyết định hình tay không? (viết 28/12, 11:59, trước khi có số của `ct_s2` CSL)
+
+- **Quan sát.** PHOENIX: quyết định kiểu `dat_v1` được +1,2 điểm dấu [0,1; 2,3] và ngón rõ hơn 4,7 điểm, đổi lại FGD +9,6 / +9,2 và ngón chậm hơn 0,10. Xem mù hoà 2–2–2. How2Sign: quyết định tốn 0,121 Hand khi chưa vận chuyển. CSL: thay ngón không quyết định của pilot A vào thì FGD 21,6 → 13,9.
+- **Hai cách hiểu.** (a) Quyết định là phần thừa: nội dung nằm ở cánh tay và nhịp, ngón chỉ cần chuyển động tự nhiên. (b) Quyết định cần thiết khi bộ vẽ đủ chắc, như CSL (độ chắc 0,36 so với 0,20), nơi hình tay đúng 25 %.
+- **Lượt chạy** (chỉ học lại tầng vận chuyển, hạt giống 0):
+  1. `dat_v1_fingers` CSL và How2Sign: không quyết định, công thức như PHOENIX.
+  2. `ct_s2_leak` PHOENIX: nối bốn bộ phận **và** cặp có hình tay thật (`gt_leak=true`, `gate=const`: cặp học luôn dính mức 0,7, nên lúc sinh cũng phải vậy). Hỏi: nối bộ phận có giữ được quyết định mà không trả giá FGD không?
+  3. `ct_none` PHOENIX: nối bốn bộ phận, `gate=none`. Hỏi: nối bộ phận tự nó có ích gì ngoài quyết định hình tay không (so với `dat_v1_fingers`)?
+- **Đoán.** `dat_v1_fingers` CSL: FGD 13–16, dấu −0,5 đến −1,5, Hand −0,03. How2Sign: Hand −0,10, MRR −0,01 đến −0,03. `ct_s2_leak`: FGD 50–54, dấu ngang `dat_v1`. `ct_none`: ngang `dat_v1_fingers`.
+- **Quy tắc.**
+  - **Bỏ quyết định hình tay** nếu so với `dat_v1` trên ba bộ: trung bình mất nội dung ≤ 1 điểm ở PHOENIX và CSL, MRR How2Sign giảm ≤ 0,02, FGD giảm ≥ 5 (cả hai bộ đọc) ở ít nhất hai bộ, và Hand không bộ nào tăng quá 0,02.
+  - Không thì giữ cách của `dat_v1`, trừ khi `ct_s2_leak` giữ dấu (≥ −0,5) với FGD ≤ 48 / 37,5. Khi đó lấy `ct_s2_leak` và chạy tiếp CSL.
+  - **Giữ mạng nối bốn bộ phận** chỉ khi `ct_none` hơn `dat_v1_fingers`: FGD ≥ 3 (cả hai), hoặc dấu ≥ 1 điểm hay Hand ≥ 0,03 với khoảng tin cậy không chứa 0. Không thì dùng mạng tách hai luồng.
+  - Quy tắc cũ của phiếu 2 ("giữ quyết định nếu một bộ mất hơn 1 điểm") viết khi còn hy vọng có cách thứ ba. CT-1 cho thấy cách đó không tồn tại trong họ này, nên quy tắc mới cân trên cả ba bộ. Ghi rõ đây là thay quy tắc, viết trước khi có số CSL và How2Sign.
+- **Giá.** Khoảng 25 + 30 + 22 + 22 phút GPU, chạy trước CT-1b.
