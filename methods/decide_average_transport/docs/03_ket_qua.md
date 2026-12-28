@@ -1,35 +1,93 @@
-# Kết quả
+# Kết quả `decide_average_transport`
 
-Validation, độ dài tự đoán, mọi số **một hạt giống** (pilot, chưa phải ứng viên đã xác nhận). Body / Hand là DTW-JPE của giao thức SOKE (thấp tốt, là *tổng* theo đường ghép nên clip ngắn có lợi: đọc kèm tỉ lệ độ dài). Nội dung: % ký hiệu trong câu mà bộ đọc hình học / mạng đọc tìm thấy (người thật ở PHOENIX 61 %). FGD: hai bộ trích đặc trưng, giám khảo / mạng đọc (thấp tốt).
+Validation, độ dài tự đoán, mọi số **một hạt giống** (`seed 0`, pilot). Body / Hand là DTW-JPE của giao thức SOKE (thấp tốt, tổng dọc đường ghép: đọc kèm tỉ lệ độ dài). Nội dung: % ký hiệu trong câu mà bộ giám khảo hình học / mạng đọc tìm thấy. FGD: hai bộ trích đặc trưng, giám khảo / mạng đọc (thấp tốt). Khoảng `[ ; ]` là khoảng tin cậy 95 % ghép cặp theo clip (4.000 lượt bootstrap, `compare.py`).
 
 ## 1. PHOENIX-2014T, `dat_v1` (28/12, qua `scripts/run.py`)
 
 Lượt chạy: `outputs/runs/dat_v1/decide_average_transport/seed0_20261228-012801-874279` (`exit 0`, 519 clip).
 
-| | Body | Hand | Nội dung (%) | FGD | Tỉ lệ độ dài | Biên độ cổ tay trái / phải |
-|---|---:|---:|---:|---:|---:|---:|
-| Đứng yên | 4,753 | 7,566 | – | – | 1 | 0 |
-| MaDiS (chạy lại) | 5,186 | 6,942 | 18,0 / 17,3 | 101,5 / 82,7 | 0,989 | 0,68 / 0,65 |
-| SignNMFlow (chạy lại) | 5,173 | 6,980 | 23,4 / 24,6 | 51,2 / 40,3 | 0,991 | 0,79 / 0,78 |
-| `residual` (bản đã báo cáo) | 4,680 | **6,134** | 39,4 / 39,2 | 170,2 / 140,2 | 1,015 | 0,90 / 0,72 |
-| Pilot A | **4,566** | 6,473 | 38,5 / 38,6 | 53,8 / 43,0 | 1,015 | 0,66 / 0,70 |
-| Pilot B (hai mạng cũ + luật chọn hình tay) | 4,591 | 6,335 | 46,0 / 46,1 | 57,3 / 45,7 | 1,024 | 0,85 / 0,77 |
-| **`dat_v1`** | 4,662 | 6,416 | **47,4 / 47,2** | 54,3 / 43,5 | 1,024 | 0,87 / 0,80 |
+| | Body ↓ | Hand ↓ | Nội dung (%) ↑ | FGD (giám khảo / đọc) ↓ | Độ dài | Biên độ cổ tay T/P | Hình tay đúng P/T % |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Đứng yên | 4,753 | 7,566 | – | – | 1,000 | 0 | – |
+| MaDiS (chạy lại) | 5,186 | 6,942 | 18,0 / 17,3 | 101,5 / 82,7 | 0,989 | 0,68 / 0,65 | 13,5 / 14,7 |
+| SignNMFlow (chạy lại) | 5,173 | 6,980 | 23,4 / 24,6 | 51,2 / 40,3 | 0,991 | 0,79 / 0,78 | 13,0 / 13,0 |
+| `residual` (bản đã báo cáo) | 4,680 | **6,134** | 39,4 / 39,2 | 170,2 / 140,2 | 1,015 | 0,90 / 0,72 | 15,8 / 15,2 |
+| Pilot A (`draft53`, 0,7 Hz) | **4,566** | 6,473 | 38,5 / 38,6 | 53,8 / 43,0 | 1,015 | 0,66 / 0,70 | 13,9 / 13,6 |
+| Pilot B (hai mạng cũ + giá hình tay) | 4,591 | 6,335 | 46,0 / 46,1 | 57,3 / 45,7 | 1,024 | 0,85 / 0,77 | 19,6 / 19,0 |
+| **`dat_v1`** | 4,662 | 6,416 | **47,4 / 47,2** | 54,3 / 43,5 | 1,024 | 0,87 / 0,80 | **19,3 / 18,5** |
+| `dat_v1_fingers` (`shape=0`, Phiếu 2) | 4,661 | 6,435 | 46,3 / 46,4 | **44,6 / 34,2** | 1,024 | 0,86 / 0,81 | 15,7 / 15,7 |
 
-**Đối chiếu phiếu 1.** Đoán 4,62 / 6,35, nội dung 45–47, FGD 45–50 / 55–62. Sai số cao hơn đoán 0,04 / 0,07, nội dung và FGD tốt hơn đoán một chút. Ba tiêu chí so với pilot A: Body + Hand +0,039 (cho phép +0,05), nội dung +8,9 (cho phép −2), FGD +0,5 (cho phép +5): **PHOENIX đạt**.
+- **Đối chiếu Phiếu 1 (PHOENIX): ĐẠT** (so Pilot A: Body+Hand +0,039 ≤ +0,05; nội dung +8,9; FGD +0,5 ≤ +5). Hai tay gặp nhau: 34,4 % (Pilot A 6 %, báo nhầm 14,9 %, AUC 0,67). Ngón rõ `extremes`: 38,4 % (thật 40,0 %). SiCLIP R@1: release 78,8 / corrected 45,5 (thật 62,6 / 32,0).
+- **Điểm yếu:** Hand kém `residual` 0,28; sai số hướng lòng bàn tay còn cao (`palm_deg` P/T 48,0° / 48,5°); tốc độ ngón tay chậm (`speed_finger` P/T 0,57 / 0,65); FGD chưa vượt SignNMFlow ở bản có quyết định cứng (`dat_v1`).
+- **Video mù PHOENIX:** `dat_v1` vs MaDiS (`outputs/slp_review/phx_dat_vs_madis_v1`): chọn `dat_v1` 4, ngang 1, MaDiS 1. `dat_v1` vs `dat_v1_fingers` (`outputs/slp_review/phx_dat_vs_fingers_v1`, `notes_before_key.json`): hòa 2–2–2 (`dat_v1` nhỉnh ở vòng O / chỉ tay `clip_001, 002`, `dat_v1_fingers` vẫn cho ngón khá rõ ở `clip_005, 006`).
 
-**Thua ở đâu.**
-- Hand kém `residual` 0,28. `residual` gần trung bình hơn (FGD gấp ba), nên một phần là giá của việc bàn tay có hình rõ; phần còn lại chưa tách được.
-- Body và Hand kém pilot B 0,07 / 0,08. Khác nhau: một mạng thay cho hai, và một lần học khác. Một hạt giống không phân biệt được với nhiễu.
-- FGD không hơn SignNMFlow (51,2 / 40,3); SignNMFlow có nội dung bằng nửa.
+## 2. CSL-Daily, `dat_v1` (28/12, Phiếu 1)
 
-**Các dấu hiệu khác.** Khung có hình tay rõ 38,4 % (người thật 40,0 %, pilot B 37,5 %). Hai tay gặp nhau: tìm thấy 34 % số lần thật (pilot A 6 %). Hai tay cùng dùng / một tay đúng 83 % số khung.
+Lượt chạy: `outputs/runs/dat_v1/decide_average_transport/seed0_20261228-030647-910321` (`exit 0`, 1.077 clip). Log: `outputs/dat/logs/dat_v1_csl_{collect,lively,crisp,parts,meet}.log`, `csl_t1_compare.log`.
 
-**Xem video, che tên** (`outputs/slp_review/phx_dat_vs_madis_v1`, ID khóa từ 27/12, 6 clip theo ba nhóm độ dài, tôi xem dải ảnh có GT bên cạnh, không biết ngôn ngữ ký hiệu; ghi nhận xét trước khi mở khóa): so với MaDiS, chọn `dat_v1` 4, ngang nhau 1, chọn MaDiS 1.
-- Được: hình tay rõ và đổi theo ký hiệu (vòng tròn, chỉ tay, bàn tay xòe, hai nắm tay), thứ tự giống clip thật ở 006; MaDiS hay giữ bàn tay hé nửa vời, một clip (005) dài bằng nửa clip thật.
-- Chưa được: tay trái ít nâng rộng như người thật (001, đoạn cuối); 005 giữ ngón trỏ cạnh đầu rất lâu trong khi clip thật có hai tay.
-- So với `residual` (`phx_dat_vs_residual_v1`, không còn mù vì đã thấy các clip này): cùng ký hiệu, cùng thứ tự; hình tay của `dat_v1` dứt khoát hơn, `residual` hé hơn.
+| | Body ↓ | Hand ↓ | Nội dung (%) ↑ | FGD (giám khảo / đọc) ↓ | Độ dài | Biên độ T/P | Hình tay đúng P/T % | Tốc độ ngón P/T | Ngón rõ % |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `residual` (bản đã báo cáo) | **5,265** | **6,774** | 45,2 / 45,4 | 46 / – | 0,969 | 0,99 / 0,67 | 22,9 / 27,5 | – | – |
+| Pilot A (`draft`, 0,7 Hz, độ dài V23) | 5,355 | 7,067 | 45,7 / 45,8 | 12,7 / 10,4 | 0,969 | 0,91 / 0,81 | – | – | – |
+| Pilot A (`draft`, 0,7 Hz, **độ dài tự đoán**) | 5,335 | 7,042 | **45,9 / 46,2** | **12,7 / 10,4** | 0,959 | 0,91 / 0,81 | 22,3 / 26,6 | **0,87 / 0,84** | 33,4 |
+| Pilot B (`compact_lawp1`, 2 mạng cũ) | 5,343 | 6,959 | 43,0 / 42,9 | 22,2 / 19,0 | 0,977 | 0,93 / 0,78 | 25,4 / 28,8 | 0,63 / 0,71 | 39,1 |
+| **`dat_v1`** | 5,390 | 7,037 | 43,0 / 42,9 | 20,9 / 17,8 | 0,977 | 0,92 / 0,79 | **25,4 / 28,9** | 0,64 / 0,73 | **39,9** |
 
-## 2. CSL-Daily, How2Sign
+- **Đối chiếu ghép cặp với Pilot A độ dài tự đoán (`csl_t1_compare.log`):** Body +0,055 [+0,024; +0,086] (một phần do `dat_v1` dài hơn 1,8 %: 0,977 so với 0,959), Hand −0,004 [−0,042; +0,037], **dấu đọc được −2,9 [−3,6; −2,2]**, **FGD +8,1 / +7,4**.
+- **Kết luận Phiếu 1 (CSL): TRƯỢT** ở nội dung (−2,9, cho phép −2) và FGD (+8,1/+7,4, cho phép +5). Dù vậy `dat_v1` thắng Pilot A ở hình tay đúng (+3,1/+2,3 điểm), ngón rõ (39,9 so với 33,4 %, thật 40,0 %), hướng lòng bàn tay (52,3° so với 53,3°), khoảng cách ngón (2,75/2,58 so với 2,79/2,61 cm), hai tay gặp nhau (67,5 % so với 67,0 %, AUC 0,77) với ít hơn 5,6 lần tham số và không học chung đa ngữ.
+- **Video mù CSL (`outputs/slp_review/csl_dat_vs_pilot_v1`, 6 clip khóa ID, `notes_before_key.json`):** Pilot A 3 (`clip_003, 004, 005`), `dat_v1` 2 (`clip_001, 006`), ngang 1 (`clip_002`). `dat_v1` giữ tốt động tác mở rộng hai tay (`clip_006`) nhưng có hiện tượng nhấp nháy hình tay rời rạc ở cuối câu dài (`clip_005`, khung 26–28) và bỏ lỡ một dấu hai tay mở ở `clip_004`; cả hai đều kết thúc quá sớm trên các câu dài/chậm (`clip_003, 004`).
 
-Đang chạy.
+## 3. Phiếu 2: Ngón tay — quyết định hay vận chuyển? (`dat_v1_fingers`, PHOENIX)
+
+Lượt chạy: `outputs/runs/dat_v1_fingers/decide_average_transport/seed0_20261228-073312-470649` (`exit 0`). So ghép cặp với `dat_v1` (`phoenix_t2_t4_compare.log`):
+- Body −0,001 [−0,003; +0,001], Hand **+0,018 [+0,005; +0,031]**, dấu giám khảo **−1,2 [−2,3; −0,1]** (bộ đọc −0,83), hình tay đúng P/T **−3,59 / −2,77** (19,3/18,5 → 15,7/15,7 %), ngón rõ **−4,66** (38,4 → 33,7 %).
+- Ngược lại, **FGD giảm −9,62 / −9,21** (54,3/43,5 → **44,6/34,2**, tốt nhất trên PHOENIX, vượt SignNMFlow 51,2/40,3) và tốc độ ngón tăng **0,57/0,65 → 0,67/0,73**.
+- **Kết luận:** Trượt ngưỡng nội dung (−1,2 > −1,0) nên **giữ quyết định**, nhưng chỉ ra rõ ranh giới kỹ thuật: quyết định cứng kèm nhồi nhãn GT vào `_pairs` làm cứng ngón (hỏng FGD), còn vận chuyển mù từ trung bình làm nhòe chế độ (tụt `shape_acc` và nội dung). Giải quyết đồng thời cả hai tại `methods/coupled_transport/`.
+
+## 4. Phiếu 3: Học chung một bộ vẽ cho ba ngôn ngữ (`dat_together`, chưa vận chuyển)
+
+Cùng cấu hình `decode.steps=0, decode.choose=top`, một mạng, độ dài tự đoán (`t3_{alone,together}_{phx,csl}`, `dat_together` vs `compact_told_x`).
+
+| Bộ dữ liệu | Học riêng (Body / Hand / Nội dung %) | Học chung 3 bộ (Body / Hand / Nội dung %) | Chênh lệch |
+|---|---|---|---|
+| PHOENIX | 4,574 / 6,275 / **45,2 / 44,5** | 4,556 / 6,254 / 38,8 / 38,6 | −0,018 / −0,021 / **−6,3 / −5,9** (co biên độ tay P 0,722 → 0,654) |
+| CSL | **5,317 / 6,925 / 41,7 / 41,4** | 5,373 / 7,005 / 38,0 / 38,1 | **+0,056 / +0,080 / −3,8 / −3,3** |
+| How2Sign | **6,126 / 9,489** / – | 6,147 / 9,520 / – | +0,021 / +0,031 |
+
+**Kết luận Phiếu 3: BÁC BỎ.** Trung bình Δ Hand ba bộ là **+0,030** (cần ≤ −0,08), CSL xấu vượt 0,05 ở cả Body lẫn Hand, PHOENIX tụt 6,3 điểm dấu do giảm từ 36 xuống 14 lượt học và tranh dung lượng. Dừng học chung; chuyển sang tăng lượt học riêng từng bộ + nâng cấp bộ vẽ ở `methods/coupled_transport/`.
+
+## 5. Phiếu 4: Ma trận phép × điều chưa biết (đổi lúc sinh trên `dat_v1`, PHOENIX + xác minh CSL)
+
+Log: `outputs/dat/logs/matrix_phoenix_{lively,crisp,parts}.log`, `m_*_phoenix_collect.log`, `phoenix_t2_t4_compare.log`, `m_mixed_csl_compare.log`.
+
+| Hàng | Override | Δ Body [95% CI] | Δ Hand [95% CI] | Δ Nội dung (giám khảo [CI] / đọc) | FGD (giám khảo / đọc) | Ngón rõ % | Hình tay P/T % | Kết luận theo quy tắc |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| **`dat_v1`** | mặc định | 4,662 | 6,416 | 47,4 / 47,2 | 54,3 / 43,5 | 38,4 | 19,3 / 18,5 | Chuẩn |
+| `m_mean` | `shape=0 cut=null steps=0` | −0,109 [−0,118; −0,101] | −0,156 [−0,182; −0,131] | −1,5 [−2,6; −0,4] / −1,8 | **131,3 / 102,2** (+77/+59) | **21,2** | 17,1 / 16,6 | **Đạt**: trung bình phá độ thật |
+| `m_bare` | `steps=0` | −0,088 [−0,094; −0,082] | −0,147 [−0,161; −0,132] | −1,8 [−2,7; −0,8] / −1,6 | **103,1 / 80,2** (+49/+37) | 37,5 | 18,9 / 18,9 | **Đạt**: giữ vận chuyển mù |
+| `m_nohold` | `hold=null` | **+0,636** [+0,591; +0,682] | **+0,465** [+0,425; +0,506] | −0,4 [−1,3; +0,6] / −0,4 | **37,6 / 30,6** (−17/−13) | 38,7 | 18,7 / 18,1 | **Đạt**: giữ phần chậm 0,7 Hz |
+| `m_drawsigner` | `signer=draw` | **+0,482** [+0,418; +0,547] | **+0,431** [+0,355; +0,509] | **−6,2** [−7,6; −4,7] / −6,5 | **35,6 / 28,9** (−19/−15) | 36,2 | 16,5 / 16,1 | **Đạt**: giữ trung bình người ký |
+| `m_usual` | `clear=false` | −0,037 [−0,050; −0,023] | −0,040 [−0,066; −0,015] | **−2,4** [−3,6; −1,3] / −2,2 | 55,9 / 44,8 (+2/+1) | 38,0 | 19,1 / 18,1 | **Đạt**: giữ hỏi mức rõ |
+| `m_mixed` | `cut=null` | −0,022 [−0,028; −0,015] | +0,015 [−0,007; +0,039] | +0,3 [−0,5; +1,2] / +0,3 | 55,9 / 44,8 (+2/+1) | 35,9 | 19,4 / 18,2 | **LOẠI**: không vượt ngưỡng |
+| `m_top` | `choose=top` | +0,002 [−0,002; +0,006] | +0,011 [+0,000; +0,021] | **−1,1** [−2,1; −0,2] / −1,3 | **62,5 / 51,5** (+8/+8) | 42,2 | 19,8 / 18,3 | **Đạt**: giữ giá tần suất |
+| `m_drawshape` | `choose=draw` | +0,001 [−0,003; +0,005] | **+0,049** [+0,033; +0,065] | **−5,7** [−6,9; −4,4] / −5,7 | **39,4 / 31,1** (−15/−12) | 35,6 | 14,9 / 14,8 | **Đạt**: giữ quyết định hơn bốc |
+
+- Xác minh chéo `m_mixed_csl` (`cut=null` trên CSL, 1.077 clip, `m_mixed_csl_compare.log`): Body −0,005 [−0,012; +0,001], Hand +0,010 [−0,003; +0,025], dấu −0,3 [−0,8; +0,2] — mọi khoảng tin cậy chứa 0. Xác nhận **bỏ `cut=0,2`**.
+
+## 6. How2Sign, `dat_v1` (28/12, phiếu 1)
+
+Lượt chạy: `outputs/runs/dat_v1/decide_average_transport/seed0_20261228-080156-423662` (`exit 0`, 1.722 clip). Log: `outputs/dat/logs/{dat_v1_how2sign_*,h2s_t1_compare,fgd_how2sign,gates_how2sign}.log`.
+
+| | Body ↓ | Hand ↓ | FGD (giám khảo / đọc) ↓ | Độ dài | Biên độ T/P | Hình tay đúng P/T % | Ngón rõ % |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Đứng yên, độ dài thật | 5,873 | 10,029 | – | 1,000 | 0 | – | – |
+| MaDiS (chạy lại) | 6,612 | 9,610 | **37,1 / 39,4** | **0,635** | 0,63 / 0,61 | – | – |
+| SignNMFlow (chạy lại) | 7,499 | 10,851 | 49,6 / 53,3 | – | 0,61 / 0,67 | – | – |
+| `residual` (bản đã báo cáo) | 6,333 | **8,926** | 211,7 / 226,2 | – | – | 8,9 / 12,2 | 24,1 |
+| Pilot A (`draft53`, 0,7 Hz) | 6,208 | 9,364 | 46,1 / 49,0 | 0,991 | 0,61 / 0,62 | 8,7 / 11,0 | 42,0 |
+| **`dat_v1`** | **6,193** | 9,664 | 49,3 / 52,6 | 1,024 | 0,64 / 0,63 | **10,4 / 13,5** | 43,5 (thật 40,0) |
+
+- **Phiếu 1: TRƯỢT ở Hand** (+0,301 [+0,256; +0,346] so với pilot A). Body ngang (−0,016 [−0,058; +0,024]), FGD trong ngưỡng.
+- Hướng lòng bàn tay lệch 57° / 52°, là phần lớn nhất của Hand: khi xoay khớp từng khung, sai số bàn tay chỉ còn 2,45 so với 9,66.
+- MaDiS thấp hơn `dat_v1` ở Hand 0,05 nhưng clip của nó chỉ dài 0,635 lần thật. DTW-JPE cộng dọc đường ghép nên clip ngắn có lợi, vì vậy phải đọc hai cột cùng nhau.
+- Video mù (`outputs/slp_review/h2s_dat_vs_pilot_v1`): `dat_v1` 3, ngang 3, pilot A 0. Cả hai đều bỏ lỡ động tác hai tay trên đầu (`clip_004`) và không ký tay trái khi người mẫu thuận tay trái (`clip_001`).
