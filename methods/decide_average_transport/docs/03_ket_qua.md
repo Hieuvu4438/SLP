@@ -91,3 +91,62 @@ Lượt chạy: `outputs/runs/dat_v1/decide_average_transport/seed0_20261228-080
 - Hướng lòng bàn tay lệch 57° / 52°, là phần lớn nhất của Hand: khi xoay khớp từng khung, sai số bàn tay chỉ còn 2,45 so với 9,66.
 - MaDiS thấp hơn `dat_v1` ở Hand 0,05 nhưng clip của nó chỉ dài 0,635 lần thật. DTW-JPE cộng dọc đường ghép nên clip ngắn có lợi, vì vậy phải đọc hai cột cùng nhau.
 - Video mù (`outputs/slp_review/h2s_dat_vs_pilot_v1`): `dat_v1` 3, ngang 3, pilot A 0. Cả hai đều bỏ lỡ động tác hai tay trên đầu (`clip_004`) và không ký tay trái khi người mẫu thuận tay trái (`clip_001`).
+
+## 7. Bảng chính, ba bộ, một cách chấm (28/12, 14:45, validation, 1 hạt giống)
+
+`docs/slp_redesign/audit/final.py` rồi `docs/caf_sign_improve/audit/main_table.py`. Mọi hệ tự đoán độ dài. MaDiS là trọng số tác giả phát hành, sinh bằng mã của họ. SignNMFlow là bản nhóm học lại, chưa đạt số in trong bài. SEEL chưa có mã nên không có hàng. "/ bước" là khoảng cách trung bình trên một bước của đường căn, không có lợi khi clip ngắn. Ba hàng cuối là đối chứng **không mang nội dung câu**.
+
+**PHOENIX-2014T** (519 clip; người thật: dấu 68,8 %)
+
+| Hệ | độ dài | Body | Hand | Body / bước (cm) | Hand / bước (cm) | dấu đọc được % | FGD | biên độ tay phải | nhịp |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| MaDiS | 0,99 | 5,186 | 6,942 | 4,55 | 5,56 | 17,6 | 101,5 | 0,69 | 0,51 |
+| SignNMFlow | 0,99 | 5,173 | 6,980 | 4,43 | 5,41 | 24,0 | 51,2 | 0,80 | 0,64 |
+| V23 | 1,02 | 4,696 | 6,184 | 3,97 | 4,73 | 25,9 | 183,0 | 0,71 | 0,80 |
+| residual | 1,02 | 4,680 | 6,134 | 3,94 | 4,72 | 39,3 | 170,2 | 0,72 | 0,85 |
+| pilot A | 1,02 | 4,566 | 6,473 | 3,88 | 5,00 | 38,5 | 53,8 | 0,66 | 0,83 |
+| `dat_v1`, chỉ bộ vẽ | 1,02 | 4,552 | 6,260 | 3,81 | 4,83 | 45,7 | 131,3 | 0,73 | 0,60 |
+| `dat_v1` | 1,02 | 4,661 | 6,416 | 3,89 | 4,91 | 47,3 | 54,3 | 0,79 | 0,86 |
+| đứng yên | 1,00 | 3,813 | 6,441 | 3,57 | 6,09 | 0,3 | 514,1 | 0,00 | 0,00 |
+| 25 % biên độ | 1,00 | 2,873 | 4,987 | 2,69 | 4,66 | 4,9 | 348,0 | 0,26 | 0,26 |
+| clip thật, câu khác | 1,00 | 6,481 | 8,605 | 5,93 | 6,75 | 3,1 | 7,5 | 0,97 | 0,94 |
+
+**CSL-Daily** (1.077 clip; người thật: dấu 71,5 %, BLEU-4 Uni-Sign 19,8)
+
+| Hệ | độ dài | Body | Hand | Body / bước (cm) | Hand / bước (cm) | dấu đọc được % | FGD | biên độ tay phải | nhịp |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| MaDiS | 0,82 | 5,781 | 7,650 | 4,37 | 5,43 | 14,8 | 44,1 | 0,71 | 0,77 |
+| SignNMFlow | 0,89 | 5,719 | 7,381 | 4,18 | 5,00 | 33,3 | 13,4 | 0,85 | 0,87 |
+| V23 | 0,97 | 5,274 | 6,976 | 3,71 | 4,59 | 22,5 | 65,8 | 0,64 | 0,74 |
+| residual | 0,97 | 5,265 | 6,774 | 3,69 | 4,40 | 45,2 | 46,0 | 0,68 | 0,80 |
+| pilot A | 0,94 | 5,259 | 6,945 | 3,76 | 4,58 | 45,5 | 13,7 | 0,79 | 0,91 |
+| `dat_v1`, chỉ bộ vẽ | 0,98 | 5,307 | 6,887 | 3,71 | 4,44 | 42,0 | 46,9 | 0,72 | 0,63 |
+| `dat_v1` | 0,98 | 5,389 | 7,037 | 3,76 | 4,54 | 43,0 | 20,9 | 0,77 | 0,83 |
+| đứng yên | 1,00 | 5,281 | 8,346 | 4,33 | 6,84 | 0,2 | 373,5 | 0,00 | 0,00 |
+| 25 % biên độ | 1,00 | 3,981 | 6,437 | 3,26 | 5,15 | 0,6 | 269,0 | 0,26 | 0,26 |
+| clip thật, câu khác | 1,00 | 8,051 | 10,409 | 5,99 | 6,99 | 1,3 | 2,8 | 0,96 | 0,97 |
+
+BLEU-4 Uni-Sign (người dịch công khai): MaDiS 2,7 · SignNMFlow 12,1 · V23 6,2 · `residual` 18,9 · pilot A 21,0 · `dat_v1` 21,5 · đứng yên 0,1 · 25 % biên độ 0,0 · câu khác 0,0.
+
+**How2Sign** (1.722 clip)
+
+| Hệ | độ dài | Body | Hand | Body / bước (cm) | Hand / bước (cm) | FGD | biên độ tay phải | nhịp |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| MaDiS | 0,63 | 6,612 | 9,610 | 4,70 | 6,62 | 37,1 | 0,59 | 0,49 |
+| SignNMFlow | 0,94 | 7,499 | 10,851 | 4,85 | 6,58 | 49,7 | 0,68 | 0,50 |
+| V23 | 0,99 | 6,449 | 9,121 | 4,07 | 5,23 | 261,3 | 0,48 | 0,78 |
+| residual | 0,99 | 6,333 | 8,926 | 4,01 | 5,11 | 211,7 | 0,44 | 0,71 |
+| pilot A | 0,99 | 6,208 | 9,364 | 3,94 | 5,46 | 46,1 | 0,63 | 0,85 |
+| `dat_v1`, chỉ bộ vẽ | 1,02 | 6,136 | 9,387 | 3,83 | 5,45 | 124,6 | 0,57 | 0,45 |
+| `dat_v1` | 1,02 | 6,192 | 9,665 | 3,86 | 5,58 | 49,3 | 0,63 | 0,79 |
+| đứng yên | 1,00 | 4,019 | 8,368 | 2,59 | 5,45 | 237,5 | 0,00 | 0,00 |
+| 25 % biên độ | 1,00 | 3,025 | 6,484 | 1,95 | 4,18 | 181,5 | 0,26 | 0,26 |
+| clip thật, câu khác | 1,00 | 8,021 | 11,676 | 5,49 | 7,08 | 4,3 | 0,95 | 0,96 |
+
+Xếp hạng câu bằng Uni-Sign (MRR, người thật 0,757): MaDiS 0,481 · SignNMFlow 0,476 · V23 0,573 · `residual` 0,684 · pilot A 0,854 · `dat_v1` 0,935 · đổi câu 0,368.
+
+**Đọc bảng.**
+- So với MaDiS và SignNMFlow, `dat_v1` tốt hơn ở Body, Hand và nội dung trên cả ba bộ, trừ một ô: Hand How2Sign của MaDiS là 9,610 (`dat_v1` 9,665) với clip chỉ dài 63 %. Tính trên một bước căn thì `dat_v1` hơn ở mọi ô (How2Sign 5,58 so với 6,62 cm).
+- FGD: SignNMFlow tốt hơn ở PHOENIX (51,2 so với 54,3) và CSL (13,4 so với 20,9); MaDiS tốt hơn ở How2Sign (37,1 so với 49,3). **Đây là điểm yếu còn lại rõ nhất của `dat_v1`.**
+- So với pilot A, `dat_v1` chỉ hơn rõ trên PHOENIX (nội dung) và How2Sign (xếp hạng câu); thua ở CSL.
+- **DTW không đo nội dung:** bản sao 25 % biên độ thắng mọi hệ ở Body và Hand trên cả ba bộ; đứng yên thắng Body trên PHOENIX và How2Sign. FGD cũng không: clip thật của một câu *khác* được 2,8–7,5. Phải đọc cả ba loại cột cùng nhau.

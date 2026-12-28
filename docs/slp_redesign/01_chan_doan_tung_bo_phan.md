@@ -60,7 +60,7 @@ Hệ quả: vá V23 không đủ. Thiết kế mới cần (a) kế hoạch dấ
 - **Người ký thật thứ hai có Body 5,58, kém V23 (5,13 trên cùng 560 clip)**, nhưng Hand tốt hơn (6,29 so với 6,80). Nghĩa là Body của V23 đã "tốt hơn người", không còn là thước đo chất lượng ở mức này. Hand vẫn còn chỗ cải thiện.
 - Về nội dung, V23 không phải hệ thống tốt nhất: SignNMFlow hơn 11 điểm trên CSL, MoRAE hơn 5 điểm trên PHOENIX, dù DTW của chúng kém hơn.
 - MaDiS sinh chuỗi ngắn hơn thật 36% trên How2Sign. DTW cộng dồn nên chuỗi ngắn được lợi.
-- MaDiS, SignNMFlow là bản chạy lại trong repo, không phải số công bố.
+- MaDiS là trọng số tác giả phát hành, sinh lại bằng mã của họ trong `third_party/MaDiS`; SignNMFlow là bản nhóm học lại. Cả hai không phải số in trong bài.
 
 ## 2. Phần DTW nào mô hình không thể đoán từ text
 

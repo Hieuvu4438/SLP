@@ -40,7 +40,7 @@ Kết quả của bản chính trên ba bộ dữ liệu ở mục 8.
 
 - Mọi họ chỉ nhận text (năm dòng đầu) dừng ở 13–31% dấu, dù khác nhau về token, latent hay flow. **Có kế hoạch dấu thì lên 50%, bất kể cách vẽ chuyển động.**
 - Đây là bằng chứng nội bộ mạnh nhất rằng kiến trúc latent không phải chỗ cần thay đổi.
-- MaDiS, SignNMFlow là bản chạy lại trong repo.
+- MaDiS là trọng số tác giả phát hành, sinh lại bằng mã của họ; SignNMFlow là bản nhóm học lại.
 
 ## 3. PHOENIX: từng quyết định thiết kế
 

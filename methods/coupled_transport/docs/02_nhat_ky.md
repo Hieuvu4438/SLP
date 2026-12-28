@@ -261,3 +261,26 @@ CT-1 đã bác tầng vận chuyển mới, nên cấu hình CT-2 ghi ở `01_th
 - **Thứ tự.** Bộ có ngưỡng khó nhất trước: CSL, rồi PHOENIX, rồi How2Sign. CSL trượt nội dung (< 45,5 %) **và** FGD (> 14 / 11,5) thì dừng, không trả tiền cho How2Sign.
 - **Ngưỡng.** PHOENIX: Hand ≤ 6,35, lòng bàn tay phải −1,5°, dấu ≥ 47,5 %, FGD ≤ 46 / 37. CSL: dấu ≥ 45,5 %, FGD ≤ 14 / 11,5, Body ≤ 5,35, Hand ≤ 6,98, BLEU-4 không thấp hơn `dat_v1`. How2Sign: xếp hạng Uni-Sign không thấp hơn `dat_v1`, FGD ≤ 48, Hand ≤ 9,364, Body ≤ 6,208 (đích Hand ≤ 9,20 vẫn báo đạt hay trượt).
 - **Tôi đoán trước.** FGD ≤ 46 / 37 trên PHOENIX khó đạt: bốn biến thể vận chuyển cho thấy giữ hình tay thì FGD khoảng 54. Chỉ đạt nếu bộ vẽ mới đoán hình tay đúng hơn rõ rệt.
+
+## 28/12, 14:14. CT-1b, hàng 1 (`ct_r_long`, CSL): giữ 28 lượt
+
+`outputs/runs/ct_r_long/coupled_transport/` (`exit 0`), `outputs/dat/logs/ct_r_long_csl_{collect,fgd,crisp,parts,compare,siclip}.log`. Cả hai hàng đều chỉ là bộ vẽ, không vận chuyển.
+
+| CSL | Body | Hand | dấu giám khảo / mạng đọc | hình tay P / T | lòng bàn tay P / T |
+|---|---|---|---|---|---|
+| mốc, 14 lượt | 5,307 | 6,887 | 42,1 / 41,9 | 24,1 / 28,3 | 50,5° / 47,3° |
+| `ct_r_long`, 28 lượt, trung bình 25 % cuối | 5,282 | 6,842 | 44,0 / 43,6 | 24,7 / 28,8 | 50,3° / 46,9° |
+| khác biệt | −0,026 [−0,041; −0,009] | **−0,045 [−0,067; −0,022]** | **+2,0 [+1,3; +2,6]** | +0,6 / +0,5 | −0,2° / −0,4° |
+
+- Đạt quy tắc ở cả hai cột (cần dấu ≥ +1,0 hoặc Hand ≤ −0,03). Đoán của tôi (+0,5 đến +1,5) thấp hơn thực tế. Cách hiểu (a) đúng ít nhất một phần: **CSL thiếu lượt học**.
+- Chưa tách được: số lượt và cửa sổ trung bình trọng số đổi cùng lúc. Một hạt giống.
+- FGD của bộ vẽ không vận chuyển (38,5 / 32,0) không dùng để so, vì đó là chuyển động trung bình.
+
+## Phiếu CT-1d. 28 lượt đã đủ chưa? (viết 28/12, 14:19, trước khi có số của `ct_r_full`)
+
+- **Quan sát.** 14 → 28 lượt trên CSL cho +2,0 điểm dấu và −0,045 Hand; loss train vẫn đang giảm ở bước cuối (0,667 → 0,659 trong 50 bước, nhiễu). PHOENIX học 36 lượt vì mức sàn 4.000 bước.
+- **Hai cách hiểu.** (a) Vẫn thiếu lượt. (b) Đã gần bão hoà, thêm lượt thì mạng thuộc câu train: loss train giảm nhưng câu mới không khá hơn, chuyển động kém hơn.
+- **Lượt chạy.** CSL, 56 lượt, trung bình 25 % cuối, kiến trúc do CT-1b chọn, chỉ bộ vẽ. So ghép cặp với bản 28 lượt cùng kiến trúc.
+- **Quy tắc.** Lên 56 lượt nếu dấu ≥ +1,0 hoặc Hand ≤ −0,03 (khoảng tin cậy không chứa 0) và cột kia không xấu quá 0,5 điểm / 0,02. Không đạt: chốt 28 lượt cho cả ba bộ và **không thử thêm số lượt nào khác**. Số lượt là một con số chung cho ba bộ, không chỉnh riêng từng bộ.
+- **Đoán.** Dấu +0,3 đến +1,0, Hand −0,02 đến 0: không đạt ngưỡng.
+- **Giá.** Khoảng 65 phút GPU. Nếu đạt, bộ vẽ How2Sign mất khoảng 110 phút, chưa kể hai bản học chéo.
