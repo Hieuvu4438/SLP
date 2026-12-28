@@ -18,9 +18,11 @@
 - Đã dựng lại cache latent train/val PHOENIX và How2Sign (`v20/cache_caget`), log `outputs/residual/logs/cache_phoenix_how2sign.log` kết thúc 22 giờ 07 ngày 28/12, `exit 0`.
 - Mốc phát triển (val, tự sinh độ dài): PHOENIX 4,6604 / 6,1080; CSL 5,3540 / 6,8786; How2Sign 6,3792 / 8,9687. Bảng cố định theo V23 chỉ để chẩn đoán.
 - **Folder phát triển:** [`methods/sign_residual_refine`](../../methods/sign_residual_refine/README.md) (28/12, commit 59790e1). Flow của mã mới học trùng từng bit với bản chốt. [Bảng quyết định từng khối](../../methods/sign_residual_refine/docs/01_bang_module.md), [nhật ký và phiếu](../../methods/sign_residual_refine/docs/02_nhat_ky.md).
-- **Quyết định 1 (28/12, 23 giờ 35, CSL, một hạt giống): bỏ flow matching, giữ hai lượt mạng.** Hồi quy lặp học lại ngang flow ở mọi cột (Body −0,006 [−0,033; 0,020], Hand +0,016 [−0,016; 0,049], nội dung +0,3 điểm, FGD 43 so với 46), train nhanh gấp đôi. Một lượt mạng kém +0,059 Hand; lượt 3 đến 6 không thêm gì. Đang lặp lại trên PHOENIX hạt 1 (`refine_phoenix_s1`); đối chứng `residual_s1` ở độ dài tự đoán là 4,724 / 6,221.
-- **Đang chạy sau đó, phiếu 2** (công thức train, không phải đóng góp): `recipe_phoenix_s1`, `recipe_how2sign_s0`.
-- **Quyết định kế tiếp:** công thức mới có thành nền chung không. Rồi mới tới phiếu 3: mạng tự viết dáng ký hiệu và được báo từ nào thật sự được ký.
+- **Phiếu 1, flow matching hay hồi quy lặp (28–29/12): hai bộ trả lời ngược nhau, chưa bỏ được flow.** Đều là một hạt giống, học lại, độ dài tự đoán, ghép cặp với `flow` cùng hạt.
+  - CSL hạt 0: ngang ở mọi cột (Body −0,006 [−0,033; 0,020], Hand +0,016 [−0,016; 0,049]). Một lượt mạng kém `refine` +0,059 Hand; lượt 3 đến 6 không thêm gì.
+  - PHOENIX hạt 1: hồi quy **kém** (Body +0,052, Hand +0,079 [0,021; 0,137], nội dung −2,8 điểm, FGD 238 so với 146, biên độ tay phải 0,63 so với 0,80). Quyết định "bỏ flow" ghi lúc 23 giờ 35 vì vậy bị rút lại.
+- **Đang chạy, phiếu 2 và 1b** (PHOENIX hạt 1, lịch 5 + 3 lượt dữ liệu): `t2_schedule` (hồi quy), `t1b_flow`, `t1b_jitter` (hồi quy + nhiễu lúc train). Hỏi: flow giúp PHOENIX vì mạng học quá lâu, hay vì nhiễu có ích. Đã bỏ cách chọn mốc bằng clip train để riêng, vì V23 đã học các clip đó.
+- **Quyết định kế tiếp:** chọn bộ ước lượng và công thức train làm nền chung. How2Sign của phiếu 2 chờ ở `outputs/residual/held.jsonl`. Sau đó mới tới phiếu 3: mạng tự viết dáng ký hiệu và được báo từ nào thật sự được ký.
 
 ## Lưu trữ
 

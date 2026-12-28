@@ -24,5 +24,6 @@ method:
     lr: [0.00009, 0.0003]  # language model, other parts
     phases: 6              # frames of a sign prototype
     writes: false          # true: the network writes the prototypes from the names, there is no table
+    jitter: 0.0            # refine, once: noise on the prototypes that the network sees in training
     spread: 0.3            # flow: noise around the prototypes
     memory: 20             # GB

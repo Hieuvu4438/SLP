@@ -84,6 +84,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--hide-evidence", type=float, default=0.1, help="in this share of the clips it is not told")
     p.add_argument("--absolute", action="store_true", help="the network is shown the prototypes but draws the motion anew instead of correcting them")
     p.add_argument("--spread", type=float, default=0.3, help="flow: noise around the prototypes")
+    p.add_argument("--jitter", type=float, default=0.0, help="without a flow: noise added to the prototypes that the network sees in training; none at inference, and what it corrects stays clean")
     p.add_argument("--least", type=int, default=5)
     p.add_argument("--memory", type=float, default=20, help="most GPU memory to take, in GB; the card is shared")
     p.add_argument("--long", type=int, nargs=2, default=(45, 30), help="batches with more text + motion tokens than this are recomputed in the backward pass")
@@ -205,7 +206,7 @@ def train_network(a: argparse.Namespace) -> Path:
             def fresh(s):
                 """where the passes start: noise around the prototypes for the flow, the prototypes for the others"""
                 if not flow:
-                    return s
+                    return s if watching or not a.jitter else s + a.jitter * sample_smooth_gp_noise(y.shape, device=dev, ell=net.gp_ell)
                 z = sample_smooth_gp_noise(y.shape, device=dev, ell=net.gp_ell)
                 return z if s is None else s + a.spread * z
 
@@ -214,7 +215,7 @@ def train_network(a: argparse.Namespace) -> Path:
                 t = sample_staggered_training_times(len(ids), tm.shape[1], dev)
                 now = ((1 - t)[..., None] * fresh(src) + t[..., None] * y) * w[..., None]
             else:
-                t, now = torch.zeros_like(w), src
+                t, now = torch.zeros_like(w), fresh(src) * w[..., None]
             x1 = net.estimate(text, text_mask, lang, now, t, tm, anchor, None, src if corrects else None)
             need = (1 - 0.5 * t) * w * mine[:, None]
             L["aligned"] = (a.aligned_weight if roll else 1.0) * (((x1 - y).square() * part).mean(-1) * need).sum() / need.sum().clamp_min(1)

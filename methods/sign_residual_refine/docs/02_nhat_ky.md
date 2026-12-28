@@ -94,3 +94,30 @@ Validation không tham gia việc chọn mốc.
 **Chạy.** PHOENIX hạt 1 (so với `refine` công thức cũ, hạt 1), rồi How2Sign hạt 0 (so với mốc). Khoảng 2,5 giờ GPU.
 **Đạt, từng bộ:** tổng Body + Hand giảm ≥ 0,06 trên PHOENIX, ≥ 0,15 trên How2Sign (hai hạt giống của How2Sign từng lệch 0,117 Body), khoảng tin cậy không chứa 0; mỗi cột không xấu đi quá 0,04; nội dung giảm không quá 1,5 điểm (Uni-Sign 0,02); biên độ mỗi tay giảm không quá 0,05; FGD tăng không quá 10 %; tỷ lệ độ dài 0,98–1,02.
 **Quyết định.** Đạt ở ít nhất một bộ và không trượt ở bộ kia: dùng cho cả ba bộ, làm nền của phiếu 3. DTW giảm nhưng biên độ trượt: không nhận, vì đó là co động tác. Không đạt ở đâu: giữ công thức cũ, chỉ đổi số lượt mạng.
+
+**Phiếu 1, kết quả trên PHOENIX, hạt giống 1 (29/12, 0 giờ 03): `refine` NGOÀI biên ở mọi cột.** `outputs/runs/t1_refine/…/seed1_20261228-233051-790008`, đối chứng `own_length_residual_s1`.
+
+| PHOENIX, độ dài tự đoán, hạt 1 | Body | Hand | Nội dung | FGD | Biên độ T/P | Độ dài |
+|---|---:|---:|---:|---:|---:|---:|
+| `flow` | 4,724 | 6,221 | 37,6 / 37,7 | 146 / 122 | 0,93 / 0,80 | 1,003 |
+| `refine` | 4,777 | 6,301 | 34,8 / 34,2 | 238 / 213 | 0,93 / 0,63 | 0,998 |
+| chênh, ghép cặp | +0,052 [0,003; 0,101] | +0,079 [0,021; 0,137] | −2,8 [−4,2; −1,5] | | | |
+
+Kết quả CSL **không** lặp lại. Quyết định "bỏ flow" ở trên chỉ còn đúng cho CSL, với công thức cũ. Khác biệt giữa hai bộ khớp với cách giải thích (b): PHOENIX nhỏ hơn 2,6 lần, 3.000 bước là 13,5 lượt dữ liệu, và nhiễu cùng các mức thời gian là cách tăng cường dữ liệu.
+
+## Phiếu 1b. Trên PHOENIX flow giúp bằng cách nào? (viết 29/12/2026, 0 giờ 03, trước khi có số)
+
+**Hai cách giải thích.**
+- (b1) *Chỉ là học quá lâu.* Với 5 + 3 lượt và mốc chọn trên clip để riêng, `refine` không còn kém `flow`.
+- (b2) *Nhiễu lúc train tự nó có ích.* `refine` vẫn kém `flow` cùng công thức; thêm nhiễu 0,3 vào mẫu mà mạng *nhìn thấy* lúc train (`--jitter 0.3`, khi sinh không có) thì đuổi kịp. Đây cũng là điều Much Ado About Noising đo được ở robot.
+- Nếu cả hai đều sai (`refine` kém, thêm nhiễu không giúp): trạng thái ODE mang gradient qua các bước là phần có ích, giữ `flow`.
+
+**Chạy.** PHOENIX hạt 1, công thức mới của phiếu 2, ba bản: `refine` (đang chạy), `flow` (6 lượt mạng), `refine` + nhiễu. Khoảng 1,5 giờ. How2Sign của phiếu 2 lùi lại sau khi chọn được bản.
+**Đọc.** Cùng biên với phiếu 1 (Body 0,03; Hand 0,04; nội dung 1,5 điểm; biên độ 0,03; FGD 10 %), so ba bản với nhau.
+**Quyết định.** Chọn bản đơn giản nhất nằm trong biên so với bản tốt nhất ở *mọi* cột, theo thứ tự đơn giản: `refine`, `refine` + nhiễu, `flow`. Bản được chọn phải không kém biên trên CSL (đã có `refine` công thức cũ). Sau phiếu này đóng câu hỏi flow, không thêm biến thể nhiễu nào khác.
+
+**Sửa phiếu 2 và 1b (29/12, 0 giờ 05; chưa có số chấm nào của hai phiếu).** Lượt `recipe_phoenix_s1` đầu tiên do tôi dừng sau 2 phút (`exit -15`, thư mục ghi `INCOMPLETE.txt`).
+
+*Lỗi trong thiết kế.* Mốc được chọn trên clip train để riêng, nhưng V23, điểm xuất phát, đã học chính các clip đó. Loss độ dài trên chúng tăng 0,116 → 0,173 trong khi mạng đang học: mạng *quên* chúng, không phải học quá lâu. Phép chọn này nghiêng về dừng sớm. Hai bằng chứng cũ dính cùng lỗi và bị hạ xuống "chỉ gợi ý": tốc độ học của Qwen 3e-5 hoặc 1e-5 tốt hơn 9e-5 (vòng 77), và chọn mốc bằng `--watch`. Còn nguyên giá trị, vì đo trên validation: pha 1 dài 13,5 lượt hại PHOENIX (Hand +0,13), và lịch 5 + 3 lượt.
+
+*Gói mới, ít thay đổi hơn:* 5 + 3 lượt dữ liệu cố định, trọng số trung bình cuối cùng, batch pha 2 là 24, `refine` 2 lượt mạng. **Tốc độ học giữ 9e-5 / 3e-4 như bản gốc.** Không chọn mốc bằng gì cả. Tiêu chí và quyết định của hai phiếu giữ nguyên. Tên lượt: `t2_schedule`, `t1b_flow`, `t1b_jitter`, đều hạt 1 PHOENIX.
