@@ -204,3 +204,18 @@ Kiểm bằng tín hiệu đã biết nội dung, validation, `known_scores.py` 
 - **Phép vận chuyển mù làm tăng nội dung +4,0 điểm** so với chỉ bộ vẽ, dù nó không được biết câu. Cùng chiều với How2Sign (MRR 0,814 → 0,935).
 - Đoán của tôi đúng với `dat_v1` (19–24), pilot A (20–25) và đối chứng (< 1); `residual` cao hơn mức đoán (12–18).
 - Hai mạng đọc từ và Uni-Sign xếp pilot A và `dat_v1` khác nhau trên CSL (−2,5 điểm dấu so với không khác biệt). Báo cả hai.
+
+## 28/12, 13:13. CT-1c, CSL: giữ bước quyết định hình tay
+
+`outputs/runs/dat_v1_fingers/decide_average_transport/seed0_20261228-122659-247872` (`exit 0`), `outputs/dat/logs/dfc_{collect,fgd,parts,cmp,crisp}.log`.
+
+| CSL | Body | Hand | dấu | FGD giám khảo / mạng đọc | hình tay đúng P / T | ngón rõ | tốc độ ngón P |
+|---|---|---|---|---|---|---|---|
+| `dat_v1` (quyết định) | 5,389 | 7,037 | 43,0 / 42,9 | 20,9 / 17,8 | 25,4 / 28,9 | 39,9 | 0,64 |
+| `dat_v1_fingers` (không) | 5,388 | 7,077 | 42,6 / 42,5 | 17,8 / 14,6 | 21,9 / 26,7 | 34,3 | 0,75 |
+| khác biệt | −0,001 | **+0,039 [+0,031; +0,047]** | −0,5 [−1,0; +0,1] | −3,1 / −3,3 | −3,5 / −2,2 | −5,6 | +0,11 |
+
+- **Theo quy tắc: giữ quyết định.** Mất nội dung trung bình 0,85 điểm (trong ngưỡng), nhưng Hand CSL tăng quá 0,02 và FGD CSL chỉ giảm 3, nên điều kiện "FGD giảm ≥ 5 ở hai bộ, Hand không bộ nào tăng quá 0,02" đã trượt dù How2Sign ra sao. Đoán của tôi sai ở Hand (đoán −0,03) và FGD (đoán 13–16).
+- Cách hiểu (b) đúng: khi bộ vẽ chắc hơn (CSL), quyết định làm bàn tay *gần đúng hơn*, không chỉ rõ hơn.
+- FGD CSL của bản không quyết định vẫn hơn pilot A 4 điểm (17,8 so với 13,7). Vậy phần còn lại của khoảng cách nằm ở thân và tay của bộ vẽ, không ở ngón. Phiếu CT-1b hỏi đúng chỗ này.
+- **Bỏ khỏi hàng đợi** `dat_v1_fingers` How2Sign và `ct_none` PHOENIX: kết quả nào cũng không đổi được quyết định. Giữ `ct_s2_leak`: đó là cách duy nhất còn lại để thay tầng vận chuyển của `dat_v1`.
