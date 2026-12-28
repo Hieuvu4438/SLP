@@ -48,6 +48,19 @@ Nội dung = tỷ lệ ký hiệu bộ đọc trên ba bộ nhận ra, %. Nếu 
 | Số lượt pha 2 | kỹ thuật train | 1.200 × 12 clip = 2,03 (PHX) / 0,78 (CSL) / 0,47 (H2S) lượt dữ liệu | chỉ gợi ý | CSL và H2S có thể chưa học đủ | – | ứng viên cho công thức đã tune |
 | Nhân tốc độ 1,092 / 1,058 | hiệu chỉnh độ dài | mạng đoán ngắn hơn thật; nhân để tổng độ dài khớp validation | – | – | – | giữ, báo tỷ lệ độ dài |
 
+## Số ở độ dài tự đoán [D] (validation, hạt giống 0, chấm 28/12)
+
+| Bản | Body | Hand | Nội dung (hai bộ đọc) | FGD (hai bộ đọc) | Biên độ cả clip T/P | Tỷ lệ độ dài | Run |
+|---|---:|---:|---:|---:|---:|---:|---|
+| PHOENIX `plain` | 4,725 | 6,231 | 27,6 / 27,9 | 176 / 150 | 0,90 / 0,81 | 1,008 | `own_length_plain/…222828` |
+| PHOENIX `anchor` | 4,707 | 6,224 | 34,5 / 35,0 | 135 / 114 | 0,93 / 0,84 | 1,005 | `own_length_anchor/…222637` |
+| **PHOENIX Residual** | **4,660** | **6,108** | 39,2 / 39,5 | 169 / 139 | 1,00 / 0,76 | 1,007 | mốc |
+| CSL `anchor` | 5,301 | 6,893 | 35,9 / 36,2 | 56 / 46 | 1,01 / 0,78 | 0,997 | `own_length_anchor/…222302` |
+| **CSL Residual** | **5,354** | **6,879** | 45,2 / 45,7 | 46 / 39 | 1,01 / 0,80 | 1,000 | mốc |
+| **How2Sign Residual** | **6,379** | **8,969** | – | 211 / 226 | 1,02 / 0,89 | 0,997 | mốc |
+
+Đọc: neo là nguồn nội dung lớn nhất (PHOENIX +6,9 điểm so với `plain`, trong khi Body và Hand gần như không đổi). Mẫu + phần sửa thêm 4,8 điểm và Hand −0,116 [−0,170; −0,061] trên PHOENIX; trên CSL thêm 9,3 điểm nhưng Body **kém đi 0,053** [0,025; 0,081] và Hand không đổi. Vậy trên CSL mẫu mua nội dung, không mua DTW. Checkpoint `plain` của CSL đã xóa từ trước, chỉ còn số [C].
+
 ## Lỗi của Residual, xếp theo phần còn có thể sửa
 
 | Lỗi | Bằng chứng | Có sửa được từ câu không |
