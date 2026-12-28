@@ -7,6 +7,7 @@ usage: retrieve.py <corpus> <system> [...]     systems as in parts.outputs, and 
 """
 
 import sys
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -45,7 +46,7 @@ def readers(c):
 
         out = {}
         for tag in ("reader", "judge"):
-            d = torch.load(ROOT / f"cache/how2sign_word{tag}.pt", weights_only=False, map_location=DEV)
+            d = torch.load(Path("outputs/caf_diag15") / f"how2sign_word{tag}.pt", weights_only=False, map_location=DEV)
             net = Reader(81, len(d["vocab"]), d["width"]).to(DEV).eval()
             net.load_state_dict(d["state"])
             out[tag] = net, {w: k for k, w in enumerate(d["vocab"])}

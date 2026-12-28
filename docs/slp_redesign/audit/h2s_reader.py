@@ -8,6 +8,7 @@ usage: h2s_reader.py [--epochs N | --stored NAME ...]
 import collections
 import re
 import sys
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -57,7 +58,7 @@ def fit(tag, ids, ft, lab, vocab, val, vlab, epochs, seed):
             if r["recall"] > best[0]:
                 best = (r["recall"], {k: q.detach().cpu().clone() for k, q in net.state_dict().items()})
     net.load_state_dict(best[1])
-    torch.save(dict(state=best[1], vocab=vocab, width=WIDTH), ROOT / f"cache/how2sign_word{tag}.pt")
+    torch.save(dict(state=best[1], vocab=vocab, width=WIDTH), Path("outputs/caf_diag15") / f"how2sign_word{tag}.pt")
     return net.eval()
 
 
@@ -106,7 +107,7 @@ def stored():
     ref = [words(t) for t in va["texts"]]
     nets = {}
     for tag in ("wordreader", "wordjudge"):
-        d = torch.load(ROOT / f"cache/how2sign_{tag}.pt", weights_only=False, map_location=DEV)
+        d = torch.load(Path("outputs/caf_diag15") / f"how2sign_{tag}.pt", weights_only=False, map_location=DEV)
         nets[tag] = Reader(81, len(d["vocab"]), d["width"]).to(DEV).eval(), {w: k for k, w in enumerate(d["vocab"])}
         nets[tag][0].load_state_dict(d["state"])
     for name in sys.argv[sys.argv.index("--stored") + 1 :]:

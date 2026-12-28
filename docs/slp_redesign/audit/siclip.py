@@ -6,7 +6,8 @@ release    the released scorer as it is, batches of 45 in the order of the split
 corrected  the mask on the right axis, motion -> sentence, a sentence with the same text counts as right. Chance is 2.2 %.
 frechet    Frechet distance between the features this scorer gives to generated and to real motion (one per token of four frames, all
            clips together): how far the motions of a system as a whole are from those of people, by an evaluator that is not ours.
-usage: siclip.py <corpus> <system>[::label] [...] [--gpu]      systems as in parts.outputs; needs third_party/MaDiS/.venv
+usage: siclip.py <corpus> <system>[::label] [...] [--gpu]      systems as in parts.outputs; runs in outputs/slp_redesign/venv_siclip
+           (python -m venv --system-site-packages, then transformers==4.51.0 pytorch_lightning==2.4.0)
 Results are also kept in outputs/slp_redesign/siclip_<corpus>.json.
 """
 
@@ -107,7 +108,7 @@ if __name__ == "__main__":
     else:
         d = export(*a)
         env = dict(os.environ, PYTHONPATH=".:src")
-        subprocess.run([str(Path("third_party/MaDiS/.venv/bin/python").absolute()), "-u", __file__, "score", str(d), *["--gpu"] * gpu], check=True, env=env)
+        subprocess.run([str(Path("outputs/slp_redesign/venv_siclip/bin/python").absolute()), "-u", __file__, "score", str(d), *["--gpu"] * gpu], check=True, env=env)
         for f in d.iterdir():
             f.unlink()
         d.rmdir()
