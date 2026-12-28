@@ -34,11 +34,11 @@ method:
     read: true                 # every block reads the whole sentence; false = only the states of the planned words
     draw: false                # ablation: true = the same network, told the same, is a flow that draws one motion of the sentence from noise; with `transport: null`
     steps: 4000                # at least so many
-    passes: 14                 # and at least so many over the training clips
+    passes: 28                 # and at least so many over the training clips (14 are too few, 56 no better: tickets CT-1b, CT-1d)
     batch: 64
     lr: 3.0e-4                 # constant after the warm-up
     warmup: 500
-    average: 0.5               # the weights are averaged over this last part of the steps
+    average: 0.25              # the weights are averaged over this last part of the steps
     predicted_plans: 0.5       # share of training clips rendered from the plan of a planner that has not seen them, if there is one
     least: 5                   # signs in fewer training clips have no entry of their own, only their meaning
     hide_name: 0.15            # share of the entries hidden in training, so that the meaning is learned
@@ -68,7 +68,7 @@ method:
     signer: mean               # mean over all training signers, with the amplitude of one of them | draw = one signer for every sentence
     shape: 0.7                 # fingers: this share from one real hand shape, the rest from the rendered mean
     choose: law                # which shape: law = right most often among all choices that show every shape as often as real signers do | top = the likeliest | draw = by the probabilities, one draw per sign
-    cut: 0.2                   # probability above which a hand is shown as out of sight | law = so that this is as frequent as in real clips (no better: docs/02, test 4c) | null = mix by probability
+    cut: null                  # out-of-sight hands: null = mixed by probability | 0.2 = shown as out of sight above this probability (clearer fingers, nothing else better: tickets 4 and 13) | law = as often as in real clips (no better: docs/02, test 4c)
     steps: 25                  # of the transport; 0 = the rendering as it is
     hold: 0.7                  # Hz: slower movement of trunk and arms stays as rendered; null = all is transported
     meet: null                 # ablation: [0.12, 0.22] = not where the wrists come closer than this (metres: wholly free, not at all). It finds a few more meetings on PHOENIX and too many on CSL-Daily
