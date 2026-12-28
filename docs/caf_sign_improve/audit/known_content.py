@@ -76,7 +76,7 @@ def report(c, *names):
     twin = np.isin(np.arange(n), list(outputs(c, "other signer", sp)))
     ref, S, rng = [units(c, t) for t in texts], Scorer(c, fk_model("cpu")), np.random.default_rng(0)
     draws = {}
-    for part, keep in (("all", np.ones(n, bool)), ("twin", twin if twin.any() else np.ones(n, bool))):
+    for part, keep in (("all", np.ones(n, bool)), ("twin", twin if twin.sum() > 100 else np.ones(n, bool))):
         ids = np.flatnonzero(keep)
         _, g = np.unique([texts[i] for i in ids], return_inverse=True)
         rows = [ids[g == k] for k in range(g.max() + 1)]
@@ -86,7 +86,7 @@ def report(c, *names):
     for a in ("gt=GT", *names):
         key, _, src = a.partition("=")
         z = outputs(c, src or f"caf:{key}", sp)
-        x = [np.asarray(z[i], np.float32) for i in range(n)]
+        x = [np.asarray(z[i] if i in z else np.zeros((1, 133)), np.float32) for i in range(n)]  # a missing clip: one still frame, an empty translation
         S(f"known_{key}", x)
         m = np.array([counts(units(c, h), r) for h, r in zip(d[key], ref)])
         table[key] = {p: (bleu(m[i], 4), [bleu(m[b], 4) for b in B]) for p, (i, B) in draws.items()}

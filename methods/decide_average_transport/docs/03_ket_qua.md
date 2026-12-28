@@ -143,9 +143,11 @@ BLEU-4 Uni-Sign (người dịch công khai): MaDiS 2,7 · SignNMFlow 12,1 · V2
 | 25 % biên độ | 1,00 | 3,025 | 6,484 | 1,95 | 4,18 | 181,5 | 0,26 | 0,26 |
 | clip thật, câu khác | 1,00 | 8,021 | 11,676 | 5,49 | 7,08 | 4,3 | 0,95 | 0,96 |
 
-BLEU-4 của Uni-Sign tinh chỉnh trên điểm khớp chiếu (người thật 11,8): SignNMFlow 1,1 · `residual` 1,4 · pilot A 3,6 · **`dat_v1` 8,0** · đứng yên 0,9 · 25 % biên độ 1,0 · câu khác 0,7 · đổi câu 0,6. Trên riêng câu không giống câu train nào (82 %): 11,3 / 1,0 / 1,2 / 3,2 / **7,4**. MaDiS và V23 đang chờ đọc.
+BLEU-4 của Uni-Sign tinh chỉnh trên điểm khớp chiếu (người thật 11,8): MaDiS 1,4 · V23 1,0 · `dat_v1` chỉ bộ vẽ 6,1 · SignNMFlow 1,1 · `residual` 1,4 · pilot A 3,6 · **`dat_v1` 8,0** · đứng yên 0,9 · 25 % biên độ 1,0 · câu khác 0,7 · đổi câu 0,6. Trên riêng câu không giống câu train nào (82 %): 11,3 / 1,0 / 1,2 / 3,2 / **7,4**. MaDiS và V23 đang chờ đọc.
 
 Xếp hạng câu bằng Uni-Sign (MRR, người thật 0,757): MaDiS 0,481 · SignNMFlow 0,476 · V23 0,573 · `residual` 0,684 · pilot A 0,854 · `dat_v1` 0,935 · đổi câu 0,368.
+
+MaDiS thiếu đầu ra ở 5 clip How2Sign; bảng trên tính trên 1.717 clip còn lại (tính 5 clip đó là một khung đứng yên thì 6,635 / 9,657).
 
 **Đọc bảng.**
 - So với MaDiS và SignNMFlow, `dat_v1` tốt hơn ở Body, Hand và nội dung trên cả ba bộ, trừ một ô: Hand How2Sign của MaDiS là 9,610 (`dat_v1` 9,665) với clip chỉ dài 63 %. Tính trên một bước căn thì `dat_v1` hơn ở mọi ô (How2Sign 5,58 so với 6,62 cm).
