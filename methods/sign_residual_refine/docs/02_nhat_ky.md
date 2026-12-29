@@ -352,3 +352,16 @@ Hand của `signed` trừ mức thường gặp, theo độ rõ của clip thậ
 - Cái giá thật qua hai hạt: Body +0,02 và +0,07, Hand +0,21 và +0,24. Phải báo đúng như vậy.
 - Chạy tiếp PHOENIX hạt 1 và CSL hạt 0.
 
+**Phiếu 5, PHOENIX hạt 1 (29/12, 8 giờ 50): ĐẠT mọi tiêu chí.** `outputs/runs/t5_told/sign_residual_refine/seed1_20261229-075644-387355`, `outputs/runs/t5_usual/sign_residual_refine/seed1_20261229-083901-664119`, đối chứng `own_length_residual_s1`.
+
+| PHOENIX hạt 1 | Body | Hand | Nội dung | FGD | Biên độ T/P | Ngón rõ % | Rung cổ tay | Độ dài |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Residual | 4,724 | 6,221 | 37,6 / 37,7 | 146 / 122 | 0,93 / 0,80 | – | 0,42 | 1,003 |
+| `signed` | 4,701 | 6,215 | **42,1 / 42,9** | **111 / 90** | 0,95 / 0,82 | 31,8 | 0,42 | 1,002 |
+| chênh | −0,024 [−0,061; 0,013] | −0,006 [−0,051; 0,038] | **+4,5 [3,2; 5,8]** | −25 % | | | | |
+| mức thường gặp | 4,684 | 6,180 | 38,4 / 38,9 | 142 / 118 | 0,94 / 0,81 | 30,6 | – | 1,002 |
+
+- Sau khi làm mượt cả hai bản, nội dung vẫn hơn 3,4 / 4,3 điểm (40,5 / 41,5 so với 37,1 / 37,2), nên phần tăng không đến từ rung.
+- *Dự đoán (1) chỉ đúng một phần.* Hand `signed` trừ mức thường gặp theo độ rõ của clip thật: +0,087, +0,019, +0,058, −0,025 [−0,063; 0,012]. Cùng chiều với How2Sign, nhưng ở phần rõ nhất khoảng tin cậy chứa 0, và cái giá toàn bộ nhỏ (+0,035).
+- *Dự đoán (2)* đang đúng: giá Hand của How2Sign lớn, của PHOENIX gần 0. Lượt cũ ở vòng 31 chỉ được +1,8 điểm nội dung; bản này khác ở chỗ mạng tự viết dáng và hỏi mức riêng của từng từ. Chưa tách được phần nào mang lợi.
+
