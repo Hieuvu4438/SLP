@@ -530,3 +530,23 @@ Trên How2Sign mức nhịp giả đổi gấp ba giữa hai hạt mà DTW khôn
 **Quyết định.** Đạt cả ba bộ: bỏ lịch so le, phiếu 7 chạy bằng cấu hình mới. Hết nhịp nhưng trượt DTW hay nội dung ở một bộ: không dùng, ghi thành hạn chế. Nhịp còn: cách (b) đúng, tìm nguồn khác trước khi sửa tiếp.
 **Dự đoán.** Nhịp về dưới 0,3 %; DTW đổi trong nhiễu; phần lợi nhìn thấy là ngón tay thôi xoè đều.
 
+**Phiếu 8, How2Sign hạt 1 (29/12, 15 giờ 16).** `outputs/runs/t8_even/sign_residual_refine/seed1_20261229-134822-571211`. So với gói cùng hạt (`t5_told_s1`):
+
+| How2Sign hạt 1 | Body / Hand | Độ dài | MRR | FGD | Ngón rõ % | Bàn tay, đúng câu / câu khác | Nhịp 16 khung: cánh tay / lòng bàn tay / ngón, % |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| gói, lịch so le | 6,463 / 9,151 | 0,999 | 0,865 | 114 / 107 | 33,0 | 0,910 | 2,4 / 2,9 / 5,3 |
+| gói, một đồng hồ | 6,398 / 9,167 | 0,993 | 0,861 | 118 / 110 | 33,2 | 0,911 | **0,1 / 0,2 / 0,8** |
+
+- Ở cùng độ dài: Body −0,049 [−0,083; −0,017], Hand +0,035 [0,007; 0,063]. Nội dung và FGD (+3 %) trong mức cho phép. Cử động trong ký hiệu: cổ tay 0,860 → 0,879, ngón 0,967 → 0,947.
+- **Ngón tay 0,8 % không đạt ngưỡng 0,5 % đã viết.** Tìm nguồn trước khi kết luận (`audit/beat.py`, 600 clip, ngón tay; chu kỳ 13 và 19 là mức nhiễu):
+
+| Phần cử động theo lưới, % | 16 khung | 8 khung | 4 khung (một token) | 13 | 19 |
+|---|---:|---:|---:|---:|---:|
+| người thật | 0,01 | 0,00 | 0,00 | 0,01 | 0,01 |
+| gói, lịch so le | 5,25 | 1,01 | 0,55 | 0,07 | 0,22 |
+| gói, một đồng hồ | 0,79 | 0,72 | 0,69 | 0,09 | 0,13 |
+
+- Chu kỳ 16 chứa cả chu kỳ 4. Trừ phần của chu kỳ 4: lịch so le còn 4,7 %, một đồng hồ còn 0,1 %, bằng mức nhiễu. Bỏ 32 khung ở mỗi đầu clip cho cùng kết quả, nên không phải do lúc nhấc tay.
+- Vậy cách giải thích (a) đúng cho nhịp 16 khung. Phần 0,7 % còn lại là chuyện khác: khựng ở ranh giới token của codec, đã biết từ trước, có ở cả hai bản.
+- Ngưỡng cũ trộn hai nguồn. **Viết trước khi xem PHOENIX và CSL:** phần chu kỳ 16 trừ phần chu kỳ 4 phải ≤ 0,2 % ở cả ba phần cơ thể, và tổng không cao hơn bản lịch so le cùng hạt. Trên How2Sign cách tính này đặt ra sau khi thấy số, nên phải lặp ở hai hạt còn lại trong phiếu 7.
+
