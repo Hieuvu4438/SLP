@@ -1,0 +1,31 @@
+# Options under `train` are those of train.py, with "_" for "-". estimator: flow = the reported method, trained again by this code.
+eval:
+  metrics: [soke_dtw_jpe_all, soke_dtw_jpe_body, soke_dtw_jpe_hand,
+            soke_dtw_pa_jpe_all, soke_dtw_pa_jpe_body, soke_dtw_pa_jpe_hand,
+            soke_dtw_pa_jpe_body_ua, soke_speed_ratio_body, soke_speed_ratio_hand]
+  primary_metric: soke_dtw_jpe_hand
+  higher_is_better: false
+
+method:
+  trained: null            # null = train; or a checkpoint, {corpus} is filled in: prediction only
+  plans: outputs/sign_residual_flow/plans/{corpus}.json   # gloss-free signs of the training and validation sentences, those of the reported method
+  evidence: null           # {corpus} file of how surely every sign of a training clip is signed; null = the network is not told
+  clear: signed            # with evidence: how clearly to sign, signed | usual | a number z | null
+  calm: true               # with evidence: trunk, neck and head as usual, only arms and hands as clear as that; twice the work
+  more_plans: null         # signs of further sentences, {name: [sign, ...]}, made beforehand from the sentences alone
+  batch_size: 32           # at prediction
+  stretch: {phoenix: 1.0, csl: 1.092, how2sign: 1.058}    # factor on the clip lengths that the network tells, taken over from the reported method
+  train:
+    estimator: flow        # flow | refine | once
+    steps: 6               # passes of `refine`
+    aligned: 3000          # steps of phase 1: the time line of the signs is given
+    rollout: 1200          # steps of phase 2: all passes, scored on the 3D body
+    batch: [32, 12]
+    lr: [0.00009, 0.0003]  # language model, other parts
+    phases: 6              # frames of a sign prototype
+    writes: false          # true: the network writes the prototypes from the names, there is no table
+    jitter: 0.0            # refine, once: noise on the prototypes that the network sees in training
+    reach: 1               # a sign is made from the signs up to so many places away only; null = from the whole sentence, plan and clip (the reported method)
+    even: false            # flow, true: one clock for all tokens; false: every fourth token is settled first, as in V23
+    spread: 0.3            # flow: noise around the prototypes
+    memory: 20             # GB
