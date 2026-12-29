@@ -1,24 +1,15 @@
 % Section 1: Bài toán, chẩn đoán vấn đề và tổng quan kiến trúc CAF-Sign
 
 \begin{frame}{Bài toán Sinh Ngôn ngữ Ký hiệu 3D}
-  \lead{Dịch trực tiếp câu văn bản đa ngôn ngữ sang chuỗi chuyển động 3D SMPL-X đầy đủ (không dùng Gloss).}
-  \vspace{.10cm}
+  \lead{Dịch trực tiếp văn bản đa ngôn ngữ sang chuyển động 3D SMPL-X (không dùng Gloss).}
+  \vspace{.04cm}
   \centering
-  \begin{tikzpicture}[scale=0.94,transform shape]
-    \node[bluebox,text width=3.2cm,minimum height=1.18cm] (in) at (0,0)
-      {\textbf{Đầu vào}\\Câu văn bản $y$ + mã ngôn ngữ $\ell$\\{\scriptsize(DE / ZH / EN)}};
-    \node[orangebox,text width=3.5cm,minimum height=1.18cm] (mod) at (5.0,0)
-      {\textbf{CAF-Sign}\\Mô hình sinh đa ngôn ngữ\\{\scriptsize(Gloss-Free, 6 bước ODE)}};
-    \node[tealbox,text width=4.1cm,minimum height=1.18cm] (out) at (10.5,0)
-      {\textbf{Đầu ra 3D SMPL-X}\\Chuỗi $X \in \mathbb{R}^{T \times 133}$\\{\scriptsize Thân trên (30) + Tay L/R (90) + Mặt (13)}};
-    \draw[stagearrow] (in.east) -- (mod.west);
-    \draw[stagearrow] (mod.east) -- (out.west);
-  \end{tikzpicture}
-  \par\vspace{.26cm}\raggedright
+  \includegraphics[width=.98\textwidth,height=2.55cm,keepaspectratio]{figs/fig_task.pdf}
+  \par\vspace{.14cm}\raggedright
   \begin{columns}[T,onlytextwidth]
     \begin{column}{.48\textwidth}
       \tier{Bốn thành tố âm vị học (Stokoe Cheremes)}
-      \begin{itemize}\setlength{\itemsep}{.06cm}\small
+      \begin{itemize}\setlength{\itemsep}{.04cm}\footnotesize
         \item \textbf{Vị trí (Location):} cổ tay so với mũi, cổ, vai, thân.
         \item \textbf{Hướng (Orientation):} khung quay $SO(3)$ lòng bàn tay.
         \item \textbf{Hình tay (Handshape):} duỗi, xoè, chụm từng ngón.
@@ -27,7 +18,7 @@
     \end{column}
     \begin{column}{.48\textwidth}
       \tier{Thách thức cốt lõi của bài toán}
-      \begin{itemize}\setlength{\itemsep}{.06cm}\small
+      \begin{itemize}\setlength{\itemsep}{.04cm}\footnotesize
         \item \textbf{Đa phương thức (1-nhiều):} cùng một câu có nhiều cách ký về nhịp điệu, vị trí và biên độ hợp lệ.
         \item \textbf{Không có nhãn Gloss:} phải tự học đảo trật tự ngữ pháp (nói $\to$ ký hiệu) và độ dài chuỗi $T$.
         \item \textbf{Độ chính xác mi-li-mét:} lệch vài độ ở vai/khuỷu làm sai nghĩa hoàn toàn ở đầu ngón tay.
@@ -104,62 +95,11 @@
 \end{frame}
 
 \begin{frame}{Tổng quan kiến trúc thống nhất CAF-Sign}
-  \lead{Ba mô-đun suy luận cốt lõi + một cơ chế huấn luyện End-to-End 3D (0 chi phí suy luận).}
-  \vspace{.02cm}
+  \lead{Ba mô-đun suy luận cốt lõi + vòng huấn luyện End-to-End 3D (0 chi phí suy luận).}
+  \vspace{.04cm}
   \centering
-  \resizebox{.99\linewidth}{!}{%
-  \begin{tikzpicture}[font=\scriptsize]
-    % --- Background stage grouping ---
-    \begin{scope}[on background layer]
-      \node[draw=MyOrange!45,fill=MyOrangeLight!25,rounded corners=4pt,inner sep=6pt,fit={(3.1,2.92) (10.55,-2.35)}] (grpgen) {};
-      \node[anchor=north west,font=\tiny\bfseries,text=DeepOrange] at ([xshift=3pt,yshift=-3pt]grpgen.north west)
-        {MÔ-ĐUN 2 \& 3: SINH LIÊN TỤC 6 BƯỚC ODE + PHẢN HỒI 3D VÒNG KÍN};
-      \node[draw=StreamSlate!45,fill=StreamSlateLight!35,rounded corners=4pt,inner sep=6pt,fit={(11.3,2.92) (16.25,-2.35)}] (grpdec) {};
-      \node[anchor=north west,font=\tiny\bfseries,text=StreamSlate] at ([xshift=3pt,yshift=-3pt]grpdec.north west)
-        {MÔ-ĐUN 1: GIẢI MÃ 6D-SO(3)};
-    \end{scope}
-
-    % --- Text Input, Duration, GP Prior (evenly spaced with crisp arrow shafts!) ---
-    \node[bluebox,text width=2.25cm,minimum height=0.84cm] (txt) at (0.85,1.68)
-      {\textbf{Văn bản $y$}\\+ ngôn ngữ $\ell$};
-    \node[amberbox,text width=2.25cm,minimum height=0.86cm] (dur) at (0.85,0.06)
-      {\textbf{Duration Field}\\Dự đoán $\widehat{M}$ token\\{\tiny(khớp phương sai)}};
-    \node[slatebox,text width=2.25cm,minimum height=0.84cm] (gp) at (0.85,-1.56)
-      {\textbf{Smooth GP Prior}\\$\epsilon_0 \sim \mathcal{GP}(0, K_\ell)$};
-
-    % --- Dyadic Staggered Flow LLM (wider gaps for clean labels!) ---
-    \node[orangebox,text width=3.05cm,minimum height=1.45cm] (qwen) at (5.05,0.72)
-      {\textbf{Bidirectional Qwen3}\\28 tầng Transformer (440M)\\{\tiny Packing: $[y \mid \text{SEP}_\ell \mid \tilde{z}_t]$}\\{\tiny AdaLN theo $(t_m, s_m)$}};
-    \node[amberbox,text width=2.45cm,minimum height=1.35cm] (sched) at (9.05,0.72)
-      {\textbf{Dyadic Schedule}\\6 bước Soft Re-Anchor\\{\tiny Anchor 640ms $\to$ Mid 320ms}\\{\tiny $\to$ Fine 160ms}};
-
-    % --- CL-PCF Feedback Loop ---
-    \node[tealbox,text width=3.8cm,minimum height=0.92cm] (clpcf) at (6.95,-1.55)
-      {\textbf{CL-PCF (Phản hồi 3D)}\\Adapter MLP zero-init ($124\to1024$)\\{\tiny Bổ sung sai lệch 3D vào bước $k\ge 1$}};
-
-    % --- Frozen ArmChain Decoder + FK (clean spacing!) ---
-    \drawdecoder{12.55}{0.72}{1.85}{0.95}{1.70}{StreamBlueLight}{StreamBlue!75}{\textbf{ArmChain}\\\textbf{Decoder}\\{\tiny(Đóng băng)}}
-    \node[fkblock,text width=1.65cm,minimum height=1.05cm] (fk) at (15.10,0.72)
-      {Matrix-Direct\\SMPL-X FK};
-    \node[tealbox,text width=3.95cm,minimum height=0.95cm] (state3d) at (13.80,-1.55)
-      {\textbf{Trạng thái Chereme 3D}\\Body, 7 Landmarks, $SO(3)$ Palm,\\Canonical Hands + 13-D Finger};
-
-    % --- Arrows ---
-    \draw[dataarrow] (txt.east) -- ++(0.45,0) |- (qwen.west);
-    \draw[dataarrow] (txt.south) -- (dur.north);
-    \draw[dataarrow] (dur.south) -- (gp.north);
-    \draw[dataarrow] (gp.east) -| ($(qwen.south west)+(0.45,0)$);
-    \draw[stagearrow] (qwen.east) -- node[above,font=\tiny]{$\hat{x}_1^{(k)}$} (sched.west);
-    \draw[stagearrow] (sched.east) -- node[above,font=\tiny]{$\hat{z}_1$} (11.62,0.72);
-    \draw[stagearrow] (13.48,0.72) -- node[above,font=\tiny]{6D} (fk.west);
-    \draw[dataarrow] (fk.south) -- (state3d.north -| fk.south);
-    % Feedback loop
-    \draw[fbarrow] (state3d.west) -- node[above,font=\tiny,text=StreamTeal]{$s_{\mathrm{3D}}^{(k-1)}$ ($k=1..5$)} (clpcf.east);
-    \draw[fbarrow] (clpcf.north) -- ++(0,0.35) -| ($(qwen.south)+(0.25,0)$);
-    % Loop back from sched to qwen (cleanly BELOW group label!)
-    \draw[stagearrow] (sched.north) -- ++(0,0.42) -| node[pos=0.25,above,font=\tiny,text=DeepOrange]{Cập nhật Euler $y_m^{(k+1)}$} (qwen.north);
-  \end{tikzpicture}}
-  \par\vspace{.10cm}\raggedright\footnotesize
+  \includegraphics[width=.99\textwidth,height=5.00cm,keepaspectratio]{figs/fig_overview.pdf}
+  \par\vspace{.08cm}\raggedright\footnotesize
   \textbf{Quy trình huấn luyện 4 pha liên thông:}
   \textbf{(1)} ArmChain-KinemaCodec 6D-$SO(3)$ $\to$
   \textbf{(2)} Tiền huấn luyện Flow đa ngữ (LoRA $\to$ Full-440M + trọng số SMCC) $\to$

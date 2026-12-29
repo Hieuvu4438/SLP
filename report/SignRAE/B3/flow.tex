@@ -3,104 +3,38 @@
 \section{Mô-đun 2 \& 3: Dyadic Anchor-Flow \& CL-PCF}
 
 \begin{frame}{Dyadic Staggered Flow \& Tái neo mềm}
-  \lead{Khắc phục cả hiện tượng mờ trung bình của Uniform Flow lẫn tích lũy lỗi của Hard-Freeze.}
-  \vspace{.06cm}
+  \lead{Khắc phục cả mờ trung bình của Uniform Flow lẫn tích lũy lỗi của Hard-Freeze.}
+  \vspace{.02cm}
   \begin{columns}[T,onlytextwidth]
     \begin{column}{.31\textwidth}
       \begin{block}{Uniform Flow Matching}
-        \footnotesize
-        Mọi token tiến cùng lúc ($t_0 = \dots = t_{M-1}$). Ở $t \approx 0$, mọi vị trí cùng đoán trên phân phối đa nghiệm $\implies$ \textbf{trung bình hóa đa nghiệm}, tay mờ và lệch pha giữa các ký hiệu.
+        \scriptsize
+        Mọi token tiến cùng lúc ($t_0 = \dots = t_{M-1}$). Ở $t \approx 0$, mọi vị trí cùng đoán trên phân phối đa nghiệm $\implies$ \textbf{trung bình hóa đa nghiệm}, tay mờ và lệch pha.
       \end{block}
     \end{column}
     \begin{column}{.31\textwidth}
-      \begin{block}{Hard-Freeze / Autoregressive}
-        \footnotesize
-        Chốt cứng keyframe ở $t=1$ ngay bước đầu rồi nội suy phần còn lại. Nếu keyframe đầu lệch nhẹ $\implies$ \textbf{tích lũy sai số (exposure bias)} vĩnh viễn không sửa được.
+      \begin{block}{Hard-Freeze / AR}
+        \scriptsize
+        Chốt cứng keyframe ở $t=1$ ngay bước đầu rồi nội suy phần còn lại. Nếu keyframe đầu lệch nhẹ $\implies$ \textbf{tích lũy sai số} vĩnh viễn không sửa được.
       \end{block}
     \end{column}
     \begin{column}{.34\textwidth}
-      \begin{block}{Dyadic Soft Re-Anchoring (Ours)}
-        \footnotesize
-        \textbf{Mỏ neo ký hiệu} ($640\text{ ms}$) rõ nét sớm hơn để phá vỡ đa nghiệm, nhưng luôn giữ $t_{\mathrm{anc}} < 1$ tới bước cuối nên \textbf{liên tục tự tinh chỉnh} cùng ngữ cảnh 2 chiều!
+      \begin{block}{Dyadic Soft Re-Anchoring}
+        \scriptsize
+        \textbf{Mỏ neo} ($640\text{ ms}$) rõ sớm hơn để phá đa nghiệm, nhưng luôn giữ $t_{\mathrm{anc}} < 1$ tới bước cuối nên \textbf{liên tục tự tinh chỉnh} cùng ngữ cảnh 2 chiều.
       \end{block}
     \end{column}
   \end{columns}
-  \vspace{.18cm}
+  \vspace{.12cm}
   \centering
-  \resizebox{.94\linewidth}{!}{%
-  \begin{tikzpicture}[x=1.45cm,y=1.18cm,font=\scriptsize]
-    \draw[-{Latex[length=2mm]},semithick,Ink] (0,0) -- (6.6,0) node[right]{Bước ODE $k$};
-    \draw[-{Latex[length=2mm]},semithick,Ink] (0,0) -- (0,1.25) node[above]{Tiến độ $t_m^{(k)}$};
-    \foreach \x in {0,1,2,3,4,5,6} {
-      \draw[Rule] (\x,0) -- (\x,1.05);
-      \node[below,font=\tiny] at (\x,0) {$k=\x$};
-    }
-    \foreach \y/\yl in {0/0.0, 0.5/0.5, 1.0/1.0} {
-      \draw[Rule] (0,\y) -- (6.1,\y);
-      \node[left,font=\tiny] at (0,\y) {\yl};
-    }
-    \draw[StreamSlate!60,densely dotted,thick] (0,0) -- (6,1.0);
-    \draw[MyOrange,very thick] (0,0) -- (1,0.35) -- (2,0.65) -- (3,0.85) -- (4,0.95) -- (5,0.98) -- (6,1.0);
-    \foreach \x/\y in {0/0,1/0.35,2/0.65,3/0.85,4/0.95,5/0.98,6/1.0} {\fill[MyOrange] (\x,\y) circle (1.8pt);}
-    \draw[StreamAmber,thick] (0,0) -- (1,0.22) -- (2,0.48) -- (3,0.74) -- (4,0.90) -- (5,0.97) -- (6,1.0);
-    \foreach \x/\y in {0/0,1/0.22,2/0.48,3/0.74,4/0.90,5/0.97,6/1.0} {\fill[StreamAmber] (\x,\y) circle (1.5pt);}
-    \draw[StreamTeal,thick] (0,0) -- (1,0.16) -- (2,0.36) -- (3,0.64) -- (4,0.85) -- (5,0.95) -- (6,1.0);
-    \foreach \x/\y in {0/0,1/0.16,2/0.36,3/0.64,4/0.85,5/0.95,6/1.0} {\fill[StreamTeal] (\x,\y) circle (1.5pt);}
-    \draw[<->,DeepOrange,thick] (2,0.38) -- (2,0.63) node[pos=0.65,left,xshift=-2pt,font=\tiny\bfseries,fill=white,inner sep=1pt]{$\Delta t = +0.29$};
-    \node[anchor=west,font=\tiny] at (6.8,1.00) {\textcolor{MyOrange}{\textbf{--- Anchor}} ($m\%4=0$, $\sim 640\text{ ms}$, $1.56\text{ Hz}$)};
-    \node[anchor=west,font=\tiny] at (6.8,0.72) {\textcolor{StreamAmber}{\textbf{--- Midpoint}} ($m\%4=2$, $\sim 320\text{ ms}$, $3.13\text{ Hz}$)};
-    \node[anchor=west,font=\tiny] at (6.8,0.44) {\textcolor{StreamTeal}{\textbf{--- Fine/Trans.}} ($m\%2=1$, $\sim 160\text{ ms}$, $6.25\text{ Hz}$)};
-    \node[anchor=west,font=\tiny,text=Muted] at (6.8,0.16) {\textbf{$\cdots$ Uniform} (đối chứng)};
-  \end{tikzpicture}}
+  \includegraphics[width=.98\textwidth,height=3.65cm,keepaspectratio]{figs/fig_schedule.pdf}
 \end{frame}
 
 \begin{frame}{Kiến trúc Dyadic Staggered Anchor-Flow LLM}
   \lead{28 tầng Bidirectional Qwen3-0.6B xử lý đồng thời Text và chuỗi chuyển động không khoảng đệm.}
-  \vspace{.02cm}
+  \vspace{.04cm}
   \centering
-  \resizebox{.98\linewidth}{!}{%
-  \begin{tikzpicture}[font=\scriptsize]
-    % --- Row 1 (Top): Text -> Duration Field -> Smooth GP Prior (100% planar, ZERO arrow crossings!) ---
-    \node[bluebox,text width=2.70cm,minimum height=0.88cm] (txtIn) at (0.95, 2.78)
-      {\textbf{Văn bản nguồn $y$}\\+ mã ngôn ngữ $\ell$};
-    \node[amberbox,text width=3.15cm,minimum height=0.92cm] (dur) at (5.35, 2.78)
-      {\textbf{Duration Field}\\$\widehat{M}=\sum_i \mathrm{softplus}(g_i)+b$\\{\tiny $\mathcal{L}_{\log}+\mathcal{L}_{\mathrm{lin}}+0.4\mathcal{L}_{\mathrm{var}}$}};
-    \node[slatebox,text width=3.10cm,minimum height=0.88cm] (gp) at (9.65, 2.78)
-      {\textbf{Smooth GP Prior}\\RBF $\ell=1.15$, $\mathrm{Var}=1$\\{\tiny mượt tự nhiên tại $t=0$}};
-
-    % --- Row 2: Contiguous Packing (identical heights, aligned flush over Qwen3!) ---
-    \node[bluebox,text width=1.55cm,minimum height=0.88cm] (pT) at (3.65, 1.24) {\textbf{Text}\\$w_1\dots w_L$};
-    \node[amberbox,text width=0.90cm,minimum height=0.88cm] (pS) at (5.30, 1.24) {\textbf{SEP}$_\ell$};
-    \node[orangebox,text width=4.65cm,minimum height=0.88cm] (pM) at (8.65, 1.24) {\textbf{Motion Tokens} $m=0\dots M-1$\\{\tiny $[y_{t_m},\;\mathrm{emb}(t_m),\;\mathrm{emb}(\phi_m),\;e_{s_m}]+\text{CL-PCF}$}};
-
-    % --- Row 3: 28L Bidirectional Qwen3 ---
-    \node[orangebox,text width=8.10cm,minimum height=1.28cm] (qwen) at (6.92,-0.38)
-      {\textbf{Bidirectional Qwen3-0.6B Backbone (28 tầng, 440M)}\\
-       Full Bidirectional Self-Attention + Padding-Invariant RoPE\\
-       {\tiny Mọi token chuyển động nhìn toàn bộ câu Text \& cả quá khứ--tương lai}};
-
-    % --- Row 4: AdaLN + Projection Head ---
-    \node[tealbox,text width=4.80cm,minimum height=0.86cm] (ada) at (6.92,-1.98)
-      {\textbf{AdaLN + Projection Head}\\Điều biến theo $(t_m, s_m)$ $\to \hat{x}_1^{(k)} \in \mathbb{R}^{M\times 128}$};
-
-    % --- Right Column: Soft Re-Anchor Euler Step ---
-    \node[bluebox,text width=3.55cm,minimum height=1.38cm] (eul) at (13.65,-0.38)
-      {\textbf{Euler Soft Re-Anchoring}\\[2pt]
-       $y_m^{(k+1)} = y_m^{(k)} + \frac{t_m^{(k+1)}-t_m^{(k)}}{1-t_m^{(k)}}(\hat{x}_{1,m}^{(k)}-y_m^{(k)})$\\[2pt]
-       {\tiny Lặp $k=0\dots 5$ (6 bước ODE)}};
-
-    % --- 100% Planar Non-Crossing Arrows ---
-    \draw[dataarrow] (txtIn.east) -- (dur.west);
-    \draw[dataarrow] (dur.east) -- node[above,font=\tiny]{$\widehat{M}$} (gp.west);
-    \draw[dataarrow] (txtIn.south) |- (pT.west);
-    \draw[dataarrow] (gp.south) -- node[right,font=\tiny]{$y_m^{(0)}=\epsilon_0$} (pM.north -| gp.south);
-    \draw[stagearrow] (pT.south) -- (qwen.north -| pT);
-    \draw[stagearrow] (pS.south) -- (qwen.north -| pS);
-    \draw[stagearrow] (pM.south) -- (qwen.north -| pM);
-    \draw[stagearrow] (qwen.south) -- node[right,font=\tiny]{$h_{\mathrm{mot}}$} (ada.north);
-    \draw[stagearrow] (ada.east) -| node[pos=0.25,above,font=\tiny]{$\hat{x}_1^{(k)}$} (eul.south);
-    \draw[stagearrow] (eul.north) |- node[pos=0.72,above,font=\tiny,text=DeepOrange]{$y_m^{(k+1)}$} (pM.east);
-  \end{tikzpicture}}
+  \includegraphics[width=.97\textwidth,height=5.25cm,keepaspectratio]{figs/fig_flow_llm.pdf}
   \par\vspace{.10cm}\raggedright\footnotesize
   \textbf{Cơ sở tần số âm tiết ký hiệu:} Âm tiết ký hiệu dài $0{,}4\text{--}0{,}8\text{ s}$ ($\sim 1{,}5\text{ Hz}$). Với stride 4 ($160\text{ ms}$), phân tầng Dyadic $(640\to 320\to 160\text{ ms})$ khớp nhịp Nyquist, mọi chuyển tiếp cách mỏ neo $\le 320\text{ ms}$ và \textbf{0 sai lệch train--test}.
 \end{frame}
@@ -144,36 +78,11 @@
 \end{frame}
 
 \begin{frame}{Mô-đun 3: Phản hồi 3D Vòng kín (\emph{CL-PCF})}
-  \lead{Phơi bày sai số hình học không gian 3D ngay giữa quỹ đạo 6 bước để Qwen3 tự hiệu chỉnh.}
-  \vspace{.02cm}
+  \lead{Phơi bày sai số hình học 3D giữa quỹ đạo 6 bước để Qwen3 tự hiệu chỉnh.}
+  \vspace{.04cm}
   \centering
-  \resizebox{.92\linewidth}{!}{%
-  \begin{tikzpicture}[font=\scriptsize]
-    \node[orangebox,text width=2.45cm,minimum height=1.05cm] (qk1) at (1.0,1.15)
-      {\textbf{Qwen3 (bước $k-1$)}\\Dự đoán $\hat{x}_1^{(k-1)}$};
-    \drawdecoder{4.45}{1.15}{1.65}{0.64}{1.00}{StreamBlueLight}{StreamBlue!75}{\textbf{Decoder}\\{\tiny(Đóng băng)}}
-    \node[fkblock,text width=1.85cm,minimum height=0.95cm] (fk) at (7.35,1.15)
-      {SMPL-X FK\\{\tiny(1 khung/token)}};
-    \node[tealbox,text width=3.6cm,minimum height=1.15cm] (feat) at (11.15,1.15)
-      {\textbf{Đặc trưng 3D Proprioceptive (124-D)}\\{\tiny Body(36) + 7 Landmarks(21) + Palm $SO(3)$(12)}\\{\tiny + 6 Đầu ngón L/R(36) + $v_{\text{wrist}}$(6) + Face(13)}};
-
-    \node[tealbox,text width=3.1cm,minimum height=0.95cm] (prop) at (6.95,-0.95)
-      {\textbf{Adapter MLP Zero-Init}\\$\mathrm{LN}\to\mathrm{Linear}\to\mathrm{SiLU}\to\mathrm{Linear}_0$\\{\tiny(Đồng nhất tuyệt đối tại bước 0)}};
-    \node[orangebox,text width=3.05cm,minimum height=1.05cm] (qk) at (1.95,-0.95)
-      {\textbf{Qwen3 (bước $k$)}\\So sánh ngầm:\\\emph{Đích Text} vs \emph{Trạng thái 3D}};
-    \node[bluebox,text width=2.05cm,minimum height=0.82cm] (txt) at (-1.35,-0.95)
-      {\textbf{Đích ngữ nghĩa}\\Từ Text $y$};
-
-    \draw[stagearrow] (qk1.east) -- node[above,font=\tiny]{$\hat{x}_1^{(k-1)}$} (3.62,1.15);
-    \draw[stagearrow] (5.28,1.15) -- (fk.west);
-    \draw[stagearrow] (fk.east) -- (feat.west);
-    \draw[fbarrow] (feat.south) |- (prop.east);
-    \node[font=\tiny\bfseries,text=StreamTeal,below] at (9.95,-1.04) {Phản hồi 3D ($k=1\dots 5$)};
-    \draw[fbarrow] (prop.west) -- node[above,font=\tiny,text=StreamTeal]{$+e_{\text{prop}}^{(k)}$} (qk.east);
-    \draw[dataarrow] (txt.east) -- (qk.west);
-    \draw[stagearrow] (qk1.south) -- node[right,font=\tiny]{$y_m^{(k)}$} (qk.north -| qk1.south);
-  \end{tikzpicture}}
-  \par\vspace{.10cm}\raggedright
+  \includegraphics[width=.96\textwidth,height=4.05cm,keepaspectratio]{figs/fig_clpcf.pdf}
+  \par\vspace{.08cm}\raggedright
   \begin{columns}[T,onlytextwidth]
     \begin{column}{.48\textwidth}
       \tier{Tại sao chỉ nhìn latent $y_t$ là không đủ?}
