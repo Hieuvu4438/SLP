@@ -550,3 +550,13 @@ Trên How2Sign mức nhịp giả đổi gấp ba giữa hai hạt mà DTW khôn
 - Vậy cách giải thích (a) đúng cho nhịp 16 khung. Phần 0,7 % còn lại là chuyện khác: khựng ở ranh giới token của codec, đã biết từ trước, có ở cả hai bản.
 - Ngưỡng cũ trộn hai nguồn. **Viết trước khi xem PHOENIX và CSL:** phần chu kỳ 16 trừ phần chu kỳ 4 phải ≤ 0,2 % ở cả ba phần cơ thể, và tổng không cao hơn bản lịch so le cùng hạt. Trên How2Sign cách tính này đặt ra sau khi thấy số, nên phải lặp ở hai hạt còn lại trong phiếu 7.
 
+**Phiếu 8, PHOENIX hạt 1 (29/12, 16 giờ 33): đạt mọi mục.** `outputs/runs/t8_even/sign_residual_refine/seed1_20261229-151626-716027`, 4,697 / 6,180, độ dài 1,004.
+
+| PHOENIX hạt 1, so với gói lịch so le | Body | Hand | Nội dung (hai bộ đọc) | FGD | Chu kỳ 16 trừ chu kỳ 4, ba phần, % | Cử động cổ tay / ngón |
+|---|---:|---:|---:|---:|---:|---:|
+| gói, lịch so le | 4,701 | 6,215 | 42,1 / 42,9 | 111 / 90 | 0,82 / 1,05 / 0,76 | 0,898 / 0,942 |
+| gói, một đồng hồ | −0,004 [−0,034; 0,029] | −0,035 [−0,076; 0,007] | 42,0 / 43,3 | 113 / 91 | **0,11 / 0,05 / 0,02** | 0,893 / 0,933 |
+
+Tổng phần theo lưới cũng thấp hơn ở cả ba phần (0,28 / 0,12 / 0,30 so với 1,00 / 1,19 / 1,00).
+Bộ dịch bên ngoài Uni-Sign trên CSL (`content_t5_told_csl_s0`, trắc nghiệm 8 câu gần giống nhau): Residual MRR 0,952, gói 0,954. Thước này gần chạm trần, và khớp với hai bộ đọc nội bộ (−0,2 điểm): trên CSL gói không thêm nội dung.
+
