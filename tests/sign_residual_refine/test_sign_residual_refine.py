@@ -47,6 +47,23 @@ def test_the_flow_is_that_of_the_reported_method():
     assert torch.equal(new.generate(text, mask, lang, tok, start, anchor, feel, base), old.rollout(text, mask, lang, tok, start, anchor, feel, base=base))
 
 
+def test_with_one_clock_no_place_of_the_frame_grid_is_special():
+    torch.manual_seed(0)
+    net = SignNetwork(9, qwen_config=TINY, phases=6, even=True).eval()
+    text, mask, lang, tok = batch()
+    base, noise = torch.randn(2, 12, 128) * tok[..., None], torch.randn(2, 12, 128)
+    seen, estimate = [], net.estimate
+    net.estimate = lambda text, text_mask, lang, y, t, *r: seen.append(t) or estimate(text, text_mask, lang, y, t, *r)
+    net.generate(text, mask, lang, tok, base + 0.3 * noise, None, feel, base)
+    assert len(seen) == 6 and all((t == t[:1, :1]).all() for t in seen) and [float(t[0, 0]) for t in seen] == sorted({float(t[0, 0]) for t in seen})
+    net.estimate = estimate
+    with torch.no_grad():
+        net.scale_emb.weight[1:] += 5  # what the staggered clock tells the second and the later tokens
+        a = net.generate(text, mask, lang, tok, base + 0.3 * noise, None, feel, base)
+        net.scale_emb.weight[1:] -= 5
+        assert torch.equal(a, net.generate(text, mask, lang, tok, base + 0.3 * noise, None, feel, base))
+
+
 @pytest.mark.parametrize("estimator, passes", [("once", 1), ("refine", 4)])
 def test_a_regression_sees_only_the_prototypes_and_the_body_of_its_last_estimate(estimator, passes):
     torch.manual_seed(0)

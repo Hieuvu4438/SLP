@@ -487,3 +487,33 @@ Log: `outputs/residual/logs/faithful_*.log`.
 - PHOENIX trượt nội dung: lợi chỉ được nói ở How2Sign; gói vẫn dùng chung một cấu hình ba bộ nếu Body và Hand đạt.
 - CSL trượt Hand, hoặc How2Sign trượt bất kỳ dòng nào: gói không thành phương pháp chính; viết báo cáo điểm nghẽn với Residual là bản chính.
 
+## Phiếu 8. Bỏ lịch "mỗi token thứ tư ra trước" có hết nhịp giả mà không mất gì không? (viết 29/12/2026, 12 giờ 46, trước khi train)
+
+**Vì sao chen trước phiếu 7.** Nếu bỏ được thì cấu hình cuối đổi, và các hạt của phiếu 7 phải chạy bằng cấu hình mới.
+**Quan sát mới.** Phần cử động chỉ do *số khung chia dư cho 16* quyết định (`grid_locked_*` của bộ chấm chính thức; người thật, MaDiS, SignNMFlow: 0,0), cánh tay / lòng bàn tay / ngón, %:
+
+| | How2Sign | PHOENIX | CSL |
+|---|---:|---:|---:|
+| Residual, hạt 0 | 2,5 / 5,9 / 6,9 | 0,4 / 0,5 / 1,0 | 0,2 / 0,5 / 0,8 |
+| Residual, hạt 1 | **7,3 / 15,1 / 22,1** | 0,7 / 1,0 / 0,9 | 0,2 / 0,5 / 0,6 |
+| chỉ W, hạt 1 | 1,3 / 5,0 / 6,9 | – | – |
+| gói, hỏi `usual`, hạt 1 (300 clip) | 6,4 / 15,1 / 21,1 | 1,6 / 2,1 / 1,8 | – |
+| gói, hỏi `signed`, hạt 1 (How2Sign 300 clip; CSL hạt 0) | 2,6 / 2,6 / 4,8 | 1,0 / 1,2 / 1,0 | 0,2 / 0,5 / 0,6 |
+| gói, hỏi `signed`, hạt 0 (300 clip) | 3,7 / 3,3 / 5,5 | – | – |
+
+Trên How2Sign mức nhịp giả đổi gấp ba giữa hai hạt mà DTW không đổi. Gói làm nó nhỏ đi nhưng không hết.
+**Đã biết.** Vòng 62 của nhật ký CAF quy lỗi cho lịch so le của V23 (bước 4 token = 16 khung). Các bản dùng một đồng hồ (`form1`, `draft53`) đo được 0,0–0,3 %, nhưng chúng còn khác Residual ở nhiều chỗ khác. Lọc nhịp này khỏi `plain` không làm DTW xấu đi. Tắt lịch chỉ ở lúc sinh trên CSL không mất điểm.
+**Chưa biết.** Chỉ đổi riêng đồng hồ trong Residual thì nhịp có hết không, và DTW, nội dung có giữ không.
+**Hai cách giải thích.** (a) Do lịch so le và nhãn bậc của token: bỏ thì hết. (b) Do mạng học được vị trí khung từ chỗ khác (khởi tạo V23, vị trí của mô hình ngôn ngữ): bỏ lịch thì vẫn còn.
+**Thay đổi.** `method.train.even=true` trên nền gói: mọi token cùng một thời điểm ở cả lúc học lẫn lúc sinh, không có nhãn bậc; vẫn sáu bước, thời điểm là trung bình của lịch cũ. Lúc học, tỉ lệ t = 0 là 35 % thay vì 40 % (hàm lấy thời điểm có sẵn). Cùng số bước, cùng khởi tạo.
+**Đối chứng.** Gói cùng hạt đã có: How2Sign hạt 1, PHOENIX hạt 1, CSL hạt 0.
+**Tiêu chí, Body và Hand ở cùng độ dài, so với gói cùng hạt.**
+- Nhịp giả ≤ 0,5 % ở cả ba phần, cả ba bộ.
+- Body, Hand không tăng quá 0,05 (How2Sign, PHOENIX), 0,03 (CSL).
+- Nội dung: BLEU-4 How2Sign ≥ −0,5; PHOENIX và CSL ≥ −1,5 điểm.
+- FGD không tăng quá 5 %; cử động trong ký hiệu (`movement_*`) không giảm quá 0,03.
+
+**Ngân sách.** Ba lượt, khoảng 2,5 giờ GPU.
+**Quyết định.** Đạt cả ba bộ: bỏ lịch so le, phiếu 7 chạy bằng cấu hình mới. Hết nhịp nhưng trượt DTW hay nội dung ở một bộ: không dùng, ghi thành hạn chế. Nhịp còn: cách (b) đúng, tìm nguồn khác trước khi sửa tiếp.
+**Dự đoán.** Nhịp về dưới 0,3 %; DTW đổi trong nhiễu; phần lợi nhìn thấy là ngón tay thôi xoè đều.
+

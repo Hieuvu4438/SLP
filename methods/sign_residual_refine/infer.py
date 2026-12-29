@@ -32,7 +32,7 @@ class Generator:
         self.scale.load_state_dict(store["standardizer"])
         self.tok = Qwen3TokenizerAdapter(DEFAULT_QWEN_PATH, max_length=128)
         self.book = SignBook(s["names"], self.tok)
-        self.net = SignNetwork(len(self.book), estimator=s.get("estimator", "flow"), steps=s.get("steps", 6), phases=s["phases"], writes=s.get("writes", False), clarity=s.get("clarity", False)).to(self.dev).eval()
+        self.net = SignNetwork(len(self.book), estimator=s.get("estimator", "flow"), steps=s.get("steps", 6), phases=s["phases"], writes=s.get("writes", False), clarity=s.get("clarity", False), even=s.get("even", False)).to(self.dev).eval()
         lost = self.net.load_state_dict(s["net"], strict=False)
         assert not lost.unexpected_keys and all("embed_tokens" in k for k in lost.missing_keys)
         self.spread, self.residual = s["spread"] if s["phases"] else 1.0, s["residual"]

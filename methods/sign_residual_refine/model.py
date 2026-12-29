@@ -67,15 +67,20 @@ def shown(evidence: Tensor) -> Tensor:
     return torch.stack([z, z.square(), (~evidence.isnan()).to(z.dtype)], -1)
 
 
+EVEN_SCHEDULE_6 = tuple((a + b + 2 * c) / 4 for a, b, c in STAGGERED_SCHEDULE_6)  # the mean of the staggered one over the tokens
+
+
 class SignNetwork(nn.Module):
     def __init__(self, signs: int, *, estimator: str = "flow", steps: int = 6, qwen_path=DEFAULT_QWEN_PATH, qwen_config: dict | None = None,
-                 phases: int = 0, writes: bool = False, clarity: bool = False, latent_dim: int = 128, langs: int = 3, dropout: float = 0.1, gp_ell: float = 1.15):
+                 phases: int = 0, writes: bool = False, clarity: bool = False, even: bool = False, latent_dim: int = 128, langs: int = 3, dropout: float = 0.1, gp_ell: float = 1.15):
         """signs = number of entries; a rare name shares one and is told apart by its word pieces.
-        phases > 0: there are prototypes of the signs (see prototypes.py); steps: passes of `refine` (`flow` has six)"""
+        phases > 0: there are prototypes of the signs (see prototypes.py); steps: passes of `refine` (`flow` has six)
+        even: all tokens of a clip have one clock; otherwise every fourth token of the flow is settled first, as in V23"""
         super().__init__()
         if estimator not in ESTIMATORS:
             raise ValueError(f"estimator {estimator!r} is none of {ESTIMATORS}")
         self.estimator, self.steps = estimator, dict(flow=6, refine=steps, once=1)[estimator]
+        self.staggered = estimator == "flow" and not even
         self.qwen = Qwen3Model.from_pretrained(str(qwen_path), local_files_only=True, dtype=torch.float32) if qwen_config is None else Qwen3Model(Qwen3Config(**qwen_config))
         self.qwen.embed_tokens.requires_grad_(False)
         self.dim = dim = int(self.qwen.config.hidden_size)
@@ -178,7 +183,7 @@ class SignNetwork(nn.Module):
         w = tok.float()[..., None]
         time = timestep_embed(t.reshape(-1), 64).view(b, n, 64)
         phi = ((torch.arange(n, device=y.device)[None] + 0.5) / tok.sum(1, keepdim=True).clamp_min(1)).clamp(0, 1)
-        level = token_scale_ids(n, y.device) if self.estimator == "flow" else torch.zeros(n, dtype=torch.long, device=y.device)  # only the flow settles every fourth token first
+        level = token_scale_ids(n, y.device) if self.staggered else torch.zeros(n, dtype=torch.long, device=y.device)
         level = self.scale_emb(level.expand(b, -1))
         x = self.motion_in(torch.cat([y.float(), time, timestep_embed(phi.reshape(-1), 16).view(b, n, 16), level], -1))
         if body is not None:
@@ -201,8 +206,10 @@ class SignNetwork(nn.Module):
         n, w = tok.shape[1], tok.float()[..., None]
         flow, steps = self.estimator == "flow", self.steps
         last = steps if flow else min(passes or steps, steps)
-        if flow:
+        if self.staggered:
             clock = torch.tensor(STAGGERED_SCHEDULE_6, device=tok.device)[:, token_scale_ids(n, tok.device).expand(len(tok), -1)]
+        elif flow:
+            clock = torch.tensor(EVEN_SCHEDULE_6, device=tok.device)[:, None, None].expand(-1, len(tok), n)
         else:  # the clock only says which pass this is
             clock = (torch.arange(steps + 1, device=tok.device) / steps)[:, None, None].expand(-1, len(tok), n)
         y, body = start.float() * w, None

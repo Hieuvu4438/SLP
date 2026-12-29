@@ -83,6 +83,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--evidence", type=Path, help="{clip: [z of every sign of its plan]}: the network is told how surely each is really signed")
     p.add_argument("--hide-evidence", type=float, default=0.1, help="in this share of the clips it is not told")
     p.add_argument("--absolute", action="store_true", help="the network is shown the prototypes but draws the motion anew instead of correcting them")
+    p.add_argument("--even", action="store_true", help="flow: one clock for all tokens of a clip, no token is settled before the others")
     p.add_argument("--spread", type=float, default=0.3, help="flow: noise around the prototypes")
     p.add_argument("--jitter", type=float, default=0.0, help="without a flow: noise added to the prototypes that the network sees in training; none at inference, and what it corrects stays clean")
     p.add_argument("--least", type=int, default=5)
@@ -118,7 +119,7 @@ def train_network(a: argparse.Namespace) -> Path:
     f = json.loads(a.plans.read_text())
     own, unseen = [f["train"][n] for n in train["names"]], f["unseen"]
     book = SignBook.of([[g for g, *_ in q] for q in own], tok, a.least)
-    net = SignNetwork(len(book), estimator=a.estimator, steps=a.steps, phases=a.phases, writes=a.writes, clarity=bool(a.evidence)).to(dev)
+    net = SignNetwork(len(book), estimator=a.estimator, steps=a.steps, phases=a.phases, writes=a.writes, clarity=bool(a.evidence), even=a.even).to(dev)
     net.load_v23(torch.load(a.init or ROOT / f"v23/stage4/{a.corpus}/caf_v23_s4_{a.corpus}.pt", map_location="cpu", weights_only=True)["llm"])
     flow, corrects = a.estimator == "flow", bool(a.phases) and not a.absolute
     uses, sure = None, None
@@ -151,7 +152,7 @@ def train_network(a: argparse.Namespace) -> Path:
         with torch.no_grad():
             for n, q in named:
                 q.copy_(ema[n])
-            atomic_save(dict(net=net.compact_state(), names=book.names, corpus=a.corpus, planned=True, phases=a.phases, writes=a.writes, clarity=bool(a.evidence), spread=a.spread, residual=corrects, estimator=a.estimator, steps=a.steps, args={k: str(v) for k, v in vars(a).items()}), path)
+            atomic_save(dict(net=net.compact_state(), names=book.names, corpus=a.corpus, planned=True, phases=a.phases, writes=a.writes, clarity=bool(a.evidence), even=a.even, spread=a.spread, residual=corrects, estimator=a.estimator, steps=a.steps, args={k: str(v) for k, v in vars(a).items()}), path)
             for n, q in named:
                 q.copy_(mine[n])
 
@@ -212,7 +213,7 @@ def train_network(a: argparse.Namespace) -> Path:
 
             w = tm.float()
             if flow:
-                t = sample_staggered_training_times(len(ids), tm.shape[1], dev)
+                t = sample_staggered_training_times(len(ids), tm.shape[1], dev, uniform_only=a.even)
                 now = ((1 - t)[..., None] * fresh(src) + t[..., None] * y) * w[..., None]
             else:
                 t, now = torch.zeros_like(w), fresh(src) * w[..., None]
