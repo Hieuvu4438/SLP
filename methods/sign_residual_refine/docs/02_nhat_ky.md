@@ -337,3 +337,18 @@ Hai hạt của Residual lệch 0,01 Body và 0,06 Hand, dưới mức 0,10 đã
 - Cả ba bộ đạt: gói này thành *ứng viên*, trình người dùng cùng cái giá Hand ở How2Sign; người dùng quyết định nó có là hàng chính không. Sau đó mới tách `writes` và `evidence` và chạy ba hạt.
 - How2Sign đạt nhưng PHOENIX hoặc CSL trượt: chỉ là một phân tích và một nút chỉnh cho How2Sign, không vào phương pháp.
 - How2Sign trượt: phiếu 3 là may rủi của một hạt, bỏ hẳn.
+
+**Phiếu 5, How2Sign hạt 1 (29/12, 8 giờ 08): ĐẠT mọi tiêu chí.** `outputs/runs/t5_told/sign_residual_refine/seed1_20261229-065440-860032`, `outputs/runs/t5_usual/sign_residual_refine/seed1_20261229-074335-830606`, đối chứng `t4_residual` hạt 1.
+
+| How2Sign hạt 1 | Body | Hand | MRR | BLEU-4 so với đối chứng | FGD | Biên độ T/P | Ngón rõ % | Rung cổ tay | Độ dài |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Residual | 6,391 | 8,914 | 0,665 | – | 239 / 218 | 1,02 / 0,89 | 20,0 | 1,10 | 0,991 |
+| `signed` | 6,463 | 9,151 | **0,865** | **+3,16 [2,75; 3,58]** | **114 / 107** | 1,14 / 0,91 | **33,0** | 0,89 | 0,999 |
+| chênh | +0,073 [0,032; 0,115] | +0,237 [0,198; 0,278] | +0,200 | | −52 % | | +13,0 | | |
+| mức thường gặp | 6,390 | 9,005 | 0,668 | +0,25 [0,04; 0,50] | 225 / 213 | 1,02 / 0,86 | 21,8 | – | 0,999 |
+
+Hand của `signed` trừ mức thường gặp, theo độ rõ của clip thật: +0,363 (+4,0 %), +0,231, +0,142, **−0,159 [−0,222; −0,100] (−1,9 %)**. Hạt 0: +0,439, +0,279, +0,157, −0,167. Hai hạt cho cùng một đường. So với Residual ở phần rõ nhất: −0,040 [−0,110; 0,031], tức ngang.
+
+- Cái giá thật qua hai hạt: Body +0,02 và +0,07, Hand +0,21 và +0,24. Phải báo đúng như vậy.
+- Chạy tiếp PHOENIX hạt 1 và CSL hạt 0.
+
