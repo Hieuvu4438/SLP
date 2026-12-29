@@ -74,3 +74,11 @@ methods/*/output/
 # Downloaded third-party paper PDFs
 methods/*/docs/papers/
 methods/sign_residual_flow/bao_cao/*.pdf
+
+# Slide build output and regenerable previews in the B3 report folders
+/report/SignRAE/B3*/main.pdf
+/report/SignRAE/B3*/report_residual/main.pdf
+/report/SignRAE/B3*/report_residual/hinh/nguon/h[1-5].html
+/report/SignRAE/B3*/report_residual/hinh/nguon/h[1-5].pdf
+/report/SignRAE/B3*/report_residual/hinh/nguon/h[1-5].png
+/report/SignRAE/B3*/source/**/*.mp4
