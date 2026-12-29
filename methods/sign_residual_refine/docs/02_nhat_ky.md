@@ -352,7 +352,7 @@ Hand của `signed` trừ mức thường gặp, theo độ rõ của clip thậ
 - Cái giá thật qua hai hạt: Body +0,02 và +0,07, Hand +0,21 và +0,24. Phải báo đúng như vậy.
 - Chạy tiếp PHOENIX hạt 1 và CSL hạt 0.
 
-**Phiếu 5, PHOENIX hạt 1 (29/12, 8 giờ 50): ĐẠT mọi tiêu chí.** `outputs/runs/t5_told/sign_residual_refine/seed1_20261229-075644-387355`, `outputs/runs/t5_usual/sign_residual_refine/seed1_20261229-083901-664119`, đối chứng `own_length_residual_s1`.
+**Phiếu 5, PHOENIX hạt 1 (29/12, 8 giờ 45): ĐẠT mọi tiêu chí.** `outputs/runs/t5_told/sign_residual_refine/seed1_20261229-075644-387355`, `outputs/runs/t5_usual/sign_residual_refine/seed1_20261229-083901-664119`, đối chứng `own_length_residual_s1`.
 
 | PHOENIX hạt 1 | Body | Hand | Nội dung | FGD | Biên độ T/P | Ngón rõ % | Rung cổ tay | Độ dài |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -364,4 +364,9 @@ Hand của `signed` trừ mức thường gặp, theo độ rõ của clip thậ
 - Sau khi làm mượt cả hai bản, nội dung vẫn hơn 3,4 / 4,3 điểm (40,5 / 41,5 so với 37,1 / 37,2), nên phần tăng không đến từ rung.
 - *Dự đoán (1) chỉ đúng một phần.* Hand `signed` trừ mức thường gặp theo độ rõ của clip thật: +0,087, +0,019, +0,058, −0,025 [−0,063; 0,012]. Cùng chiều với How2Sign, nhưng ở phần rõ nhất khoảng tin cậy chứa 0, và cái giá toàn bộ nhỏ (+0,035).
 - *Dự đoán (2)* đang đúng: giá Hand của How2Sign lớn, của PHOENIX gần 0. Lượt cũ ở vòng 31 chỉ được +1,8 điểm nội dung; bản này khác ở chỗ mạng tự viết dáng và hỏi mức riêng của từng từ. Chưa tách được phần nào mang lợi.
+
+**Xem mù, PHOENIX hạt 1, Residual và `signed` (29/12, 8 giờ 48).** `outputs/slp_review/phx_told_v1`, 6 clip chọn theo ba nhóm độ dài trước khi xem; nhận xét ghi ở `notes_before_key.md` trước khi mở khóa. Dải phim cách 8 khung, người xem không biết ngôn ngữ ký hiệu.
+- Chọn `signed` 2, Residual 3, ngang 1. **Mắt không thấy bản nào hơn trên PHOENIX**, khác với How2Sign (6 trên 6).
+- Hợp với số ngón rõ: How2Sign 20,0 % lên 33,0 %, còn PHOENIX vốn đã khoảng 31 %. Vậy +4,5 điểm nội dung ở PHOENIX hiện chỉ có hai bộ đọc tự động làm chứng.
+- Lỗi chung của cả hai: `signed` có lúc đưa tay trái lên sát mặt khi người thật không làm (`clip_001`); tay trái giữ cao khi người thật buông thấp (`clip_004`); bàn tay xòe và chữ F cuối câu bị mất (`clip_003`, `clip_005`).
 
