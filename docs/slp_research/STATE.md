@@ -28,8 +28,11 @@
 - **Thước độc lập (29/12, 10 giờ 11), `audit/faithful.py`, theo arXiv 2606.01643:** khoảng cách tới clip đúng câu chia cho tới câu khác, không có mạng học từ chữ. Bàn tay How2Sign: Residual 0,938, gói 0,914 và 0,913 (hai hạt), người thật 0,882. Từng khối trên How2Sign: `plain` 0,961, neo 0,956, Residual 0,934, gói 0,914. Trên PHOENIX thước này mù với nội dung (`plain` ngang Residual), nên +4,5 điểm ở đó chưa có nhân chứng độc lập. Residual và gói hơn MaDiS (đầu ra phát hành) và SignNMFlow tái hiện ở cả ba bộ.
 - **Hạt giống của Residual:** How2Sign hạt 1 6,391 / 8,914, lệch hạt 0 +0,01 / −0,06; CSL hạt 1 5,373 / 6,903, lệch +0,02 / +0,03.
 - **Quyết định 5 (29/12, 11 giờ 50): giữ cả gói, phiếu 6.** How2Sign hạt 1: chỉ báo độ rõ được 56–68 % lợi (BLEU-4 +1,76), chỉ để mạng viết dáng không có lợi (−0,48), cả hai +3,16. Báo độ rõ là đóng góp; mạng viết dáng là điều kiện để báo tới dáng.
-- **Đang chạy, theo thứ tự:** hai nhánh phiếu 6 trên PHOENIX (cho bảng ablation); rồi phiếu 7, gói và Residual đủ ba hạt ở ba bộ. Tổng khoảng 7 giờ GPU.
-- **Dọn ổ 29/12:** 5,19 + 1,75 + 0,86 GiB, `outputs/residual/removed.jsonl`.
+- **Quyết định 6 (29/12, 18 giờ 20): bỏ lịch so le của V23, phiếu 8.** Lịch này làm 5–22 % cử động ngón tay How2Sign chạy theo lưới 16 khung (người thật và đối thủ 0; DTW không thấy). Học lại với một đồng hồ (`method.train.even=true`): hết nhịp ở cả ba bộ, các cột khác trong mức cho phép. Xem mù How2Sign: 6 trên 6 so với Residual (một người xem, không biết ký).
+- **Ứng viên hiện tại = Residual + báo độ rõ (E) + mạng viết dáng (W) + một đồng hồ.** Lượt đã có: `t8_even` How2Sign hạt 1 6,398 / 9,167, PHOENIX hạt 1 4,697 / 6,180, CSL hạt 0 5,365 / 6,949.
+- **Thước "đúng câu" đã có sẵn trong bộ chấm chính thức** (`nearness_*`); `audit/faithful.py` cho cùng kết luận, bảng của bài dùng `nearness_*`. Trên CSL bộ dịch ngoài Uni-Sign cho hai bản bằng nhau (MRR 0,952 và 0,954).
+- **Đang chạy:** phiếu 7, ứng viên và Residual đủ ba hạt ở ba bộ, chín lượt, khoảng 12 giờ vì card dùng chung. Cảnh báo: CSL Hand đang ở +0,083, mức cho phép +0,08.
+- **Dọn ổ 29/12:** 5,19 + 1,75 + 0,86 GiB, `outputs/residual/removed.jsonl`. Còn trống 100 GiB lúc 17 giờ 12.
 - **Quyết định kế tiếp:** phiếu 7. Đạt thì khóa cấu hình và viết hồ sơ cho người dùng quyết định giá Hand và quyền mở test.
 
 ## Lưu trữ

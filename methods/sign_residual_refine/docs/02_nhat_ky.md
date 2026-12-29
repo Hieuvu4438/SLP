@@ -560,3 +560,17 @@ Trên How2Sign mức nhịp giả đổi gấp ba giữa hai hạt mà DTW khôn
 Tổng phần theo lưới cũng thấp hơn ở cả ba phần (0,28 / 0,12 / 0,30 so với 1,00 / 1,19 / 1,00).
 Bộ dịch bên ngoài Uni-Sign trên CSL (`content_t5_told_csl_s0`, trắc nghiệm 8 câu gần giống nhau): Residual MRR 0,952, gói 0,954. Thước này gần chạm trần, và khớp với hai bộ đọc nội bộ (−0,2 điểm): trên CSL gói không thêm nội dung.
 
+**Phiếu 8, CSL hạt 0 (29/12, 18 giờ 16): đạt mọi mục.** `outputs/runs/t8_even/sign_residual_refine/seed0_20261229-162629-042668`, 5,365 / 6,949, độ dài 0,996.
+
+| CSL hạt 0, so với gói lịch so le | Body, cùng độ dài | Hand, cùng độ dài | Nội dung (hai bộ đọc) | FGD | Chu kỳ 16 trừ chu kỳ 4, ba phần, % |
+|---|---:|---:|---:|---:|---:|
+| gói, lịch so le | – | – | 45,0 / 44,9 | 42 / 34 | 0,15 / 0,45 / 0,43 |
+| gói, một đồng hồ | +0,012 [−0,009; 0,033] | +0,011 [−0,013; 0,036] | 44,5 / 44,6 | 42 / 34 | **0,08 / 0,03 / 0,02** |
+
+**Xem mù, How2Sign (29/12, 16 giờ 54), 6 câu mới, `outputs/slp_review/h2s_even_v1`:** Residual hạt 1 so với gói một đồng hồ. Ghi nhận xét trước rồi mới mở khóa: bản mới được chọn 6 trên 6, trong đó 2 câu chỉ hơn chút. Dáng tay rõ hơn, một tay ký thì tay kia buông đúng chỗ. Cả hai bản vẫn thiếu các tầm vươn cao và rộng (tay lên trán, dang hai bên). Giới hạn: một người xem, không biết ký, và bản mới dễ nhận ra vì bàn tay mở hơn.
+
+**Kết luận phiếu 8 (quyết định 6): bỏ lịch so le.** Ba bộ đều hết nhịp 16 khung, không cột nào trượt mức cho phép; riêng ngưỡng 0,5 % ở ngón How2Sign trượt theo chữ đã viết và nguyên nhân là token của codec, không phải lịch. Phương pháp cũng gọn đi một phần kế thừa từ V23. Trong bài: đây là việc sửa một lỗi mà DTW không thấy, kèm phép kiểm cho mọi mô hình sinh theo token, không phải đóng góp về điểm số. Hai lượt tra ngày 29/12 không thấy bài nào đo lỗi này; gần nhất là các lịch theo token của [FloodDiffusion](https://arxiv.org/pdf/2512.03520) và [Latent Diffusion Policy](https://arxiv.org/pdf/2606.08657).
+
+**Sửa cấu hình phiếu 7 (29/12, 18 giờ 20, trước khi chạy lượt nào của phiếu 7).** Ứng viên = gói + `even=true`. Tiêu chí của phiếu 7 giữ nguyên từng con số, thêm: chu kỳ 16 trừ chu kỳ 4 ≤ 0,2 % ở mọi hạt. Đã có: How2Sign hạt 1, PHOENIX hạt 1, CSL hạt 0 (chính là ba lượt phiếu 8). Còn thiếu sáu lượt ứng viên và ba lượt Residual. Card dùng chung nên mỗi lượt mất 60–100 phút, tổng khoảng 12 giờ, không phải 5,5 giờ như ước lượng cũ.
+**Cảnh báo ghi trước:** CSL hạt 0 của ứng viên so với Residual là +0,020 / **+0,083** ở cùng độ dài và nội dung −0,8 / −1,1. Mức Hand cho phép là +0,08 tính trung bình ba hạt, nên CSL có thể trượt.
+
