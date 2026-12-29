@@ -469,7 +469,19 @@ Log: `outputs/residual/logs/faithful_*.log`.
 - Theo quy tắc đã viết: *một cơ chế ở hai chỗ, giữ gói*. W một mình không có ích, còn hơi hại; nó chỉ có giá trị vì dáng do mạng viết mới đổi được theo mức rõ. Báo độ rõ ở neo cho khoảng hai phần ba lợi, báo thêm ở dáng xuất phát cho phần còn lại.
 - Giá Hand: E +0,18, gói +0,24. Mỗi 0,1 Hand mua được 1,0 điểm BLEU-4 ở E và 1,3 ở gói, nên gói là chỗ đổi tốt hơn trên cùng đường.
 - Được viết trong bài: "báo độ rõ" là đóng góp; "mạng viết dáng" là điều kiện để báo tới dáng, đồng thời bỏ bảng mẫu lưu sẵn. Không được viết W tự nó cải thiện.
-- PHOENIX hạt 1 của hai nhánh vẫn chạy để đủ bảng ablation; không đổi quyết định.
+- PHOENIX hạt 1 chạy tiếp để đủ bảng ablation, không đổi quyết định:
+
+**Phiếu 6, PHOENIX hạt 1 (29/12, 13 giờ 52).** `t6_writes/…/seed1_20261229-114157-574283`, `t6_sure/…/seed1_20261229-124356-930792`. Chênh với Residual hạt 1, ở cùng độ dài:
+
+| PHOENIX hạt 1 | Body / Hand | Chênh Body | Chênh Hand | Nội dung (hai bộ đọc) | Chênh nội dung | FGD | Độ dài |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Residual | 4,724 / 6,221 | – | – | 37,6 / 37,7 | – | 146 / 122 | 1,003 |
+| chỉ W | 4,640 / 6,085 | −0,076 [−0,113; −0,037] | −0,125 [−0,170; −0,081] | 39,2 / 39,4 | +1,3 / +2,0 | 162 / 131 | 0,997 |
+| chỉ E | 4,670 / 6,186 | −0,043 [−0,082; −0,003] | −0,021 [−0,071; 0,031] | 40,6 / 40,6 | +3,1 / +2,6 | 126 / 104 | 0,996 |
+| W + E | 4,701 / 6,215 | −0,024 [−0,061; 0,013] | −0,006 [−0,051; 0,038] | 42,1 / 42,9 | +4,5 / +5,2 | 111 / 90 | 1,002 |
+
+- Trên PHOENIX lợi nội dung gần như cộng dồn: W khoảng một phần ba, E khoảng hai phần ba. FGD chỉ giảm khi có E, W còn làm tăng.
+- Chỉ W có Hand thấp nhất, nhưng Residual hạt 1 là hạt xấu của mốc này: so với Residual *hạt 0* thì W bằng nhau (−0,020 / −0,023, khoảng tin cậy chứa 0). Chưa được viết "mạng viết dáng làm giảm DTW".
 
 ## Phiếu 7. Gói có giữ được qua ba hạt ở cả ba bộ không? (viết 29/12/2026, 11 giờ 50, trước khi train)
 
@@ -498,8 +510,9 @@ Log: `outputs/residual/logs/faithful_*.log`.
 | Residual, hạt 1 | **7,3 / 15,1 / 22,1** | 0,7 / 1,0 / 0,9 | 0,2 / 0,5 / 0,6 |
 | chỉ W, hạt 1 | 1,3 / 5,0 / 6,9 | – | – |
 | gói, hỏi `usual`, hạt 1 (300 clip) | 6,4 / 15,1 / 21,1 | 1,6 / 2,1 / 1,8 | – |
-| gói, hỏi `signed`, hạt 1 (How2Sign 300 clip; CSL hạt 0) | 2,6 / 2,6 / 4,8 | 1,0 / 1,2 / 1,0 | 0,2 / 0,5 / 0,6 |
-| gói, hỏi `signed`, hạt 0 (300 clip) | 3,7 / 3,3 / 5,5 | – | – |
+| chỉ E, hạt 1 | 1,9 / 2,9 / 4,7 | – | – |
+| gói, hỏi `signed`, hạt 1 (CSL hạt 0) | 2,4 / 2,9 / 5,3 | 1,0 / 1,2 / 1,0 | 0,2 / 0,5 / 0,6 |
+| gói, hỏi `signed`, hạt 0 | 3,6 / 3,3 / 5,5 | – | – |
 
 Trên How2Sign mức nhịp giả đổi gấp ba giữa hai hạt mà DTW không đổi. Gói làm nó nhỏ đi nhưng không hết.
 **Đã biết.** Vòng 62 của nhật ký CAF quy lỗi cho lịch so le của V23 (bước 4 token = 16 khung). Các bản dùng một đồng hồ (`form1`, `draft53`) đo được 0,0–0,3 %, nhưng chúng còn khác Residual ở nhiều chỗ khác. Lọc nhịp này khỏi `plain` không làm DTW xấu đi. Tắt lịch chỉ ở lúc sinh trên CSL không mất điểm.
