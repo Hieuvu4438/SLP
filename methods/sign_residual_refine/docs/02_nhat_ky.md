@@ -370,3 +370,45 @@ Hand của `signed` trừ mức thường gặp, theo độ rõ của clip thậ
 - Hợp với số ngón rõ: How2Sign 20,0 % lên 33,0 %, còn PHOENIX vốn đã khoảng 31 %. Vậy +4,5 điểm nội dung ở PHOENIX hiện chỉ có hai bộ đọc tự động làm chứng.
 - Lỗi chung của cả hai: `signed` có lúc đưa tay trái lên sát mặt khi người thật không làm (`clip_001`); tay trái giữ cao khi người thật buông thấp (`clip_004`); bàn tay xòe và chữ F cuối câu bị mất (`clip_003`, `clip_005`).
 
+**Phiếu 5, CSL hạt 0 (29/12, 9 giờ 45): đạt theo chữ đã viết, nhưng có một điểm phải trừ.** `outputs/runs/t5_told/sign_residual_refine/seed0_20261229-084106-472619`, `outputs/runs/t5_usual/sign_residual_refine/seed0_20261229-092251-086375`, đối chứng là mốc.
+
+| CSL hạt 0 | Body | Hand | Nội dung | FGD | Biên độ T/P | Ngón rõ % | Rung cổ tay | Độ dài |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Residual | 5,354 | 6,879 | 45,2 / 45,7 | 46 / 39 | 1,01 / 0,80 | 28,6 | 0,47 | 1,000 |
+| `signed` | 5,329 | 6,910 | 45,0 / 44,9 | 42 / 34 | 1,02 / 0,82 | 30,1 | 0,55 | **0,987** |
+| chênh | −0,025 [−0,051; 0,000] | +0,031 [−0,002; 0,063] | −0,2 [−0,8; 0,4] | −10 % | | | | |
+| mức thường gặp | 5,315 | 6,885 | 43,5 / 43,4 | 46 / 38 | 1,01 / 0,80 | 29,7 | – | 0,987 |
+
+- **Độ dài.** Bản mới ngắn hơn mốc 1,3 %, và clip ngắn thì DTW tự giảm. Kéo đều `signed` về đúng độ dài của mốc: 5,360 / 6,953, tức **+0,006 / +0,074**. Co mốc xuống 0,987: 5,319 / 6,837, cho cùng kết luận (+0,010 / +0,073). Tiêu chí Hand ≤ +0,04 được viết trên số thô nên đạt, nhưng ở cùng độ dài thì không. Báo cả hai, và từ phiếu 6 tiêu chí tính ở cùng độ dài.
+- How2Sign hạt 1 ngược lại: `signed` dài hơn đối chứng 0,8 %. Ở cùng độ dài, giá là +0,05 / +0,21. PHOENIX hai bản dài như nhau.
+- Trên CSL, gói này không thêm nội dung và không giảm DTW; chỉ FGD tốt hơn 10 %.
+- Dự đoán (1) đúng chiều nhưng nhỏ: Hand `signed` − mức thường gặp +0,028, +0,037, +0,019, +0,014, không có phần nào âm. Dự đoán (2) đúng nếu tính số thô và chỉ đúng một phần ở cùng độ dài: How2Sign +0,21, CSL +0,07, PHOENIX −0,01. Dự đoán (3) đúng: How2Sign > PHOENIX > CSL ≈ 0.
+
+**Kết luận phiếu 5.** Cả ba bộ đạt theo tiêu chí đã viết, nên gói là *ứng viên*, chưa phải phương pháp. Trình người dùng kèm giá thật ở cùng độ dài:
+
+| Bộ | Body | Hand | Nội dung | FGD | Xem mù |
+|---|---:|---:|---|---:|---|
+| How2Sign, hai hạt | +0,02; +0,05 | +0,21; +0,21 | MRR +0,15; +0,20 · BLEU-4 +2,8; +3,2 | −50 %; −52 % | 6 trên 6 |
+| PHOENIX, một hạt | −0,02 | −0,01 | +4,5 điểm | −25 % | 2 thắng, 3 thua, 1 ngang |
+| CSL, một hạt | +0,01 | +0,07 | −0,2 điểm | −10 % | chưa xem |
+
+Gói này cải thiện nội dung và FGD. Nó **không** cải thiện DTW-JPE ở bộ nào, nên không đổi ô thắng hay thua nào với SEEL và SignNMFlow.
+
+## Phiếu 6. Phần nào của gói mang lợi, phần nào mang giá? (viết 29/12/2026, 9 giờ 50, trước khi train)
+
+**Bằng chứng cũ.** Gói đổi hai thứ cùng lúc: (W) mạng tự viết dáng từ tên thay cho bảng trung bình; (E) mạng được báo mỗi từ thật sự được ký rõ tới đâu. Mức thường gặp của cùng mạng không thêm nội dung (MRR 0,668 so với 0,665).
+**Chưa biết.** Lợi đến từ đâu:
+- *A, dáng rõ hơn ngay ở điểm xuất phát:* cần W, vì chỉ dáng do mạng viết mới đổi được theo mức rõ. Khi đó chỉ E cho dưới 20 % lợi.
+- *B, học đúng nhãn hơn:* mạng thôi trộn lượt ký thật với lượt không ký. Khi đó chỉ E đã đủ, và W là phần thừa.
+
+**Thay đổi.** Hai nhánh học lại, mọi thứ khác giống gói: `t6_writes` (chỉ W) và `t6_sure` (chỉ E, giữ bảng, hỏi `signed`). Đủ thiết kế 2 × 2 với hai lượt đã có.
+**Chạy.** How2Sign hạt 1 là phép thử chính vì hiệu ứng ở đó lớn hơn nhiễu hạt nhiều lần (MRR lệch 0,03 giữa hai hạt, gói cho +0,20). PHOENIX hạt 1 chỉ để kiểm có mâu thuẫn không, vì nội dung giữa hai hạt đã lệch 1,6 điểm. Khoảng 3 giờ GPU.
+**Cách đọc.** Phần lợi = lợi của nhánh chia cho lợi của gói, trên MRR, BLEU-4 và FGD của How2Sign. Body và Hand tính ở cùng độ dài với đối chứng.
+**Dự đoán của tôi.** Chỉ W khoảng 0 %; chỉ E 50–70 %.
+**Quyết định.**
+- Một nhánh đạt ≥ 80 % ở cả ba thước, và Hand không quá gói +0,02: lấy nhánh đó, bỏ phần kia.
+- Chỉ E từ 20 tới 80 %, chỉ W dưới 20 %: hai phần là một cơ chế ở hai chỗ (neo và dáng); giữ gói.
+- Cả hai dưới 20 %: lợi chỉ có khi đi cùng nhau; giữ gói và chỉ được nói về cả cụm.
+- Nhánh được chọn phải có Body và Hand ≤ +0,05 trên PHOENIX và nội dung ≥ +2 điểm; nếu không thì quay về gói.
+- Sau đó mới chạy đủ ba hạt cho bản được chọn.
+

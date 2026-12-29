@@ -137,3 +137,19 @@ def test_written_forms_and_clarity_reach_the_motion_and_a_calm_trunk_keeps_its_o
     out = net.generate(text, mask, lang, tok, mixed, sure, None, mixed, 1, usual)
     alone = net.generate(text, mask, lang, tok, mixed, usual, None, mixed, 1)
     assert torch.allclose(out[..., :32], alone[..., :32], atol=1e-5) and not torch.allclose(out[0, :, 32:], alone[0, :, 32:], atol=1e-3)
+
+
+def test_a_network_with_a_table_can_be_told_the_clarity_and_the_table_stays_as_it_is():
+    torch.manual_seed(0)
+    net = SignNetwork(9, estimator="flow", qwen_config=TINY, phases=6, clarity=True).eval()
+    assert net.form is None and net.form_clear is None and net.proto is not None
+    for q in (net.clear, net.anchor):
+        torch.nn.init.normal_(q[-1].weight, std=0.1)
+    text, mask, lang, tok = batch()
+    sign, item = torch.tensor([[1, 5, 2], [1, 2, 0]]), torch.tensor([[1, 1, 1], [1, 1, 0]]).bool()
+    piece = torch.randint(0, 128, (2, 3, 4))
+    r = net.read(text, mask, lang, sign, piece, item)
+    at = layout(r["log_len"], item, tok)
+    a, b = (net.anchors(r["state"], *at, item, tok, torch.full((2, 3), z)) for z in (3.0, 0.0))
+    assert not torch.allclose(a, b)
+    assert torch.equal(net.forms(sign, piece, torch.full((2, 3), 3.0)), net.forms(sign, piece, None))

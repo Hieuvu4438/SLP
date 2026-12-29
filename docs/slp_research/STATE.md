@@ -24,9 +24,11 @@
 - **Cần người dùng cân nhắc:** có chấp nhận khoảng +2 % Hand ở How2Sign để đổi lấy nội dung và FGD như trên không. Các ô thắng, thua SEEL và SignNMFlow không đổi theo số validation. Tôi không tự nới tiêu chí đã viết.
 - **Lưu ý khi chấm:** bộ đọc nội dung cho điểm dao động nhanh. Dùng `methods/sign_residual_refine/audit/tremor.py` trước khi tin một mức tăng nội dung.
 - **Phiếu 3c (29/12, 6 giờ 17), làm đổi cách hiểu:** giá Hand của ký rõ đến từ clip mà người ký đã *bỏ từ*. Ở một phần tư clip ký rõ nhất, hỏi rõ còn thấp hơn mức thường gặp 2,0 % Hand và 2,5 % Body; ở phần kém rõ nhất cao hơn 4,8 %. Máy dịch độc lập cho cùng quan hệ. Câu văn không cho biết từ nào bị bỏ, nên đây là giới hạn của dữ liệu tham chiếu.
-- **Đang chạy, theo thứ tự:** phiếu 4, `t4_residual_how2sign_s1` (từ 6 giờ 06); phiếu 5, cùng gói của phiếu 3 trên How2Sign hạt 1, PHOENIX hạt 1, CSL hạt 0 (`t5_told_*`, `t5_usual_*`); rồi các hạt còn lại của phiếu 4. Tổng khoảng 7 giờ GPU.
+- **Quyết định 4 (29/12, 9 giờ 50): gói của phiếu 3 đạt phiếu 5 ở cả ba bộ, thành *ứng viên*.** Chênh với Residual cùng hạt, ở cùng độ dài: How2Sign hạt 1 +0,05 / +0,21, MRR +0,20, BLEU-4 +3,16 [2,75; 3,58], FGD −52 %; PHOENIX hạt 1 −0,02 / −0,01, nội dung +4,5 điểm, FGD −25 %; CSL hạt 0 +0,01 / +0,07, nội dung −0,2, FGD −10 %. Số thô của CSL là −0,03 / +0,03 vì clip ngắn hơn 1,3 %. Xem mù: How2Sign 6 trên 6, PHOENIX không thấy khác. Gói **không** giảm DTW ở bộ nào, nên không đổi ô thắng thua với SEEL và SignNMFlow.
+- **Hạt giống của Residual:** How2Sign hạt 1 6,391 / 8,914, lệch hạt 0 +0,01 / −0,06.
+- **Đang chạy, theo thứ tự:** `t4_residual_csl_s1`; phiếu 6 tách hai phần của gói (`t6_writes`, `t6_sure`, How2Sign rồi PHOENIX, hạt 1); rồi ba hạt còn lại của phiếu 4. Tổng khoảng 6 giờ GPU.
 - **Dọn ổ 29/12:** 5,19 + 1,75 + 0,86 GiB, `outputs/residual/removed.jsonl`.
-- **Quyết định kế tiếp:** phiếu 5 có đạt ở cả ba bộ không. Đạt thì trình người dùng gói này như ứng viên, kèm cái giá Hand ở How2Sign. Trượt thì viết báo cáo điểm nghẽn.
+- **Quyết định kế tiếp:** phiếu 6, giữ cả gói hay chỉ một phần. Sau đó chạy đủ ba hạt cho bản được chọn.
 
 ## Lưu trữ
 
