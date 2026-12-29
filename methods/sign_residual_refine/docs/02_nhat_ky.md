@@ -370,7 +370,7 @@ Hand của `signed` trừ mức thường gặp, theo độ rõ của clip thậ
 - Hợp với số ngón rõ: How2Sign 20,0 % lên 33,0 %, còn PHOENIX vốn đã khoảng 31 %. Vậy +4,5 điểm nội dung ở PHOENIX hiện chỉ có hai bộ đọc tự động làm chứng.
 - Lỗi chung của cả hai: `signed` có lúc đưa tay trái lên sát mặt khi người thật không làm (`clip_001`); tay trái giữ cao khi người thật buông thấp (`clip_004`); bàn tay xòe và chữ F cuối câu bị mất (`clip_003`, `clip_005`).
 
-**Phiếu 5, CSL hạt 0 (29/12, 9 giờ 45): đạt theo chữ đã viết, nhưng có một điểm phải trừ.** `outputs/runs/t5_told/sign_residual_refine/seed0_20261229-084106-472619`, `outputs/runs/t5_usual/sign_residual_refine/seed0_20261229-092251-086375`, đối chứng là mốc.
+**Phiếu 5, CSL hạt 0 (29/12, 9 giờ 43): đạt theo chữ đã viết, nhưng có một điểm phải trừ.** `outputs/runs/t5_told/sign_residual_refine/seed0_20261229-084106-472619`, `outputs/runs/t5_usual/sign_residual_refine/seed0_20261229-092251-086375`, đối chứng là mốc.
 
 | CSL hạt 0 | Body | Hand | Nội dung | FGD | Biên độ T/P | Ngón rõ % | Rung cổ tay | Độ dài |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -384,17 +384,19 @@ Hand của `signed` trừ mức thường gặp, theo độ rõ của clip thậ
 - Trên CSL, gói này không thêm nội dung và không giảm DTW; chỉ FGD tốt hơn 10 %.
 - Dự đoán (1) đúng chiều nhưng nhỏ: Hand `signed` − mức thường gặp +0,028, +0,037, +0,019, +0,014, không có phần nào âm. Dự đoán (2) đúng nếu tính số thô và chỉ đúng một phần ở cùng độ dài: How2Sign +0,21, CSL +0,07, PHOENIX −0,01. Dự đoán (3) đúng: How2Sign > PHOENIX > CSL ≈ 0.
 
+**Xem mù, CSL hạt 0, Residual và `signed` (29/12, 9 giờ 46).** `outputs/slp_review/csl_told_v1`, 6 clip, cách làm như hai bộ trước, `notes_before_key.md` ghi trước khi mở khóa. Chọn `signed` 1, Residual 1, ngang 4: hai bản gần như cùng một chuỗi động tác. Lỗi chung: tay không vươn cao quá đầu hay dang rộng như người thật (`clip_004`, `clip_005`), lặp lại một ký hiệu người thật chỉ làm một lần (`clip_003`), nửa sau câu dài khác hẳn người thật (`clip_001`).
+
 **Kết luận phiếu 5.** Cả ba bộ đạt theo tiêu chí đã viết, nên gói là *ứng viên*, chưa phải phương pháp. Trình người dùng kèm giá thật ở cùng độ dài:
 
 | Bộ | Body | Hand | Nội dung | FGD | Xem mù |
 |---|---:|---:|---|---:|---|
 | How2Sign, hai hạt | +0,02; +0,05 | +0,21; +0,21 | MRR +0,15; +0,20 · BLEU-4 +2,8; +3,2 | −50 %; −52 % | 6 trên 6 |
 | PHOENIX, một hạt | −0,02 | −0,01 | +4,5 điểm | −25 % | 2 thắng, 3 thua, 1 ngang |
-| CSL, một hạt | +0,01 | +0,07 | −0,2 điểm | −10 % | chưa xem |
+| CSL, một hạt | +0,01 | +0,07 | −0,2 điểm | −10 % | 1 thắng, 1 thua, 4 ngang |
 
 Gói này cải thiện nội dung và FGD. Nó **không** cải thiện DTW-JPE ở bộ nào, nên không đổi ô thắng hay thua nào với SEEL và SignNMFlow.
 
-## Phiếu 6. Phần nào của gói mang lợi, phần nào mang giá? (viết 29/12/2026, 9 giờ 50, trước khi train)
+## Phiếu 6. Phần nào của gói mang lợi, phần nào mang giá? (viết 29/12/2026, 9 giờ 45, trước khi train)
 
 **Bằng chứng cũ.** Gói đổi hai thứ cùng lúc: (W) mạng tự viết dáng từ tên thay cho bảng trung bình; (E) mạng được báo mỗi từ thật sự được ký rõ tới đâu. Mức thường gặp của cùng mạng không thêm nội dung (MRR 0,668 so với 0,665).
 **Chưa biết.** Lợi đến từ đâu:
