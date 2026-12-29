@@ -574,3 +574,19 @@ Bộ dịch bên ngoài Uni-Sign trên CSL (`content_t5_told_csl_s0`, trắc ngh
 **Sửa cấu hình phiếu 7 (29/12, 18 giờ 17, trước khi chạy lượt nào của phiếu 7).** Ứng viên = gói + `even=true`. Tiêu chí của phiếu 7 giữ nguyên từng con số, thêm: chu kỳ 16 trừ chu kỳ 4 ≤ 0,2 % ở mọi hạt. Đã có: How2Sign hạt 1, PHOENIX hạt 1, CSL hạt 0 (chính là ba lượt phiếu 8). Còn thiếu sáu lượt ứng viên và ba lượt Residual. Card dùng chung nên mỗi lượt mất 60–100 phút, tổng khoảng 12 giờ, không phải 5,5 giờ như ước lượng cũ.
 **Cảnh báo ghi trước:** CSL hạt 0 của ứng viên so với Residual là +0,020 / **+0,083** ở cùng độ dài và nội dung −0,8 / −1,1. Mức Hand cho phép là +0,08 tính trung bình ba hạt, nên CSL có thể trượt.
 
+## Chẩn đoán: tay có vươn cao và rộng như người thật không? (29/12, 18 giờ 31, `audit/reach.py`, CPU)
+
+Ba lần xem mù đều thấy thiếu tầm vươn, nên đo riêng. *Cao*: cổ tay trên điểm giữa cổ và đầu. *Rộng*: cổ tay cách trục người hơn 1,5 lần nửa vai. "Đúng": trong các clip người thật có làm, tỉ lệ hệ cũng làm; "sai": trong các clip người thật không làm.
+
+| | How2Sign, cao: % khung · đúng / sai | How2Sign, rộng | PHOENIX, cao | CSL, cao: % khung | CSL, rộng: % khung |
+|---|---:|---:|---:|---:|---:|
+| người thật | 10,7 | 3,6 | 13,1 | 39,1 | 22,6 |
+| Residual | 0,4 · 10 / 3 | 0,0 · 1 / 0 | 5,9 · 67 / 28 | 24,1 | 9,0 |
+| ứng viên | 1,6 · 27 / 8 | 0,2 · 4 / 1 | 6,0 · 72 / 29 | 26,6 | 11,9 |
+| SignNMFlow, ta chạy lại | 2,9 · 24 / 14 | 2,1 · 16 / 9 | 7,3 · 57 / 23 | 30,3 | 19,1 |
+| MaDiS, đầu ra phát hành | 5,9 · 36 / 18 | 1,3 · 5 / 8 | 10,1 · 64 / 37 | 37,6 | 18,4 |
+
+- Đây là giới hạn thật và lớn nhất về hình: các bản của ta co tay về giữa thân. Ứng viên đỡ hơn Residual ở cả ba bộ nhưng vẫn kém người thật nhiều lần trên How2Sign, và kém cả hai đối thủ về số khung.
+- Khi có vươn cao, ứng viên vươn đúng câu hơn: tỉ số đúng trên sai 3,4 so với 1,7 của SignNMFlow và 2,0 của MaDiS trên How2Sign; 2,5 so với 2,5 và 1,7 trên PHOENIX.
+- Không mở phép thử mới từ đây: khuếch đại, loss biên độ và mạng phê bình đã bị loại vì đổi lấy DTW. Phải viết vào mục hạn chế của bài.
+
