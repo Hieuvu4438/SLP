@@ -1,0 +1,74 @@
+% Section 1: Multimasking Strategies (tập phát triển PHOENIX-2014T, 519 clip).
+\section{Multimasking Strategies}
+
+\begin{frame}{Multimasking Strategies: Thiết kế che phủ}
+  \lead{Kết hợp đa kiểu che theo bộ phận và đoạn thời gian thay cho che toàn chuỗi cố định.}
+  \vspace{.06cm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.48\textwidth}
+      \tier{Các thành phần che cơ bản (40 khớp thủ công)}
+      \begin{itemize}\setlength{\itemsep}{.10cm}\footnotesize
+        \item \textbf{Che quỹ đạo khớp:} ẩn 8--12/40 khớp (phân tầng thân và hai tay) xuyên suốt cả clip $\to$ học phối hợp liên bộ phận.
+        \item \textbf{Che bàn tay theo đoạn:} ẩn 15 khớp ngón của một bàn tay trong đoạn 20--50\% clip, giữ cổ tay và ngữ cảnh hai đầu $\to$ học hình tay theo ngữ cảnh.
+        \item \textbf{Che cánh tay theo đoạn:} ẩn chuỗi lồng nhau (cổ tay / khuỷu--cổ tay / vai--khuỷu--cổ tay) trong 20--50\% clip, giữ ngón tay $\to$ học vị trí và hướng ký.
+        \item \textbf{Che chuỗi ngón tay / sự kiện:} ẩn 1--2 ngón hoặc đoạn quanh ranh giới chuyển động.
+      \end{itemize}
+    \end{column}
+    \begin{column}{.48\textwidth}
+      \tier{Nguyên tắc áp dụng trên SignRAE}
+      \begin{itemize}\setlength{\itemsep}{.10cm}\footnotesize
+        \item \textbf{Một kiểu che cho mỗi clip:} lấy mẫu rời rạc theo tỷ lệ đều, không hợp nhiều kiểu che lên cùng một mẫu.
+        \item \textbf{Khóa rò rỉ kênh vận tốc:} khi ẩn tư thế $x_t$, ẩn đồng thời $v_t$ và $v_{t+1}$ để chặn lối tắt suy ngược qua sai phân khung hình.
+        \item \textbf{Giữ nguyên vùng mặt:} chỉ che 40 khớp thủ công (thân trên và hai tay), không che hàm và biểu cảm.
+        \item \textbf{Cô lập tác động của che phủ:} giữ nguyên bộ nén 64 chiều và Flow Matching phía sau để so sánh công bằng với bản gốc.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[t]{Kết quả Đa che phủ (PHOENIX-2014T Dev)}
+  \vspace*{-.14cm}
+  \hint{Tập phát triển \textbf{PHOENIX-2014T (519 clip)}, giao thức SOKE, độ dài dự đoán ($\downarrow$ càng thấp càng tốt).}
+  \vspace{.04cm}
+  \centering
+  {\fontsize{6.4}{7.3}\selectfont
+  \setlength{\tabcolsep}{3.0pt}
+  \renewcommand{\arraystretch}{1.02}
+  \begin{tabular}{@{}>{\raggedright\arraybackslash}p{3.55cm}>{\raggedright\arraybackslash}p{7.10cm}rrrr@{}}
+    \toprule
+    & & \multicolumn{2}{c}{\textbf{DTW-JPE $\downarrow$}} & \multicolumn{2}{c}{\textbf{DTW-PA-JPE $\downarrow$}} \\
+    \cmidrule(lr){3-4}\cmidrule(lr){5-6}
+    \textbf{Chiến lược che phủ} & \textbf{Mô tả cách che} & \textbf{Thân} & \textbf{Tay} & \textbf{Thân} & \textbf{Tay} \\
+    \midrule
+    \rowcolor{MyOrangeLight}
+    \textbf{Đa che phủ Quỹ đạo khớp -- Bàn tay -- Cánh tay} {\scriptsize(SignRAE)} &
+    Chọn đều 1/3 mỗi clip: quỹ đạo 8--12 khớp, 15 khớp ngón một tay (20--50\%) hoặc chuỗi cánh tay (20--50\%); khóa vận tốc, giữ mặt. &
+    \textbf{5,114} & \textbf{6,823} & \textbf{5,741} & \textbf{1,338} \\
+    \addlinespace[2.2pt]
+    \textbf{SignRAE gốc}\newline{\scriptsize(Đối chứng ban đầu)} &
+    Che toàn quỹ đạo $\approx$30\% nhóm khớp: trộn 40\% khớp đơn, 40\% chuỗi động học và 20\% cả bàn tay (gồm nhóm mặt). &
+    5,135 & 6,867 & 5,806 & 1,343 \\
+    \addlinespace[2.2pt]
+    \textbf{Đa che phủ Quỹ đạo -- Bàn tay -- Cánh tay} {\scriptsize(Nhánh độc lập)} &
+    Cùng tổ hợp 3 kiểu che (quỹ đạo khớp, bàn tay theo đoạn, cánh tay theo đoạn) trên nhánh SignRAE tách biệt. &
+    5,194 & 6,950 & -- & 1,346 \\
+    \addlinespace[2.2pt]
+    \textbf{Đa che phủ 5 thành phần + tinh chỉnh điểm cuối} &
+    Lưới khớp--thời gian: ngón 30\%, tay--cánh tay 25\%, đoạn sự kiện 25\%, ranh giới 15\%, ngẫu nhiên 5\%; tinh chỉnh bộ sinh tư thế cuối. &
+    5,533 & 7,197 & 6,246 & 1,427 \\
+    \addlinespace[2.2pt]
+    \textbf{Che toàn bộ quỹ đạo khớp} {\scriptsize(Lưới khớp--thời gian, đa tập)} &
+    Chỉ che suốt clip 8--12/40 khớp thủ công (phân tầng thân và hai tay), tiền huấn luyện hợp 3 bộ dữ liệu ở 25 fps gốc. &
+    5,588 & 7,193 & 6,313 & 1,450 \\
+    \addlinespace[2.2pt]
+    \textbf{Đa che phủ 5 thành phần có ranh giới} {\scriptsize(20$\to$25 fps)} &
+    Cùng tổ hợp 5 kiểu che trên lưới khớp--thời gian như bản tinh chỉnh, chấm trực tiếp bộ sinh cơ sở tại mốc chọn sớm trên dev. &
+    5,822 & 7,510 & 6,636 & 1,444 \\
+    \bottomrule
+  \end{tabular}}
+  \par\vspace{.08cm}
+  \begin{block}{Kết luận}
+    \fontsize{7.2}{8.4}\selectfont
+    \textbf{Đa che phủ Quỹ đạo khớp -- Bàn tay -- Cánh tay trên nền SignRAE} hiện đạt kết quả \textbf{tốt nhất}, cải thiện đồng đều trên \textbf{cả 4 chỉ số} so với \textbf{SignRAE gốc} (DTW-JPE tay $6{,}867 \to \mathbf{6{,}823}$, thân $5{,}135 \to \mathbf{5{,}114}$; DTW-PA thân $5{,}806 \to \mathbf{5{,}741}$, tay $1{,}343 \to \mathbf{1{,}338}$).
+  \end{block}
+\end{frame}

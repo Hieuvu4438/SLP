@@ -1,0 +1,380 @@
+% Section 6: Đề xuất phương pháp (từ báo cáo kỹ thuật report_residual).
+\section{Đề xuất phương pháp}
+
+% --------------------------------------------------------------------
+\subsection{Tổng quan kiến trúc}
+\begin{frame}[t]{Đề xuất: Ý tưởng \& Tổng quan}
+  \vspace*{-.10cm}
+  \setlength{\abovedisplayskip}{2pt}
+  \setlength{\belowdisplayskip}{2pt}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.62\textwidth}
+      \centering
+      \includegraphics[width=\textwidth]{report_residual/hinh/tong_quan.pdf}
+    \end{column}
+    \begin{column}{.36\textwidth}
+      \tier{Ý tưởng cốt lõi}
+      \vspace{.02cm}
+      \begin{itemize}\setlength{\itemsep}{.05cm}\fontsize{7.0}{8.2}\selectfont
+        \item Học thẳng \emph{câu $\to$ pose} dễ tạo chuyển động trung bình, khó nhận ra ký hiệu.
+        \item Tách bài toán thành hai phần:
+              \[\hat{\mathbf{x}} = \underbrace{\mathbf{s}}_{\text{mẫu ký hiệu}} + \underbrace{\Delta_\theta}_{\text{hiệu chỉnh theo câu}}\]
+        \item \textbf{Mẫu $\mathbf{s}$:} \emph{``ký hiệu thường làm thế nào?''} (trung bình từ tập train).
+        \item \textbf{Hiệu chỉnh $\Delta_\theta$:} \emph{``trong câu này khác ra sao?''} (khởi tạo $\Delta_\theta = \mathbf{0}$).
+        \item Toàn bộ hệ thống \textbf{không dùng gloss}.
+      \end{itemize}
+      \vspace{.04cm}
+      \begin{block}{4 khối chính nối tiếp}
+        \fontsize{6.8}{8.0}\selectfont
+        (1) Bộ nén 4 luồng $\to$ (2) Lập dãy \& thời lượng $\to$ (3) Kho mẫu \& Neo $\to$ (4) Hiệu chỉnh 6 bước có phản hồi 3D.
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% --------------------------------------------------------------------
+\subsection{Bộ mã hóa--giải mã 4 luồng}
+\begin{frame}[t]{Module 1: Bộ mã hóa--giải mã 4 luồng}
+  \vspace*{-.14cm}
+  \centering
+  \includegraphics[width=.77\textwidth]{report_residual/hinh/ma_hoa_giai_ma.pdf}
+  \par\vspace{.06cm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.48\textwidth}
+      \tier{Nén 4 khung $\to$ 1 token 128D (4$\times$32D)}
+      \begin{itemize}\setlength{\itemsep}{.04cm}\fontsize{7.2}{8.4}\selectfont
+        \item Tách riêng 4 luồng: \textbf{Thân \& mặt}, \textbf{Cánh tay}, \textbf{Tay trái}, \textbf{Tay phải} $\Rightarrow$ chi tiết ngón tay không bị thân lấn át.
+        \item \textbf{Encoder:} 4 nhánh Conv1D ($\downarrow 4$) + 2 vòng \textbf{Spatial Attention} (trao đổi 4 bộ phận cùng lúc) và \textbf{Temporal Attention} (liên kết theo thời gian với RoPE).
+      \end{itemize}
+    \end{column}
+    \begin{column}{.48\textwidth}
+      \tier{Giải mã giải phẫu \& chuẩn hóa}
+      \begin{itemize}\setlength{\itemsep}{.04cm}\fontsize{7.2}{8.4}\selectfont
+        \item \textbf{Decoder:} ghép 4 luồng qua 4 khối Temporal Attention, rồi tách lại theo chuỗi phân cấp: \emph{Thân} $\to$ \emph{Cánh tay + Thân} $\to$ \emph{Bàn tay + Cánh tay}; xuất góc quay 6D.
+        \item \textbf{Đóng băng} hoàn toàn khi huấn luyện sinh; token chuẩn hóa về trung bình 0 (chuyển động trung bình).
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% --------------------------------------------------------------------
+\subsection{Lập dãy ký hiệu \& Thời lượng}
+\begin{frame}[t]{Module 2: Lập dãy, Đọc câu \& Thời lượng}
+  \vspace*{-.08cm}
+  \lead{Chuyển câu văn thành dãy ký hiệu, dự đoán độ dài clip $M$ và chia thời lượng $d_k$ không cần gloss.}
+  \vspace{.06cm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.315\textwidth}
+      \begin{block}{2.1. Lập dãy (Sign Planner)}
+        \fontsize{7.2}{8.6}\selectfont
+        \begin{itemize}\setlength{\itemsep}{.07cm}
+          \item Chạy độc lập trước mạng sinh: biến câu thành dãy tên ký hiệu theo thứ tự.
+          \item \textbf{PHOENIX \& How2Sign:} rút các từ mang nội dung (bỏ hư từ, đưa về gốc, gộp lặp --- không tham số).
+          \item \textbf{CSL-Daily:} tự khám phá 1.497 tên ký hiệu từ chuyển động (IBM 1 + CTC), rồi 5 mạng mBART-large bỏ phiếu đoán dãy tên từ câu.
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{.325\textwidth}
+      \begin{block}{2.2. Đọc câu (Qwen3 hai chiều)}
+        \fontsize{7.2}{8.6}\selectfont
+        \begin{itemize}\setlength{\itemsep}{.07cm}
+          \item Dùng \textbf{Qwen3-0.6B} (28 tầng, ẩn 1024), mở self-attention \textbf{hai chiều} để câu và toàn bộ dãy nhìn thấy nhau.
+          \item Đầu vào: $[\,\text{câu} \mid \text{đầu}, g_1,\dots,g_K, \text{cuối}\,]$.
+          \item Biểu diễn mỗi ký hiệu $g$:
+                \[\mathbf{e}_g = \tfrac{1}{|W_g|}\textstyle\sum_{w\in W_g}\mathrm{emb}(w) + \mathbf{u}_g\]
+                (nghĩa từ tên + vector riêng $\mathbf{u}_g$).
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{.325\textwidth}
+      \begin{block}{2.3. Độ dài \& Thời lượng}
+        \fontsize{7.2}{8.6}\selectfont
+        \begin{itemize}\setlength{\itemsep}{.07cm}
+          \item \textbf{Độ dài clip $M$:} mỗi mảnh từ góp thời lượng dương, chặn trong $10$--$100$ token ($40$--$400$ khung).
+          \item \textbf{Thời lượng $d_k$:} từ trạng thái $\mathbf{h}_k$, MLP đoán $\ell_k$ rồi chuẩn hóa khít tổng độ dài:
+                \[d_k = M\,\frac{e^{\ell_k}}{\sum_j e^{\ell_j}},\quad [b_k, e_k)\]
+          \item Tạo khung thời gian rõ ràng để trải \textbf{mẫu} và \textbf{neo} ở bước sau.
+        \end{itemize}
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% --------------------------------------------------------------------
+\subsection{Kho mẫu \& Neo ký hiệu}
+\begin{frame}[t]{Module 3: Kho mẫu \& Bộ neo thời gian}
+  \vspace*{-.10cm}
+  \setlength{\abovedisplayskip}{2pt}
+  \setlength{\belowdisplayskip}{2pt}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.61\textwidth}
+      \centering
+      \includegraphics[width=\textwidth]{report_residual/hinh/mau_va_neo.pdf}
+    \end{column}
+    \begin{column}{.37\textwidth}
+      \tier{3.1. Kho mẫu (Prototype Bank)}
+      \begin{itemize}\setlength{\itemsep}{.04cm}\fontsize{7.0}{8.2}\selectfont
+        \item Chuẩn hóa mọi lần xuất hiện của ký hiệu $g$ trong tập train về \textbf{6 pha đều} ($\mathbf{U}_i \in \mathbb{R}^{6\times 128}$) rồi lấy trung bình co cụm:
+              \[\mathbf{P}_g = \frac{1}{n_g + 1}\sum_{i=1}^{n_g} \mathbf{U}_i\]
+        \item \textbf{0 tham số học}; khi train clip $c$, \textbf{loại bỏ chính clip $c$} để chống chép đáp án.
+        \item Trải nội suy $\mathbf{P}_g$ theo $d_k$ $\to$ chuỗi mẫu $\mathbf{s}$.
+      \end{itemize}
+      \vspace{.05cm}
+      \tier{3.2. Bộ neo (Sign Anchor)}
+      \begin{itemize}\setlength{\itemsep}{.04cm}\fontsize{7.0}{8.2}\selectfont
+        \item Báo cho mỗi token $m$: thuộc ký hiệu nào ($\mathbf{h}_{k(m)}$), pha hiện tại ($u_m \in [0,1]$ qua $\sin/\cos$) và độ dài ($\ln d_{k(m)}$).
+        \item Giúp mạng bám đúng vị trí ký hiệu thay vì tự dò attention dễ nhầm.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% --------------------------------------------------------------------
+\subsection{Mạng hiệu chỉnh \& Phản hồi 3D}
+\begin{frame}[t]{Module 4: Hiệu chỉnh 6 bước \& Phản hồi 3D}
+  \vspace*{-.10cm}
+  \setlength{\abovedisplayskip}{2pt}
+  \setlength{\belowdisplayskip}{2pt}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.62\textwidth}
+      \centering
+      \includegraphics[width=\textwidth]{report_residual/hinh/mang_hieu_chinh.pdf}
+    \end{column}
+    \begin{column}{.36\textwidth}
+      \tier{4.1. Khớp dòng từ mẫu (6 bước)}
+      \begin{itemize}\setlength{\itemsep}{.04cm}\fontsize{7.0}{8.2}\selectfont
+        \item Xuất phát từ mẫu cộng nhiễu trơn thay vì nhiễu thuần:
+              \[\mathbf{y}_0 = \mathbf{s} + 0{,}3\,\boldsymbol{\varepsilon},\quad \hat{\mathbf{x}} = \mathbf{s} + \Delta_\theta\]
+        \item \textbf{Qwen3 hai chiều dùng chung} nhận câu, $\mathbf{y}_t$, neo $\mathbf{a}$ và phản hồi $\mathbf{r}$ $\to$ xuất $\Delta_\theta$ (khởi tạo 0).
+        \item \textbf{Từ thưa đến dày:} $1/4$ token \emph{coarse} dựng khung trước; $1/4$ \emph{middle} và $1/2$ \emph{fine} hoàn thiện chi tiết.
+      \end{itemize}
+      \vspace{.05cm}
+      \tier{4.2. Phản hồi tư thế 3D}
+      \begin{itemize}\setlength{\itemsep}{.04cm}\fontsize{7.0}{8.2}\selectfont
+        \item Sau bước 1--5, giải mã $\hat{\mathbf{x}}$ qua SMPL-X trích \textbf{124 đặc trưng 3D} (thân, cánh tay, lòng bàn tay, ngón, vận tốc cổ tay, mặt).
+        \item Đưa ngược vào Qwen3 ở bước kế tiếp để ``nhìn'' và sửa sai lệch vị trí tay 3D.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% --------------------------------------------------------------------
+\subsection{Chiến lược huấn luyện 3 chặng}
+\begin{frame}[t]{Huấn luyện 3 chặng nối tiếp}
+  \vspace*{-.14cm}
+  \centering
+  \includegraphics[width=.70\textwidth]{report_residual/hinh/huan_luyen.pdf}
+  \par\vspace{.06cm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.315\textwidth}
+      \tier{Chặng 1: Tokenizer 4 luồng}
+      \begin{itemize}\setlength{\itemsep}{.02cm}\fontsize{6.9}{8.1}\selectfont
+        \item Học tái tạo 3 tập (20k bước, $\mathcal{L}_{\text{rec}}$ ưu tiên cổ tay/ngón) + tinh chỉnh encoder 2k bước, rồi \textbf{đóng băng}.
+      \end{itemize}
+    \end{column}
+    \begin{column}{.315\textwidth}
+      \tier{Chặng 2: Mô hình nền}
+      \begin{itemize}\setlength{\itemsep}{.02cm}\fontsize{6.9}{8.1}\selectfont
+        \item Học Qwen3 từ nhiễu thuần: đa tập LoRA (10k) $\to$ full (6k) $\to$ riêng từng tập (flow + 6-step Soft-DTW).
+      \end{itemize}
+    \end{column}
+    \begin{column}{.34\textwidth}
+      \tier{Chặng 3: Học hiệu chỉnh mẫu}
+      \begin{itemize}\setlength{\itemsep}{.02cm}\fontsize{6.9}{8.1}\selectfont
+        \item \textbf{Pha 1 (3k):} khớp dòng trên ranh giới thật + độ dài/thời lượng.
+        \item \textbf{Pha 2 (1,2k):} 6 bước có phản hồi 3D + Soft-DTW + $\mathcal{L}_{\text{dyn}}$ + $\mathcal{L}_{\text{amp}}$ chống co về trung bình.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% --------------------------------------------------------------------
+\subsection{Kết quả kiểm tra (Test)}
+
+\newcommand{\bestval}[1]{\textbf{#1}}
+\newcommand{\secval}[1]{\textit{#1}}
+
+% --- Bảng Test 1: PHOENIX-2014T ---
+\begin{frame}[t]{Kết quả Test: PHOENIX-2014T (642 clip)}
+  \vspace*{-.14cm}
+  \centering\fontsize{6.8}{7.3}\selectfont
+  \renewcommand{\arraystretch}{0.92}
+  \setlength{\tabcolsep}{4.5pt}
+  \setlength{\aboverulesep}{.4pt}
+  \setlength{\belowrulesep}{.6pt}
+  \begin{tabular}{@{}p{4.35cm}p{2.95cm}rrr@{}}
+    \toprule
+    & & \multicolumn{2}{c}{\textbf{DTW-JPE} $\downarrow$} & \textbf{SiCLIP} $\uparrow$ \\
+    \cmidrule(lr){3-4}\cmidrule(lr){5-5}
+    \textbf{Phương pháp} & \textbf{Hội nghị / Nguồn} & \textbf{Body} & \textbf{Hands} & \textbf{R@1} \\
+    \midrule
+    Progressive Transformers & ECCV 2020 & 15,01 & 31,77 & 14,03 \\
+    Text2Mesh & 3DV 2022 & 14,04 & 31,64 & 12,08 \\
+    T2S-GPT & ACL 2024 & 11,65 & 19,09 & 22,10 \\
+    S-MotionGPT & NeurIPS 2023 & 10,42 & 9,08 & 32,42 \\
+    MoMask++ & NeurIPS 2025 & 8,16 & 9,96 & 37,88 \\
+    GARD$^{\dagger}$ & Preprint 2026 & 6,69 & 6,90 & -- \\
+    SOKE (Qwen3)$^{\dagger}$ & MaDiS 2026 & 6,09 & 7,65 & 38,53 \\
+    SOKE (mBART)$^{\dagger}$ & ICCV 2025 & 6,04 & 7,72 & 34,30 \\
+    MDLM baseline & MaDiS 2026 & 5,98 & 7,58 & -- \\
+    SignFlow & ICMI 2025 & 5,40 & 6,21 & -- \\
+    SRVQ$^{\dagger}$ & WACV 2027 & 5,33 & 6,92 & -- \\
+    MaDiS & Preprint 2026 & 4,97 & 6,59 & 57,94 \\
+    SignSparK$^{\ddagger}$ & SEEL 2026 & 4,88 & 6,73 & 58,76 \\
+    SignNMFlow-M & Preprint 2026 & \secval{4,42} & \secval{5,75} & -- \\
+    SignNMFlow & Preprint 2026 & \bestval{4,37} & \bestval{5,57} & -- \\
+    \rowcolor{MyOrangeLight}\textbf{Ours} & \textbf{Đề xuất (6 bước)} & \textcolor{DeepOrange}{4,45} & \textcolor{DeepOrange}{5,78} & \textcolor{DeepOrange}{\bestval{72,43}} \\
+    SEEL & Preprint 2026 & 4,45 & 6,19 & \secval{62,46} \\
+    \bottomrule
+  \end{tabular}
+  \par\vspace{.06cm}
+  {\fontsize{6.5}{7.4}\selectfont\color{Muted}%
+    Chuẩn SOKE: \textbf{tốt nhất}, \textit{thứ hai}. $^{\dagger}$ Dùng gloss / từ điển truy hồi.\enspace $^{\ddagger}$ Chuẩn SOKE (SEEL). \textbf{Ours} đạt \textbf{SOTA SiCLIP R@1 ($72{,}43\%$)}, vượt SEEL $+9{,}97$ điểm và giảm Hands $-0{,}41$.\par}
+\end{frame}
+
+% --- Bảng Test 2: CSL-Daily ---
+\begin{frame}[t]{Kết quả Test: CSL-Daily (1.176 clip)}
+  \vspace*{-.14cm}
+  \centering\fontsize{6.8}{7.3}\selectfont
+  \renewcommand{\arraystretch}{0.92}
+  \setlength{\tabcolsep}{4.5pt}
+  \setlength{\aboverulesep}{.4pt}
+  \setlength{\belowrulesep}{.6pt}
+  \begin{tabular}{@{}p{4.35cm}p{2.95cm}rrr@{}}
+    \toprule
+    & & \multicolumn{2}{c}{\textbf{DTW-JPE} $\downarrow$} & \textbf{SiCLIP} $\uparrow$ \\
+    \cmidrule(lr){3-4}\cmidrule(lr){5-5}
+    \textbf{Phương pháp} & \textbf{Hội nghị / Nguồn} & \textbf{Body} & \textbf{Hands} & \textbf{R@1} \\
+    \midrule
+    Progressive Transformers & ECCV 2020 & 16,30 & 32,63 & 13,65 \\
+    Text2Mesh & 3DV 2022 & 13,76 & 30,37 & 15,84 \\
+    T2S-GPT & ACL 2024 & 12,32 & 15,43 & 20,03 \\
+    S-MotionGPT & NeurIPS 2023 & 11,58 & 11,31 & 20,37 \\
+    MoMask++ & NeurIPS 2025 & 8,93 & 10,57 & 22,62 \\
+    GARD$^{\dagger}$ & Preprint 2026 & 7,73 & 9,32 & -- \\
+    SignFlow & ICMI 2025 & 7,56 & 8,82 & -- \\
+    SOKE (mBART)$^{\dagger}$ & ICCV 2025 & 7,38 & 9,68 & 23,64 \\
+    SOKE (Qwen3)$^{\dagger}$ & MaDiS 2026 & 7,29 & 9,59 & 25,05 \\
+    MDLM baseline & MaDiS 2026 & 7,12 & 9,57 & -- \\
+    SRVQ$^{\dagger}$ & WACV 2027 & 6,79 & 8,54 & -- \\
+    SignSparK$^{\ddagger}$ & SEEL 2026 & 6,08 & 9,95 & 36,84 \\
+    MaDiS & Preprint 2026 & 5,99 & 7,96 & 38,61 \\
+    SignNMFlow-M & Preprint 2026 & 5,94 & 7,73 & -- \\
+    SignNMFlow & Preprint 2026 & 5,73 & 7,43 & -- \\
+    \rowcolor{MyOrangeLight}\textbf{Ours} & \textbf{Đề xuất (6 bước)} & \textcolor{DeepOrange}{\secval{5,52}} & \textcolor{DeepOrange}{\bestval{7,13}} & \textcolor{DeepOrange}{\secval{41,75}} \\
+    SEEL & Preprint 2026 & \bestval{5,48} & \secval{7,36} & \bestval{41,84} \\
+    \bottomrule
+  \end{tabular}
+  \par\vspace{.06cm}
+  {\fontsize{6.5}{7.4}\selectfont\color{Muted}%
+    Chuẩn SOKE: \textbf{tốt nhất}, \textit{thứ hai}. \textbf{Ours} lập mốc \textbf{SOTA Hands ($7{,}13$)}, vượt SEEL ($-0{,}23$), SignNMFlow ($-0{,}30$) và MaDiS ($-0{,}83$), đứng nhì Body ($5{,}52$) và SiCLIP ($41{,}75$).\par}
+\end{frame}
+
+% --- Bảng Test 3: How2Sign ---
+\begin{frame}[t]{Kết quả Test: How2Sign (2.316 clip)}
+  \vspace*{-.14cm}
+  \centering\fontsize{6.8}{7.3}\selectfont
+  \renewcommand{\arraystretch}{0.92}
+  \setlength{\tabcolsep}{4.5pt}
+  \setlength{\aboverulesep}{.4pt}
+  \setlength{\belowrulesep}{.6pt}
+  \begin{tabular}{@{}p{4.35cm}p{2.95cm}rrr@{}}
+    \toprule
+    & & \multicolumn{2}{c}{\textbf{DTW-JPE} $\downarrow$} & \textbf{SiCLIP} $\uparrow$ \\
+    \cmidrule(lr){3-4}\cmidrule(lr){5-5}
+    \textbf{Phương pháp} & \textbf{Hội nghị / Nguồn} & \textbf{Body} & \textbf{Hands} & \textbf{R@1} \\
+    \midrule
+    Text2Mesh & 3DV 2022 & 15,50 & 32,97 & 9,30 \\
+    Progressive Transformers & ECCV 2020 & 14,74 & 30,17 & 9,88 \\
+    T2S-GPT & ACL 2024 & 12,65 & 18,44 & 12,58 \\
+    S-MotionGPT & NeurIPS 2023 & 12,41 & 13,74 & 12,77 \\
+    NSA & CVPR 2024 & 9,16 & 18,51 & 15,04 \\
+    MoMask++ & NeurIPS 2025 & 9,06 & 11,34 & 20,39 \\
+    SignFlow & ICMI 2025 & 7,98 & 10,52 & -- \\
+    SOKE (mBART)$^{\dagger}$ & ICCV 2025 & 7,75 & 10,08 & 16,12 \\
+    SOKE (Qwen3)$^{\dagger}$ & MaDiS 2026 & 7,18 & 10,09 & 18,48 \\
+    MDLM baseline & MaDiS 2026 & 7,02 & 10,16 & -- \\
+    SignNMFlow & Preprint 2026 & 6,76 & 9,72 & -- \\
+    SignNMFlow-M & Preprint 2026 & 6,74 & 9,77 & -- \\
+    MaDiS & Preprint 2026 & 6,59 & 9,45 & 34,27 \\
+    SignSparK$^{\ddagger}$ & SEEL 2026 & \secval{6,24} & 10,76 & 32,48 \\
+    \rowcolor{MyOrangeLight}\textbf{Ours} & \textbf{Đề xuất (6 bước)} & \textcolor{DeepOrange}{6,46} & \textcolor{DeepOrange}{\secval{8,93}} & \textcolor{DeepOrange}{\bestval{37,52}} \\
+    SEEL & Preprint 2026 & \bestval{5,62} & \bestval{8,88} & \secval{36,05} \\
+    \bottomrule
+  \end{tabular}
+  \par\vspace{.06cm}
+  {\fontsize{6.5}{7.4}\selectfont\color{Muted}%
+    Chuẩn SOKE: \textbf{tốt nhất}, \textit{thứ hai}. \textbf{Ours} đạt \textbf{SOTA SiCLIP R@1 ($37{,}52\%$)} vượt cả SEEL ($+1{,}47$ điểm) và MaDiS ($+3{,}25$ điểm), đứng nhì Hands ($8{,}93$, sát SEEL $8{,}88$).\par}
+\end{frame}
+
+% --------------------------------------------------------------------
+\subsection{Nghiên cứu loại trừ (Ablation Study)}
+\begin{frame}[t]{Nghiên cứu loại trừ (Ablation Study)}
+  \vspace*{-.16cm}
+  \centering
+  {\fontsize{6.1}{6.9}\selectfont
+  \setlength{\tabcolsep}{2.3pt}
+  \renewcommand{\arraystretch}{0.99}
+  \begin{tabular}{@{}llrrrrrr@{}}
+    \toprule
+    \textbf{Tập dữ liệu} & \textbf{Cấu hình (cùng độ dài clip)} & \textbf{Thân $\downarrow$} & \textbf{Tay $\downarrow$} & \textbf{Nhận ra $\uparrow$} & \textbf{Đúng dạng $\uparrow$} & \textbf{Biên độ R} & \textbf{BT MRR $\uparrow$} \\
+    \midrule
+    \multirow{4}{*}{\textbf{PHOENIX}}
+      & Nền rút gọn (không neo, không mẫu) & 4,734 & 6,248 & 27,2\% & 28,4\% & 0,809 & -- \\
+      & + Neo ký hiệu (\emph{Sign Anchor}) & 4,723 & 6,241 & 35,2\% & 33,7\% & \textbf{0,828} & -- \\
+      & \cellcolor{MyOrangeLight}\textbf{+ Mẫu \& Hiệu chỉnh (Đề xuất)} & \cellcolor{MyOrangeLight}\textbf{4,680} & \cellcolor{MyOrangeLight}\textbf{6,134} & \cellcolor{MyOrangeLight}\textcolor{DeepOrange}{\textbf{39,4\%}} & \cellcolor{MyOrangeLight}\textbf{34,0\%} & \cellcolor{MyOrangeLight}0,764 & \cellcolor{MyOrangeLight}-- \\
+      & \textit{Kiểm chứng: Tráo dãy ký hiệu (Shuffled)} & \textit{5,237} & \textit{7,088} & \textit{5,0\%} & -- & \textit{0,751} & -- \\
+    \midrule
+    \multirow{6}{*}{\textbf{CSL-Daily}}
+      & Nền rút gọn & 5,247 & 6,901 & 24,6\% & 38,3\% & 0,762 & -- \\
+      & + Neo ký hiệu & \textbf{5,231} & 6,815 & 35,5\% & 43,1\% & 0,786 & 0,988 \\
+      & + Mẫu chỉ làm điểm xuất phát & 5,258 & 6,822 & 35,4\% & -- & 0,789 & -- \\
+      & Chỉ trải mẫu, không mạng hiệu chỉnh & 5,491 & 7,298 & 42,5\% & 42,6\% & 0,662 & -- \\
+      & \cellcolor{MyOrangeLight}\textbf{+ Mẫu \& Hiệu chỉnh (Đề xuất)} & \cellcolor{MyOrangeLight}5,265 & \cellcolor{MyOrangeLight}\textbf{6,774} & \cellcolor{MyOrangeLight}\textcolor{DeepOrange}{\textbf{45,2\%}} & \cellcolor{MyOrangeLight}\textbf{45,4\%} & \cellcolor{MyOrangeLight}\textbf{0,801} & \cellcolor{MyOrangeLight}\textbf{0,996} \\
+      & \textit{Kiểm chứng: Tráo dãy / Dãy chuẩn (Oracle)} & \textit{6,356 / 4,693} & \textit{8,744 / 5,721} & \textit{1,9\% / 74,2\%} & -- & \textit{0,778 / 0,799} & \textit{0,396 / --} \\
+    \midrule
+    \multirow{4}{*}{\textbf{How2Sign}}
+      & Nền rút gọn & 6,356 & 9,058 & -- & -- & 0,862 & 0,563 \\
+      & + Neo ký hiệu & 6,373 & 8,952 & -- & -- & 0,874 & 0,546 \\
+      & \cellcolor{MyOrangeLight}\textbf{+ Mẫu \& Hiệu chỉnh (Đề xuất)} & \cellcolor{MyOrangeLight}\textbf{6,333} & \cellcolor{MyOrangeLight}\textbf{8,926} & \cellcolor{MyOrangeLight}-- & \cellcolor{MyOrangeLight}-- & \cellcolor{MyOrangeLight}\textbf{0,889} & \cellcolor{MyOrangeLight}\textcolor{DeepOrange}{\textbf{0,684}} \\
+      & \textit{Kiểm chứng: Tráo dãy ký hiệu (Shuffled)} & \textit{6,448} & \textit{9,266} & -- & -- & \textit{0,888} & \textit{0,509} \\
+    \bottomrule
+  \end{tabular}}
+  \par\vspace{.05cm}
+  \begin{block}{Vai trò của từng cột chỉ số trong bảng Ablation}
+    \fontsize{6.3}{7.4}\selectfont
+    \textbf{Thân / Tay (DTW-JPE $\downarrow$):} sai số vị trí khớp 3D tích lũy dọc đường ghép thời gian (giữ cùng độ dài để loại gian lận chiều dài).\enspace
+    \textbf{Nhận ra ($\uparrow$):} \% ký hiệu mà bộ nhận dạng gloss độc lập đọc đúng từ chuyển động (đo trực tiếp nội dung ký hiệu, người thật $\approx 70$--$72\%$).\enspace
+    \textbf{Đúng dạng ($\uparrow$):} \% đoạn ký hiệu gần bản thật của đúng ký hiệu hơn 20 ký hiệu nhiễu (đo độ sắc nét hình tay).\enspace
+    \textbf{Biên độ R:} tỷ lệ độ rộng chuyển động tay phải so với người thật (lý tưởng $\approx 1{,}0$; phát hiện \emph{Regression to Mean}).\enspace
+    \textbf{BT MRR ($\uparrow$):} thứ hạng nghịch đảo truy hồi câu dịch ngược trong nhóm 4--8 câu (đo ngữ nghĩa khi không có gloss như How2Sign).
+  \end{block}
+\end{frame}
+
+% --------------------------------------------------------------------
+\subsection{Đánh giá định tính (Qualitative)}
+\begin{frame}[t]{Minh họa định tính trên tập Test}
+  \vspace*{-.12cm}
+  \hint{So sánh khung hình trích từ các video 3D đã render trong \texttt{source/qualitative/} (3 mẫu Test tốt/bộ = 9 video MP4): mô hình giữ biên độ tự nhiên và bám sát hình dạng bàn tay Ground Truth.}
+  \vspace{.03cm}
+  \centering
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.47\textwidth}
+      \centering
+      \includegraphics[width=\textwidth]{source/qualitative/csl_best_strip.png}
+      \par\vspace{1pt}
+      {\scriptsize\color{Muted}\textbf{CSL-Daily:} ``Hôm nay tôi muốn ăn mì'' (\texttt{S000054\_P0008})}
+    \end{column}
+    \begin{column}{.47\textwidth}
+      \centering
+      \includegraphics[width=\textwidth]{source/qualitative/phoenix_best_strip.png}
+      \par\vspace{1pt}
+      {\scriptsize\color{Muted}\textbf{PHOENIX-2014T:} Dự báo thời tiết (\texttt{24May\_2010})}
+    \end{column}
+  \end{columns}
+  \par\vspace{.06cm}
+  \begin{block}{Tổng hợp video 3D Qualitative (\texttt{B3(1)/source/qualitative/})}
+    \fontsize{6.7}{7.8}\selectfont
+    Đã xuất \textbf{9 video MP4 3D SMPL-X song song} (\emph{Ground Truth} vs \emph{Đề xuất Residual}, 3 mẫu/bộ cho \textbf{PHOENIX-2014T}, \textbf{CSL-Daily} và \textbf{How2Sign}), tuyển chọn theo tiêu chí chuyển động chủ động (biên độ $\ge 0{,}75\times$) và độ khớp hình học cao trên tập Test.
+  \end{block}
+\end{frame}

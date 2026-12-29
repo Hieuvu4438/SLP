@@ -1,0 +1,26 @@
+% Section 2: Thí nghiệm Ablation sử dụng bộ mã hóa JEPA - AE - VAE (gộp 3 bộ dữ liệu vào 1 slide).
+\section{Ablation Encoder: JEPA -- AE -- VAE}
+
+\begin{frame}[t]{Ablation Encoder: JEPA -- AE -- VAE}
+  \vspace*{.22cm}
+  \centering
+  {\fontsize{7.6}{9.8}\selectfont
+  \setlength{\tabcolsep}{3.6pt}
+  \renewcommand{\arraystretch}{1.38}
+  \begin{tabular}{@{}l|ccc|ccc|ccc@{}}
+    \toprule
+    & \multicolumn{3}{c|}{\textbf{PHOENIX-2014T}} & \multicolumn{3}{c|}{\textbf{CSL-Daily}} & \multicolumn{3}{c}{\textbf{How2Sign}} \\
+    \cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}
+    \textbf{Chỉ số} & \textbf{JEPA} & \textbf{AE} & \textbf{VAE} & \textbf{JEPA} & \textbf{AE} & \textbf{VAE} & \textbf{JEPA} & \textbf{AE} & \textbf{VAE} \\
+    \midrule
+    \rowcolor{MyOrangeLight}
+    \textbf{Hand DTW-JPE $\downarrow$ (chính)} & 6,8673 & \textbf{6,8374} & 7,1857 & \textbf{7,6263} & 7,6423 & 7,9779 & 10,2124 & \textbf{10,0978} & 10,7227 \\
+    Body DTW-JPE $\downarrow$ & 5,1349 & \textbf{5,0964} & 5,5135 & 5,8091 & \textbf{5,7651} & 6,1992 & 7,0941 & \textbf{6,9424} & 7,7408 \\
+    Hand DTW-PA-JPE $\downarrow$ & \textbf{1,3432} & 1,3456 & 1,3929 & \textbf{1,3971} & 1,4031 & 1,4488 & 2,3287 & \textbf{2,2643} & 2,3553 \\
+    Body DTW-PA-JPE $\downarrow$ & 5,8058 & \textbf{5,7661} & 6,1258 & \textbf{6,5961} & 6,6128 & 6,9932 & 7,9789 & \textbf{7,8370} & 8,5019 \\
+    Body DTW-PA-JPE-UA $\downarrow$ & 4,5243 & \textbf{4,4919} & 4,8021 & 5,1593 & \textbf{5,1491} & 5,5307 & 6,3443 & \textbf{6,1962} & 6,7780 \\
+    \bottomrule
+  \end{tabular}}
+  \par\vspace{.45cm}
+  \hint{$\downarrow$ Càng thấp càng tốt; giá trị \textbf{in đậm} là tốt nhất trên từng bộ dữ liệu (tập phát triển, seed 0).}
+\end{frame}

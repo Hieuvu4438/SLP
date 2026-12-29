@@ -1,0 +1,83 @@
+% Section 5: Phân tích độ dài khung hình & sai lệch đánh giá DTW-JPE trên MaDiS.
+\section{Sai lệch độ dài khung hình ở MaDiS}
+
+\begin{frame}[t]{Thống kê số frame: MaDiS vs Ground Truth}
+  \vspace*{-.14cm}
+  \centering
+  \includegraphics[width=.84\textwidth]{source/madis_length_bias.pdf}
+  \par\vspace{.02cm}
+  {\fontsize{6.4}{7.3}\selectfont
+  \setlength{\tabcolsep}{3.2pt}
+  \renewcommand{\arraystretch}{1.08}
+  \begin{tabular}{@{}lrrrrrrrr@{}}
+    \toprule
+    \textbf{Tập dữ liệu (Dev)} & \textbf{Số clip} & \textbf{GT TB} & \textbf{MaDiS TB} & \textbf{Tỷ lệ MaDiS/GT} & \textbf{Lệch TB} & \textbf{Ngắn hơn GT} & \textbf{$< 0{,}8\times$ GT} & \textbf{$< 0{,}6\times$ GT} \\
+    \midrule
+    PHOENIX-2014T & 519 & 104,3 f & 103,2 f & 0,989$\times$ & $-$1,1 f & 44,3\% & 12,3\% & 1,0\% \\
+    \rowcolor{MyOrangeLight}
+    CSL-Daily & 1.077 & 120,8 f & 98,6 f & \textcolor{DeepOrange}{\textbf{0,816$\times$}} & $-$22,2 f & \textbf{69,2\%} & 41,6\% & 10,1\% \\
+    \rowcolor{MyOrangeLight}
+    How2Sign & 1.717 & 143,7 f & 91,2 f & \textcolor{DeepOrange}{\textbf{0,635$\times$}} & \textbf{$-$52,5 f} & \textbf{80,3\%} & \textbf{65,4\%} & \textbf{36,7\%} \\
+    \bottomrule
+  \end{tabular}}
+  \par\vspace{.06cm}
+  \begin{block}{Cơ chế sai lệch độ dài trên DTW-JPE cộng dồn}
+    \fontsize{6.9}{8.1}\selectfont
+    \textbf{DTW-JPE chuẩn SOKE/MaDiS cộng dồn sai số dọc đường ghép mà không chia độ dài đường đi} ($|\pi| \ge \max(T_{\text{pred}}, T_{\text{gt}})$). Việc MaDiS dừng \texttt{<EOS>} sớm làm ngắn đường ghép và lặp khung hình tĩnh: với câu $\ge 140$ frame, \textbf{99,1\%} clip CSL-Daily và \textbf{95,8\%} clip How2Sign bị sinh ngắn hơn GT.
+  \end{block}
+\end{frame}
+
+\begin{frame}[t]{Minh họa MaDiS dừng sớm (CSL-Daily)}
+  \vspace*{-.12cm}
+  \hint{Mẫu \textbf{CSL-Daily} (\texttt{S001164\_P0008\_T00}) chiếu trên cùng trục thời gian thật: Ground Truth ký liên tục \textbf{188 frames}, trong khi MaDiS dừng sớm tại \textbf{frame 72 (38\%)}, bỏ trống hơn 60\% nội dung câu.}
+  \vspace{.04cm}
+  \centering
+  \includegraphics[width=.80\textwidth]{source/madis_csl_strip_gt.png}\\[3pt]
+  \includegraphics[width=.80\textwidth]{source/madis_csl_strip_madis.png}
+\end{frame}
+
+\begin{frame}[t]{Minh họa MaDiS dừng sớm (How2Sign)}
+  \vspace*{-.12cm}
+  \hint{Mẫu \textbf{How2Sign} (\texttt{DKJtnSrjIro\_10-5}) chiếu trên cùng trục thời gian thật: Ground Truth ký suốt \textbf{180 frames}, trong khi MaDiS dừng tại \textbf{frame 64 (36\%)} --- phản ánh xu hướng trung bình \textbf{0,635$\times$} trên toàn tập.}
+  \vspace{.04cm}
+  \centering
+  \includegraphics[width=.80\textwidth]{source/madis_h2s_strip_gt.png}\\[3pt]
+  \includegraphics[width=.80\textwidth]{source/madis_h2s_strip_madis.png}
+\end{frame}
+
+\begin{frame}[t]{Kiểm chứng nhân quả: Cắt ngắn độ dài}
+  \vspace*{-.10cm}
+  \hint{Giữ nguyên hoàn toàn chuỗi chuyển động MaDiS, chỉ nội suy đổi độ dài khung hình và chấm lại DTW-JPE.}
+  \vspace{.05cm}
+  \centering
+  {\fontsize{6.5}{7.7}\selectfont
+  \setlength{\tabcolsep}{2.5pt}
+  \renewcommand{\arraystretch}{1.14}
+  \begin{tabular}{@{}llrrrrr@{}}
+    \toprule
+    \textbf{Tập dữ liệu} & \textbf{Thiết lập độ dài (cùng pose MaDiS)} & \textbf{Body $\downarrow$} & \textbf{Hand $\downarrow$} & \textbf{$\Delta$ Body} & \textbf{$\Delta$ Hand} & \textbf{Đường ghép $|\pi|$} \\
+    \midrule
+    \multirow{3}{*}{\textbf{How2Sign}}
+      & Kéo về đúng độ dài GT ($1{,}00\times$) & 7,225 & 10,647 & mốc & mốc & 147,9 \\
+      & \cellcolor{MyOrangeLight}\textbf{MaDiS gốc (sinh $0{,}635\times$ GT)} & \cellcolor{MyOrangeLight}\textbf{6,550} & \cellcolor{MyOrangeLight}\textbf{9,459} & \cellcolor{MyOrangeLight}\textcolor{DeepOrange}{\textbf{$-$0,675 ($-$9,3\%)}} & \cellcolor{MyOrangeLight}\textcolor{DeepOrange}{\textbf{$-$1,188 ($-$11,2\%)}} & \cellcolor{MyOrangeLight}145,7 \\
+      & Nén về $0{,}65\times$ GT & 6,525 & 9,453 & $-$0,700 & $-$1,194 & 144,8 \\
+    \midrule
+    \multirow{3}{*}{\textbf{CSL-Daily}}
+      & Kéo về đúng độ dài GT ($1{,}00\times$) & 6,077 & 8,097 & mốc & mốc & 138,1 \\
+      & \cellcolor{MyOrangeLight}\textbf{MaDiS gốc (sinh $0{,}816\times$ GT)} & \cellcolor{MyOrangeLight}\textbf{5,746} & \cellcolor{MyOrangeLight}\textbf{7,624} & \cellcolor{MyOrangeLight}\textcolor{DeepOrange}{\textbf{$-$0,331 ($-$5,4\%)}} & \cellcolor{MyOrangeLight}\textcolor{DeepOrange}{\textbf{$-$0,473 ($-$5,8\%)}} & \cellcolor{MyOrangeLight}132,5 \\
+      & Nén về $0{,}65\times$ GT & 5,299 & 7,052 & $-$0,778 & $-$1,045 & 124,1 \\
+    \midrule
+    \multirow{2}{*}{\textbf{PHOENIX-2014T}}
+      & MaDiS gốc (sinh $0{,}989\times$ GT) & 5,186 & 6,942 & mốc & mốc & 115,5 \\
+      & Nén về $0{,}65\times$ GT & \textbf{4,565} & \textbf{6,130} & \textcolor{DeepOrange}{\textbf{$-$0,621 ($-$12,0\%)}} & \textcolor{DeepOrange}{\textbf{$-$0,812 ($-$11,7\%)}} & 105,3 \\
+    \bottomrule
+  \end{tabular}}
+  \par\vspace{.10cm}
+  \begin{block}{Kết luận}
+    \fontsize{7.2}{8.6}\selectfont
+    \begin{itemize}\setlength{\itemsep}{.04cm}
+      \item Riêng việc sinh ngắn hơn GT giúp MaDiS \textbf{giảm ảo $0{,}68$ Body / $1{,}19$ Hand trên How2Sign} và \textbf{$0{,}33$ Body / $0{,}47$ Hand trên CSL-Daily} mà không cải thiện tư thế (ở đúng độ dài GT, MaDiS trên How2Sign là \textbf{7,225 / 10,647}, kém hơn cả SignRAE \textbf{7,094 / 10,212}).
+      \item Trên PHOENIX, chỉ nén cùng chuỗi pose về $0{,}65\times$ GT đã làm DTW-JPE giảm giả tạo \textbf{12\%} $\Rightarrow$ đánh giá công bằng bắt buộc báo cáo kèm tỷ lệ độ dài \texttt{Pred/GT} và sai số chuẩn hóa theo bước ghép.
+    \end{itemize}
+  \end{block}
+\end{frame}

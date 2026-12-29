@@ -1,0 +1,59 @@
+% Section 4: Hiện tượng Regression to Mean trên các mô hình Flow Matching.
+\section{Regression to Mean}
+
+\begin{frame}[t]{Regression to Mean trên Flow Matching}
+  \vspace*{-.12cm}
+  \hint{Tối ưu trực tiếp $L_2$/DTW dưới sự đa nghĩa text$\to$pose kéo đầu ra về tư thế trung bình mà vẫn đạt điểm rất cao.}
+  \vspace{.04cm}
+  \centering
+  {\fontsize{6.5}{7.6}\selectfont
+  \setlength{\tabcolsep}{2.8pt}
+  \renewcommand{\arraystretch}{1.12}
+  \begin{tabular}{@{}>{\raggedright\arraybackslash}p{4.85cm}lrrrrr@{}}
+    \toprule
+    \textbf{Mô hình / Cấu hình} & \textbf{Tập đánh giá} & \textbf{Body $\downarrow$} & \textbf{Hand $\downarrow$} & \textbf{Biên độ cổ tay} & \textbf{Tốc độ B/H} & \textbf{R@1 $\uparrow$} \\
+    \midrule
+    \textit{Tư thế trung bình đứng yên (0 chuyển động)} & PHOENIX dev & 5,533 & 7,943 & 0,00$\times$ & 0,00 / 0,00$\times$ & -- \\
+    Flow gốc (A4, 5 bước Euler) & PHOENIX dev & 5,338 & 6,998 & -- & 0,77 / 0,81$\times$ & 66,9\% \\
+    Trung bình 4 mẫu Flow (mean latent) & PHOENIX dev & 4,824 & 6,656 & -- & \textcolor{DeepOrange}{\textbf{0,46 / 0,48$\times$}} & -- \\
+    \rowcolor{MyOrangeLight}
+    Nhánh quỹ đạo khung riêng (không residual) & PHOENIX dev & \textbf{4,624} & 7,004 & -- & \textcolor{DeepOrange}{\textbf{0,18 / 0,16$\times$}} & -- \\
+    \midrule
+    \rowcolor{MyOrangeLight}
+    UniPropFlow chuẩn (Flow Matching) & PHOENIX test & \textbf{4,501} & \textbf{5,994} & \textcolor{DeepOrange}{\textbf{0,67$\times$}} & 0,90 / 0,78$\times$ & \textbf{72,4\%} \\
+    UniPropFlow khôi phục biên độ & PHOENIX test & 4,663 & 6,008 & 0,97$\times$ & 0,97 / 0,76$\times$ & 71,8\% \\
+    \midrule
+    \rowcolor{MyOrangeLight}
+    \textit{Tư thế trung bình đứng yên (0 chuyển động)} & How2Sign dev & \textbf{5,954} & 10,085 & \textcolor{DeepOrange}{\textbf{0,00$\times$}} & \textcolor{DeepOrange}{\textbf{0,00 / 0,00$\times$}} & -- \\
+    \rowcolor{MyOrangeLight}
+    UniPropFlow chuẩn (Flow Matching) & How2Sign test & 6,056 & 9,027 & \textcolor{DeepOrange}{\textbf{0,41$\times$}} & 0,96 / 0,84$\times$ & \textbf{38,3\%} \\
+    UniPropFlow khôi phục biên độ & How2Sign test & 6,393 & \textbf{8,995} & 1,21$\times$ & 1,02 / 0,84$\times$ & 35,8\% \\
+    \bottomrule
+  \end{tabular}}
+  \par\vspace{.10cm}
+  \begin{block}{Nhận xét then chốt}
+    \fontsize{7.2}{8.6}\selectfont
+    \begin{itemize}\setlength{\itemsep}{.04cm}
+      \item Trên \textbf{How2Sign}, chỉ đứng yên ở \textbf{tư thế trung bình bất động} đã đạt Body \textbf{5,954} --- tốt hơn cả MaDiS (6,550), SignRAE (7,094) lẫn UniPropFlow (6,056); nén biên độ cổ tay còn \textbf{0,41$\times$} (How2Sign) hoặc \textbf{0,67$\times$} (PHOENIX) đã cho điểm DTW-JPE và R@1 rất cao.
+      \item Khi khôi phục biên độ về gần người thật ($\approx 1{,}0\times$), \textbf{DTW-JPE thân xấu đi} ($+0{,}162$ PHOENIX; $+0{,}337$ How2Sign) $\Rightarrow$ mô hình hiện tại chỉ cần tối ưu đưa cơ thể về trạng thái trung bình là đã đạt điểm cao trên benchmark.
+    \end{itemize}
+  \end{block}
+\end{frame}
+
+\begin{frame}[t]{Minh họa Regression to Mean (How2Sign)}
+  \vspace*{-.12cm}
+  \hint{Mẫu \textbf{How2Sign} (\texttt{-d5dN54tH2E\_14-1}): Ground Truth cử động biên độ lớn; Flow Matching giữ hai tay co cụm quanh vùng ngực trung bình (biên độ cổ tay \textbf{0,14$\times$}) nhưng vẫn đạt điểm \textbf{Body 6,37 / Hand 8,49}.}
+  \vspace{.04cm}
+  \centering
+  \includegraphics[width=.67\textwidth]{source/rtm_h2s_strip_gt.png}\\[3pt]
+  \includegraphics[width=.67\textwidth]{source/rtm_h2s_strip_flow.png}
+\end{frame}
+
+\begin{frame}[t]{Minh họa Regression to Mean (PHOENIX)}
+  \vspace*{-.12cm}
+  \hint{Mẫu \textbf{PHOENIX-2014T} (\texttt{28Nov\_2011\_tagesschau}): Flow Matching nén biên độ cổ tay xuống \textbf{0,46$\times$} quanh trục giữa thân nhưng vẫn đạt \textbf{Body 4,94 / Hand 6,88} --- thắng cả bản khôi phục biên độ (\textbf{5,48 / 6,99}).}
+  \vspace{.04cm}
+  \centering
+  \includegraphics[width=.67\textwidth]{source/rtm_phx_strip_gt.png}\\[3pt]
+  \includegraphics[width=.67\textwidth]{source/rtm_phx_strip_flow.png}
+\end{frame}

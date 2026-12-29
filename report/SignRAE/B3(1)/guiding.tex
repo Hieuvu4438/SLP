@@ -1,0 +1,125 @@
+% Section 3: Thực nghiệm Guiding Encoder (học từ REPA, REPA-E, VA-VAE).
+\section{Guiding Encoder}
+
+\begin{frame}[t]{Guiding Encoder: Ý tưởng \& Kiến trúc}
+  \vspace*{-.06cm}
+  \lead{Dùng bộ mã hóa nền đóng băng để định hướng cấu trúc không gian tiềm ẩn của VAE.}
+  \begin{itemize}\setlength{\itemsep}{.06cm}\fontsize{7.8}{9.4}\selectfont
+    \item \textbf{REPA} {\scriptsize(ICLR 2025)}: căn chỉnh biểu diễn trung gian với đặc trưng của một bộ mã hóa nền đóng băng giúp mô hình sinh học cấu trúc ngữ nghĩa nhanh và ổn định hơn.
+    \item \textbf{VA-VAE} {\scriptsize(CVPR 2025)}: đưa mất mát căn chỉnh (\emph{Vision Foundation Alignment}) trực tiếp vào lúc huấn luyện \textbf{VAE}, tách biệt với giai đoạn Flow Matching phía sau.
+    \item \textbf{REPA-E} {\scriptsize(ICCV 2025)}: cho thấy gradient căn chỉnh chảy vào VAE định hình không gian tiềm ẩn thân thiện với bộ sinh hơn khi được cân bằng hợp lý với mục tiêu tái tạo.
+  \end{itemize}
+  \par\vspace{.22cm}
+  \centering
+  \begin{tikzpicture}[stagebox/.append style={minimum height=.78cm,font=\scriptsize}]
+    \node[stagebox,text width=1.9cm] (clip) at (0,0) {Chuỗi pose gốc\\133 kênh/frame};
+    \node[stagebox,text width=3.1cm] (guide) at (3.65,0.92) {\textbf{Bộ dẫn hướng đóng băng}\\{\tiny (SignJEPA hoặc ngẫu nhiên)}};
+    \node[stagebox,text width=2.85cm] (feat) at (7.55,0.92) {Đặc trưng mục tiêu $f_t$\\{\tiny LN(tổng 4 tầng cuối), 768D}};
+    \node[orangebox,text width=2.8cm] (enc) at (3.65,-0.92) {\textbf{Encoder VAE}\\{\tiny đang huấn luyện}};
+    \node[orangebox,text width=2.6cm] (z) at (7.55,-0.92) {\textbf{Trung bình $z_t$}\\{\tiny latent 64D / frame}};
+    \node[orangebox,text width=1.9cm] (dec) at (10.7,-0.92) {\textbf{Decoder}\\{\tiny dựng pose}};
+    \node[orangebox,text width=3.05cm] (align) at (11.2,0.92) {\textbf{Mất mát căn chỉnh}\\{\tiny so $W z_t$ với $f_t$ (chỉ lúc train)}};
+    \draw[stagearrow] (clip.north east) |- (guide.west);
+    \draw[stagearrow] (clip.south east) |- (enc.west);
+    \motionflowarrow{guide}{feat}
+    \motionflowarrow{feat}{align}
+    \motionflowarrow{enc}{z}
+    \motionflowarrow{z}{dec}
+    \draw[stagearrow] (z.north east) -- node[right,tensor,xshift=1pt]{chiếu $W$\\$64\to768$} (align.south west);
+  \end{tikzpicture}
+  \par\vspace{.16cm}
+  \hint{Sau khi huấn luyện xong VAE: bộ dẫn hướng và phép chiếu $W$ bị loại bỏ hoàn toàn; giai đoạn Flow Matching và suy luận nạp VAE dẫn hướng hệt như một VAE tiêu chuẩn.}
+\end{frame}
+
+\begin{frame}[t]{Guiding Encoder: Kỹ thuật dẫn hướng}
+  \vspace*{-.06cm}
+  \lead{Căn chỉnh góc theo khung hình, bảo toàn tương đồng nội clip và cân bằng gradient tự động.}
+  \vspace{.02cm}
+  \setlength{\abovedisplayskip}{3pt}
+  \setlength{\belowdisplayskip}{3pt}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.53\textwidth}
+      \tier{1. Hai mất mát căn chỉnh (theo VA-VAE)}
+      \begin{itemize}\setlength{\itemsep}{.06cm}\fontsize{7.7}{9.2}\selectfont
+        \item Chiếu trung bình hậu nghiệm $z_t \in \mathbb{R}^{64}$ sang không gian dẫn hướng: $p_t = \frac{W z_t}{\|W z_t\|}$ và $\hat{f}_t = \frac{f_t}{\|f_t\|}$.
+        \item \textbf{Căn chỉnh góc từng khung hình} (Marginal Cosine):
+              \[\mathcal{L}_{\mathrm{mcos}} = \frac{1}{|\mathcal{V}|}\sum_{t \in \mathcal{V}} \operatorname{ReLU}\!\big(1 - m_1 - \langle p_t, \hat{f}_t\rangle\big)\]
+        \item \textbf{Bảo toàn ma trận tương đồng nội clip} (MDMS):
+              \[\mathcal{L}_{\mathrm{mdms}} = \mathbb{E}_{\text{clip}}\!\Big[\operatorname{ReLU}\!\big(|\langle p_i, p_j\rangle - \langle \hat{f}_i, \hat{f}_j\rangle| - m_2\big)\Big]\]
+        \item \textbf{Hàm mục tiêu tổng của VAE:}
+              \[\mathcal{L} = \mathcal{L}_{\mathrm{rec}} + 10^{-4}\mathcal{L}_{\mathrm{KL}} + 0{,}1\,\lambda_{\mathrm{adapt}}\big(\mathcal{L}_{\mathrm{mcos}} + \mathcal{L}_{\mathrm{mdms}}\big)\]
+      \end{itemize}
+    \end{column}
+    \begin{column}{.44\textwidth}
+      \tier{2. Cân bằng gradient \& thiết lập đối chứng}
+      \begin{itemize}\setlength{\itemsep}{.08cm}\fontsize{7.7}{9.2}\selectfont
+        \item \textbf{Trọng số thích nghi $\lambda_{\mathrm{adapt}}$:}
+              \[\lambda_{\mathrm{adapt}} = \mathrm{sg}\!\left(\frac{\|\nabla_{\theta}\mathcal{L}_{\mathrm{rec}}\|}{\|\nabla_{\theta}\mathcal{L}_{\mathrm{vf}}\| + 10^{-4}}\right)\]
+              với $\mathcal{L}_{\mathrm{vf}} = \mathcal{L}_{\mathrm{mcos}} + \mathcal{L}_{\mathrm{mdms}}$, tính tại lớp đầu ra bộ nén ($\theta$), giúp tín hiệu dẫn hướng không lấn át mục tiêu tái tạo pose.
+        \item \textbf{Đặt biên $m_1 = m_2 = 0$:} biên gốc cho ảnh ($0{,}5 / 0{,}25$) bão hòa sớm trên pose ($\mathcal{L}_{\mathrm{vf}} \approx 10^{-5}$ sau 6k bước, mất gradient); biên $0$ giữ tín hiệu học liên tục.
+        \item \textbf{Đối chứng ngẫu nhiên:} huấn luyện thêm nhánh dẫn hướng bởi \emph{encoder ngẫu nhiên đóng băng} cùng kiến trúc để tách hiệu ứng tri thức SignJEPA khỏi hiệu ứng điều chuẩn hình học.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[t]{Guiding Encoder: Kết quả thực nghiệm}
+  \vspace*{-.08cm}
+  \hint{Đánh giá bộ sinh Flow Matching trên tập phát triển (cùng công thức chuẩn, seed 0; $\downarrow$ càng thấp càng tốt).}
+  \vspace{.10cm}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{.485\textwidth}
+      \centering
+      \tier{PHOENIX-2014T (519 clip dev)}
+      \par\vspace{.08cm}
+      {\fontsize{6.8}{8.2}\selectfont
+      \setlength{\tabcolsep}{2.4pt}
+      \renewcommand{\arraystretch}{1.20}
+      \begin{tabular}{@{}>{\raggedright\arraybackslash}p{3.25cm}rrrr@{}}
+        \toprule
+        & \multicolumn{2}{c}{\textbf{DTW-JPE $\downarrow$}} & \multicolumn{2}{c}{\textbf{DTW-PA $\downarrow$}} \\
+        \cmidrule(lr){2-3}\cmidrule(lr){4-5}
+        \textbf{Mô hình} & \textbf{Thân} & \textbf{Tay} & \textbf{Thân} & \textbf{Tay} \\
+        \midrule
+        AE thuần & \textbf{5,096} & \textbf{6,837} & \textbf{5,766} & 1,346 \\
+        SignRAE & 5,135 & 6,867 & 5,806 & \textbf{1,343} \\
+        VAE dẫn hướng (ngẫu nhiên) & 5,262 & 6,932 & 5,905 & 1,352 \\
+        \rowcolor{MyOrangeLight}
+        VAE dẫn hướng (SignJEPA) & 5,323 & 6,951 & 5,926 & 1,350 \\
+        VAE thuần & 5,514 & 7,186 & 6,126 & 1,393 \\
+        \bottomrule
+      \end{tabular}}
+    \end{column}
+    \hfill
+    \begin{column}{.485\textwidth}
+      \centering
+      \tier{How2Sign (1.716 clip dev)}
+      \par\vspace{.08cm}
+      {\fontsize{6.8}{8.2}\selectfont
+      \setlength{\tabcolsep}{2.4pt}
+      \renewcommand{\arraystretch}{1.20}
+      \begin{tabular}{@{}>{\raggedright\arraybackslash}p{3.25cm}rrrr@{}}
+        \toprule
+        & \multicolumn{2}{c}{\textbf{DTW-JPE $\downarrow$}} & \multicolumn{2}{c}{\textbf{DTW-PA $\downarrow$}} \\
+        \cmidrule(lr){2-3}\cmidrule(lr){4-5}
+        \textbf{Mô hình} & \textbf{Thân} & \textbf{Tay} & \textbf{Thân} & \textbf{Tay} \\
+        \midrule
+        AE thuần & \textbf{6,942} & \textbf{10,098} & \textbf{7,837} & 2,264 \\
+        SignRAE & 7,094 & 10,212 & 7,979 & 2,329 \\
+        VAE dẫn hướng (ngẫu nhiên) & 6,958 & 10,278 & 7,873 & \textbf{2,263} \\
+        \rowcolor{MyOrangeLight}
+        VAE dẫn hướng (SignJEPA) & 7,690 & 10,443 & 8,465 & 2,312 \\
+        VAE thuần & 7,741 & 10,723 & 8,502 & 2,355 \\
+        \bottomrule
+      \end{tabular}}
+    \end{column}
+  \end{columns}
+  \par\vspace{.18cm}
+  \begin{block}{Kết luận}
+    \fontsize{7.4}{8.8}\selectfont
+    \begin{itemize}\setlength{\itemsep}{.05cm}
+      \item Cả hai nhánh dẫn hướng đều cải thiện so với \textbf{VAE thuần}, nhưng \textbf{VAE dẫn hướng bởi SignJEPA} vẫn kém hơn \textbf{AE thuần}, \textbf{SignRAE} và cả đối chứng \textbf{VAE dẫn hướng bởi encoder ngẫu nhiên} trên cả hai bộ dữ liệu.
+      \item \textbf{Chưa thể kết luận} rằng dẫn hướng VAE bằng SignJEPA có giúp ích hay không: chưa tách bạch được liệu nguyên nhân đến từ \textbf{quy mô dữ liệu huấn luyện còn ít} (chưa đủ để SignJEPA tạo đặc trưng nền mạnh) hay do \textbf{bản thân SignJEPA / cơ chế căn chỉnh} không thể dẫn hướng hiệu quả cho VAE.
+    \end{itemize}
+  \end{block}
+\end{frame}
