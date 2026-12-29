@@ -5,6 +5,8 @@ Every network keeps its own state y (its own start and noise) and its own condit
 step towards, and what the 3D feedback shows to all.
   loop   the mean at every step
   last   every network goes its own way, the mean of the final latents
+  wloop, wlast   the same, but every network keeps its own time: what the others say is first laid on its time line (alignment of the 3D states of
+         the estimates, tokens of 4 frames), so a disagreement about WHEN is no disagreement about WHAT
 usage: together.py <corpus> <A> <B>[,<C>...] [modes=A,B,last,loop] [first=<n>] [save=<tag>]       names of outputs/caf_improve/ckpt/<corpus>, or v23
 """
 import json
@@ -14,6 +16,7 @@ import time
 import kit
 import numpy as np
 import torch
+from blend import lay
 from fast import body_hands, pairs
 from gpu_points import joints
 from kin import load
@@ -47,6 +50,32 @@ def network(n):
     net.load_v23(torch.load(f"outputs/chereme_anchor_flow/v23/bundles/caf_sign_v23_{c}.pt", map_location="cpu", weights_only=False)["llm"])
     g.net, g.planned, g.residual, g.spread, g.share = net, False, False, 1.0, []
     return g
+
+
+def laid(b_a, b_b, x_b, n):
+    """x_b on the tokens of a, given the 3D states of both estimates"""
+    out, i, j = torch.zeros_like(x_b), b_a.float().cpu().numpy(), b_b.float().cpu().numpy()
+    for u, k in enumerate(n.tolist()):
+        lo, hi = lay(i[u, :k].reshape(k, -1, 3), j[u, :k].reshape(k, -1, 3))
+        c = torch.cat((torch.zeros_like(x_b[u, :1]), x_b[u, :k].float().cumsum(0).to(x_b.dtype)))
+        lo, hi = torch.as_tensor(lo, device=c.device), torch.as_tensor(hi, device=c.device)
+        out[u, :k] = (c[hi + 1] - c[lo]) / (hi - lo + 1)[:, None]
+    return out
+
+
+def agree(X, n, tm, warp):
+    """what every network goes on with: the mean of all estimates, on its own time line"""
+    X = {q: v.float() for q, v in X.items()}
+    if not warp or len(X) == 1:
+        y = sum(X.values()) / len(X)
+        return {q: y for q in X}
+    b = {q: spread3(g0.feel(v, tm)) for q, v in X.items()}
+    return {q: (v + sum(laid(b[q], b[r], X[r], n) for r in X if r != q)) / len(X) for q, v in X.items()}
+
+
+def spread3(b):
+    """3D states as points [B,M,k*3] with zeros where the size is no multiple of 3"""
+    return torch.nn.functional.pad(b.float(), (0, -b.shape[-1] % 3))
 
 
 G = {n: network(n) for n in [A, *others]}
@@ -84,17 +113,18 @@ def make(names, mode, batch=32):
         w = tm.float()[..., None]
         with torch.autocast("cuda", torch.bfloat16):
             K = {q: conditions(G[q], ids, n, tm, text, mask, lg) for q in names}
-            if mode == "last":
-                y = sum(G[q].net.rollout(text, mask, lg, tm, K[q][2], K[q][0], G[q].feel, base=K[q][1]) for q in names) / len(names)
+            if mode in ("last", "wlast"):
+                y = agree({q: G[q].net.rollout(text, mask, lg, tm, K[q][2], K[q][0], G[q].feel, base=K[q][1]) for q in names}, n, tm, mode[0] == "w")[names[0]]
             else:
                 plan = torch.tensor(STAGGERED_SCHEDULE_6, device=g0.dev)[:, token_scale_ids(tm.shape[1], g0.dev).expand(len(tm), -1)]
-                Y, body = {q: K[q][2] * w for q in names}, None
+                Y, body = {q: K[q][2] * w for q in names}, {q: None for q in names}
                 for k in range(len(plan) - 1):
                     t, u = plan[k], plan[k + 1]
-                    y = sum(G[q].net.flow(text, mask, lg, Y[q], t, tm, K[q][0], body, None, None, K[q][1]) for q in names) / len(names)
+                    X = agree({q: G[q].net.flow(text, mask, lg, Y[q], t, tm, K[q][0], body[q], None, None, K[q][1]) for q in names}, n, tm, mode[0] == "w")
+                    y = X[names[0]]
                     if k < len(plan) - 2:
-                        body = g0.feel(y, tm)
-                        Y = {q: (v + (u - t)[..., None] * (y - v) / (1 - t).clamp_min(1e-4)[..., None]) * w for q, v in Y.items()}
+                        body = {q: g0.feel(X[q], tm) for q in names}
+                        Y = {q: (v + (u - t)[..., None] * (X[q] - v) / (1 - t).clamp_min(1e-4)[..., None]) * w for q, v in Y.items()}
             x = g0.codec.decode(g0.scale.inverse(y * w, tm), tm, g0.fk).pose_133.float().cpu().numpy()
         out += [q[:4 * k].copy() for q, k in zip(x, n.tolist())]
     return out
@@ -111,6 +141,8 @@ for q in others:
     runs[f"{q} alone"] = ([q], "loop")
     runs[f"{q} last"] = ([A, q], "last")
     runs[f"{q} loop"] = ([A, q], "loop")
+    runs[f"{q} wlast"] = ([A, q], "wlast")
+    runs[f"{q} wloop"] = ([A, q], "wloop")
 if len(others) > 1:
     runs["all last"], runs["all loop"] = ([A, *others], "last"), ([A, *others], "loop")
 base, t0 = None, time.time()
