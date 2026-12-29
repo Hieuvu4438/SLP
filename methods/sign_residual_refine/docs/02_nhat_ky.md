@@ -530,14 +530,14 @@ Trên How2Sign mức nhịp giả đổi gấp ba giữa hai hạt mà DTW khôn
 **Quyết định.** Đạt cả ba bộ: bỏ lịch so le, phiếu 7 chạy bằng cấu hình mới. Hết nhịp nhưng trượt DTW hay nội dung ở một bộ: không dùng, ghi thành hạn chế. Nhịp còn: cách (b) đúng, tìm nguồn khác trước khi sửa tiếp.
 **Dự đoán.** Nhịp về dưới 0,3 %; DTW đổi trong nhiễu; phần lợi nhìn thấy là ngón tay thôi xoè đều.
 
-**Phiếu 8, How2Sign hạt 1 (29/12, 15 giờ 16).** `outputs/runs/t8_even/sign_residual_refine/seed1_20261229-134822-571211`. So với gói cùng hạt (`t5_told_s1`):
+**Phiếu 8, How2Sign hạt 1 (29/12, 15 giờ 15).** `outputs/runs/t8_even/sign_residual_refine/seed1_20261229-134822-571211`. So với gói cùng hạt (`t5_told_s1`):
 
 | How2Sign hạt 1 | Body / Hand | Độ dài | MRR | FGD | Ngón rõ % | Bàn tay, đúng câu / câu khác | Nhịp 16 khung: cánh tay / lòng bàn tay / ngón, % |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | gói, lịch so le | 6,463 / 9,151 | 0,999 | 0,865 | 114 / 107 | 33,0 | 0,910 | 2,4 / 2,9 / 5,3 |
 | gói, một đồng hồ | 6,398 / 9,167 | 0,993 | 0,861 | 118 / 110 | 33,2 | 0,911 | **0,1 / 0,2 / 0,8** |
 
-- Ở cùng độ dài: Body −0,049 [−0,083; −0,017], Hand +0,035 [0,007; 0,063]. Nội dung và FGD (+3 %) trong mức cho phép. Cử động trong ký hiệu: cổ tay 0,860 → 0,879, ngón 0,967 → 0,947.
+- Ở cùng độ dài: Body −0,049 [−0,083; −0,017], Hand +0,035 [0,007; 0,063]. BLEU-4 so với Residual +2,95 [2,55; 3,38], gói cũ +3,16, tức −0,21; FGD +3 %; cả hai trong mức cho phép. Cử động trong ký hiệu: cổ tay 0,860 → 0,879, ngón 0,967 → 0,947.
 - **Ngón tay 0,8 % không đạt ngưỡng 0,5 % đã viết.** Tìm nguồn trước khi kết luận (`audit/beat.py`, 600 clip, ngón tay; chu kỳ 13 và 19 là mức nhiễu):
 
 | Phần cử động theo lưới, % | 16 khung | 8 khung | 4 khung (một token) | 13 | 19 |
