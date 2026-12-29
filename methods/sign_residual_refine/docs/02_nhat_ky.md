@@ -414,3 +414,33 @@ Gói này cải thiện nội dung và FGD. Nó **không** cải thiện DTW-JPE
 - Nhánh được chọn phải có Body và Hand ≤ +0,05 trên PHOENIX và nội dung ≥ +2 điểm; nếu không thì quay về gói.
 - Sau đó mới chạy đủ ba hạt cho bản được chọn.
 
+**Phiếu 4, CSL hạt 1 (29/12, 10 giờ 01).** `outputs/runs/t4_residual/sign_residual_refine/seed1_20261229-092723-895801`: 5,373 / 6,903, nội dung 45,2 / 45,4, FGD 47 / 39, độ dài 1,008. So với hạt 0: +0,018 [−0,006; 0,044], +0,025 [−0,006; 0,057], nội dung +0,0. Nhiễu hạt trên CSL khoảng 0,02, nên giá Hand +0,07 của gói ở cùng độ dài lớn hơn nhiễu này.
+
+## Thước độc lập: có gần clip của đúng câu mình không? (29/12, 10 giờ 11, chẩn đoán CPU)
+
+**Vì sao cần.** Lợi của gói tới nay do bộ đọc học từ chữ và FGD báo. [Hong & Košecká, 2606.01643](https://arxiv.org/abs/2606.01643) chỉ ra BLEU dịch ngược và FID trên How2Sign có thể tăng trong khi bộ sinh lờ câu văn, và không có bản nào trong 14 bản How2Sign của họ đạt mức tham chiếu người thật.
+**Thước.** `audit/faithful.py`, theo phụ lục G của bài: đưa mọi clip về 100 khung, ghép DTW trên khớp 3D, lấy khoảng cách tới clip thật của *đúng câu* chia cho khoảng cách tới clip thật của câu khác. 1 = câu văn không có tác dụng. Không có mạng nào học từ chữ, và độ dài clip không giúp được. Khác bài gốc: 6 câu khác cho mỗi clip và toàn bộ validation thay vì 40 câu test; bàn tay tính thêm riêng, từ cổ tay. Người thật: hai clip train cùng câu, khác người ký (CSL) hoặc khác video (How2Sign, ≥ 5 từ, chỉ 41 cặp; PHOENIX 42 cặp, có thể cùng người ký).
+
+| Bàn tay: tỷ số, và % lần gần đúng câu hơn câu khác | PHOENIX | CSL-Daily | How2Sign |
+|---|---:|---:|---:|
+| Đứng yên ở tư thế trung bình | 1,003 · 49,0 | 1,002 · 49,7 | 1,001 · 49,5 |
+| SignNMFlow (bản ta tái hiện) | 0,841 · 76,1 | 0,734 · 88,7 | 0,971 · 54,9 |
+| MaDiS (đầu ra tác giả phát hành) | 0,863 · 72,1 | 0,818 · 79,3 | 0,964 · 56,4 |
+| V23 | 0,815 · 80,1 | 0,726 · 90,2 | 0,951 · 57,7 |
+| Residual | 0,807 · 80,4 (hạt 1) | 0,700 · 91,5 | 0,938 · 60,3 |
+| Gói, `signed` | 0,806 · 81,7 (hạt 1) | 0,698 · 91,4 | **0,914 · 64,2** (hạt 1), **0,913 · 64,9** (hạt 0) |
+| Hai người thật cùng câu | 0,835 · 71,4 | 0,607 · 98,0 | 0,882 · 65,0 |
+
+Gói trừ Residual cùng hạt: How2Sign hạt 1 bàn tay −0,027 [−0,033; −0,022], cả thân −0,016 [−0,023; −0,009]. PHOENIX hạt 1 −0,001 [−0,008; 0,007] và +0,007 [−0,003; 0,017]. CSL hạt 0 −0,002 [−0,006; 0,002] và −0,008 [−0,013; −0,003]. Mức thường gặp trên How2Sign: −0,004 [−0,010; 0,001], tức không thêm.
+Log: `outputs/residual/logs/faithful_*.log`.
+
+**Đọc.**
+- **How2Sign: lợi nội dung là thật**, có nhân chứng hình học không học từ chữ, lặp lại ở hai hạt, và chỉ có khi hỏi `signed`. Điều này cũng giải được chỗ tưởng mâu thuẫn: Hand DTW-JPE tăng vì tay duỗi rõ và đi xa hơn nên khoảng cách tới *mọi* clip đều tăng, nhưng tới clip đúng câu thì tăng ít hơn.
+- **PHOENIX: thước này không xác nhận** +4,5 điểm của hai bộ đọc, giống như mắt nhìn. Lợi ở PHOENIX vì vậy là *chưa chắc*.
+- **CSL: ngang** ở bàn tay.
+- Residual và gói đều hơn MaDiS và SignNMFlow tái hiện ở cả ba bộ, khoảng tin cậy của mọi hiệu không chứa 0.
+
+**Giới hạn.** Chuyển động nhỏ và mờ được lợi trên thước này: trung bình của các cách ký đúng có thể thấp hơn cả người thật, như PHOENIX cho thấy. MaDiS và SignNMFlow có biên độ gần người thật hơn ta, nên một phần khoảng cách với họ có thể do vậy. Phép so gói với Residual không bị điều này, vì gói rõ và rộng hơn mà vẫn thấp hơn. Tham chiếu người thật của How2Sign và PHOENIX chỉ có khoảng 40 cặp, khoảng tin cậy rộng.
+
+**Dùng cho phiếu 6 (ghi lúc 10 giờ 15, `t6_writes` đang train, chưa có số).** Báo thêm phần lợi trên thước này (gói: −0,027 ở bàn tay How2Sign) như nhân chứng. Quy tắc quyết định đã viết không đổi.
+
