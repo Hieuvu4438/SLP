@@ -590,3 +590,5 @@ Ba lần xem mù đều thấy thiếu tầm vươn, nên đo riêng. *Cao*: c�
 - Khi có vươn cao, ứng viên vươn đúng câu hơn: tỉ số đúng trên sai 3,4 so với 1,7 của SignNMFlow và 2,0 của MaDiS trên How2Sign; 2,5 so với 2,5 và 1,7 trên PHOENIX.
 - Không mở phép thử mới từ đây: khuếch đại, loss biên độ và mạng phê bình đã bị loại vì đổi lấy DTW. Phải viết vào mục hạn chế của bài.
 
+**Phiếu 7, Residual PHOENIX hạt 2 (29/12, 19 giờ 58).** `outputs/runs/t4_residual/sign_residual_refine/seed2_20261229-180957-765580`: 4,703 / 6,207, nội dung 38,2 / 38,6, FGD 140 / 115, độ dài 1,007. So với hạt 0: +0,043 [0,007; 0,080], +0,099 [0,050; 0,148]. Vậy hạt 0, tức bản đã báo cáo, là hạt **tốt nhất trong ba** trên PHOENIX; trung bình ba hạt là 4,696 ± 0,033 / 6,179 ± 0,062. Số test 4,450 / 5,785 của báo cáo cũng là hạt 0, nên khi viết bài phải thay bằng trung bình nhiều hạt. Nhịp giả của hạt này 2,4 / 3,2 / 2,9 %, cao hơn hai hạt kia: PHOENIX cũng không miễn nhiễm.
+
