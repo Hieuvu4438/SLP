@@ -1,0 +1,65 @@
+reproduce_baselines soke_repro -> soke_repro (sgnify/val, hands=hands3, hamer=none): 2 clips
+/home/haipd/SLP/methods/pseudo_gt/src/baselines/reproduce_baselines.py:116: UserWarning: Creating a tensor from a list of numpy.ndarrays is extremely slow. Please consider converting the list to a single numpy.ndarray with numpy.array() before converting to a tensor. (Triggered internally at /pytorch/torch/csrc/utils/tensor_new.cpp:253.)
+  betas=torch.tensor([betas[:10]], dtype=torch.float32), global_orient=z(3), body_pose=z(63),
+  2/2 clips | 0.49 clips/s
+Done 2 clips for soke_repro in 4.1s
+soke_repro Ablehnen fields 7 max absolute diff 0.0
+soke_repro Arzt fields 7 max absolute diff 0.0
+reproduce_baselines soke_repro -> soke_repro_blur (sgnify/val, hands=hands1_blur, hamer=none): 2 clips
+  2/2 clips | 0.45 clips/s
+Done 2 clips for soke_repro_blur in 4.5s
+soke_repro_blur Ablehnen fields 7 max absolute diff 0.0
+soke_repro_blur Arzt fields 7 max absolute diff 0.0
+reproduce_baselines signspark_repro -> signspark_repro (sgnify/val, hands=hands3, hamer=none): 2 clips
+  2/2 clips | 343.50 clips/s
+Done 2 clips for signspark_repro in 0.0s
+signspark_repro Ablehnen fields 7 max absolute diff 0.0
+signspark_repro Arzt fields 7 max absolute diff 0.0
+reproduce_baselines signspark_repro -> signspark_repro_blur (sgnify/val, hands=hands1_blur, hamer=none): 2 clips
+  2/2 clips | 456.97 clips/s
+Done 2 clips for signspark_repro_blur in 0.0s
+signspark_repro_blur Ablehnen fields 7 max absolute diff 0.0
+signspark_repro_blur Arzt fields 7 max absolute diff 0.0
+reproduce_baselines blanc_repro -> blanc_repro (sgnify/val, hands=hands3, hamer=none): 2 clips
+  2/2 clips | 0.69 clips/s
+Done 2 clips for blanc_repro in 2.9s
+blanc_repro Ablehnen fields 7 max absolute diff 0.0
+blanc_repro Arzt fields 7 max absolute diff 0.0
+reproduce_baselines blanc_repro -> blanc_repro_blur (sgnify/val, hands=hands1_blur, hamer=none): 2 clips
+  2/2 clips | 1.00 clips/s
+Done 2 clips for blanc_repro_blur in 2.0s
+blanc_repro_blur Ablehnen fields 7 max absolute diff 0.0
+blanc_repro_blur Arzt fields 7 max absolute diff 0.0
+reproduce_baselines m3t_repro -> m3t_repro (sgnify/val, hands=hands3, hamer=none): 2 clips
+  2/2 clips | 0.89 clips/s
+Done 2 clips for m3t_repro in 2.2s
+m3t_repro Ablehnen fields 8 max absolute diff 0.5990241765975952
+m3t_repro Arzt fields 8 max absolute diff 0.429543137550354
+reproduce_baselines m3t_repro -> m3t_repro_blur (sgnify/val, hands=hands1_blur, hamer=none): 2 clips
+  2/2 clips | 0.11 clips/s
+Done 2 clips for m3t_repro_blur in 18.4s
+m3t_repro_blur Ablehnen fields 8 max absolute diff 0.0
+m3t_repro_blur Arzt fields 8 max absolute diff 0.0
+reproduce_baselines m3t_repro -> m3t_repro (sgnify/val, hands=hands1, hamer=none): 2 clips
+  2/2 clips | 0.44 clips/s
+Done 2 clips for m3t_repro in 4.5s
+m3t_repro Ablehnen fields 8 max absolute diff 0.0
+m3t_repro Arzt fields 8 max absolute diff 0.0
+reproduce_baselines keepsign_repro -> keepsign_repro (sgnify/val, hands=hands3, hamer=none): 2 clips
+  2/2 clips | 0.07 clips/s
+Done 2 clips for keepsign_repro in 26.7s
+keepsign_repro Ablehnen fields 7 max absolute diff 0.0
+keepsign_repro Arzt fields 7 max absolute diff 0.0
+reproduce_baselines keepsign_repro -> keepsign_repro_blur (sgnify/val, hands=hands3_blur, hamer=none): 2 clips
+  2/2 clips | 0.67 clips/s
+Done 2 clips for keepsign_repro_blur in 3.0s
+keepsign_repro_blur Ablehnen fields 7 max absolute diff 0.0
+keepsign_repro_blur Arzt fields 7 max absolute diff 0.0
+KinFuse CPU vs stored points max diff m sgnify 9.4771385e-06
+signgeofit_v5_world Arzt fields 7 max absolute diff 0.0
+signgeofit_v5_canon Arzt fields 7 max absolute diff 0.0
+signgeofit_v5_blur Arzt fields 7 max absolute diff 3.5762786865234375e-07
+KinFuse CPU vs stored points max diff m how2sign 1.5988946e-05
+signgeofit_v5 -f1_kdl050s_13-1-rgb_front fields 7 max absolute diff 4.76837158203125e-07
+KinFuse CPU vs stored points max diff m csl 9.894371e-06
+signgeofit_v5_csl S002439_P0000_T00 fields 7 max absolute diff 0.0

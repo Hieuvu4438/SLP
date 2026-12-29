@@ -1,0 +1,47 @@
+joint regressor mass inside UB [1.        0.9999997 0.9999996 0.9999999 1.        0.9999997 0.9999996
+ 0.9999999]
+/home/haipd/SLP/methods/pseudo_gt/src/baselines/reproduce_baselines.py:116: UserWarning: Creating a tensor from a list of numpy.ndarrays is extremely slow. Please consider converting the list to a single numpy.ndarray with numpy.array() before converting to a tensor. (Triggered internally at /pytorch/torch/csrc/utils/tensor_new.cpp:253.)
+  betas=torch.tensor([betas[:10]], dtype=torch.float32), global_orient=z(3), body_pose=z(63),
+maximum world pose rebuild error 2.3841858e-07 focal/maxsize [0.95944618 0.97835722 1.01017993]
+N [('ub', np.float64(1493.0)), ('vertexUB', np.float64(13013044.0)), ('L', np.float64(1163.0)), ('R', np.float64(1493.0)), ('Lmask', np.float64(281.0)), ('Rmask', np.float64(361.0))]
+['ub', 'vertexUB', 'L', 'R', 'Lmask', 'Rmask'] palm ring L/R then pinky L/R
+signgeofit_v5_world [24.5271 24.5472 11.2465 12.4183 11.0922 12.2636 10.8308  8.6063 10.6825
+  8.6251]
+no_ray [24.51   24.5305 12.7808 12.7967 12.6505 12.733  14.2279  9.7792 14.6091
+  9.4933]
+f_max [24.5228 24.5428 11.2491 12.4005 11.0964 12.2522 10.7878  8.5543 10.7229
+  8.5586]
+no_twist [24.2925 24.3196 11.2602 12.3159 11.1074 12.167  10.5946  8.1802 10.4498
+  8.3834]
+K1 [24.5394 24.5591 11.3002 12.4782 11.1652 12.3136 10.8925  8.4874 10.8908
+  8.6675]
+signspark_repro [24.3243 24.35   12.9156 12.8063 12.6306 12.8765 13.926   9.5424 14.3233
+  9.5811]
+blanc_repro [32.0572 32.066  12.9817 12.9752 12.685  13.0301 14.5318  9.636  14.9433
+  9.7299]
+keepsign_repro [43.0327 43.1785 12.9142 13.0328 12.7327 13.0271 14.529   9.5061 15.1131
+  9.5244]
+ours_v4_actor [28.8343 28.9073 11.3039 12.4124 11.0944 12.2711 10.975   8.5206 10.9196
+  8.5692]
+signgeofit_v5_blur [24.791  24.8126 13.6188 14.9487 16.8754 18.5293 11.1162  9.3552 10.9631
+  9.3834]
+keepsign_repro_blur [43.1931 43.3412 15.1902 15.3689 17.4963 17.7984 14.5058 10.7894 15.1148
+ 10.762 ]
+signspark_repro_blur [25.5046 25.5392 19.1522 20.1063 35.9677 38.3686 15.4156 11.8616 15.6195
+ 11.822 ]
+K1_blur [24.9994 25.0218 14.93   16.3381 20.7159 22.111  11.4023  9.9477 11.5729
+ 10.148 ]
+signgeofit_v5_world - no_ray paired 95% CI in order UB/L/R [[-0.184, 0.219], [-2.22, -0.843], [-0.786, 0.035]]
+signgeofit_v5_world - f_max paired 95% CI in order UB/L/R [[0.001, 0.008], [-0.012, 0.007], [0.006, 0.031]]
+signgeofit_v5_world - no_twist paired 95% CI in order UB/L/R [[0.145, 0.329], [-0.065, 0.037], [0.041, 0.166]]
+signgeofit_v5_world - K1 paired 95% CI in order UB/L/R [[-0.027, 0.001], [-0.097, -0.009], [-0.104, -0.015]]
+signgeofit_v5_world - signspark_repro paired 95% CI in order UB/L/R [[-0.022, 0.438], [-2.385, -0.948], [-0.805, 0.034]]
+signgeofit_v5_world - blanc_repro paired 95% CI in order UB/L/R [[-9.898, -5.175], [-2.465, -0.965], [-0.981, -0.136]]
+signgeofit_v5_world - keepsign_repro paired 95% CI in order UB/L/R [[-21.612, -15.323], [-2.399, -0.897], [-1.038, -0.197]]
+signgeofit_v5_world - ours_v4_actor paired 95% CI in order UB/L/R [[-5.187, -3.487], [-0.159, 0.004], [-0.076, 0.107]]
+signgeofit_v5_blur - keepsign_repro_blur paired 95% CI in order UB/L/R/Lmask/Rmask [[-21.457, -15.256], [-2.336, -0.775], [-0.888, 0.047], [-1.678, 0.388], [0.1, 1.358]]
+signgeofit_v5_blur - signspark_repro_blur paired 95% CI in order UB/L/R/Lmask/Rmask [[-1.042, -0.399], [-6.774, -4.266], [-6.172, -4.194], [-22.432, -15.831], [-23.084, -16.752]]
+signgeofit_v5_blur - K1_blur paired 95% CI in order UB/L/R/Lmask/Rmask [[-0.314, -0.105], [-1.886, -0.82], [-1.974, -0.847], [-5.504, -2.44], [-5.103, -2.163]]
+K1_blur - signgeofit_v5_blur paired 95% CI in order UB/L/R/Lmask/Rmask [[0.105, 0.314], [0.82, 1.886], [0.847, 1.974], [2.44, 5.504], [2.163, 5.103]]
+K1_blur - keepsign_repro_blur paired 95% CI in order UB/L/R/Lmask/Rmask [[-21.234, -15.072], [-1.18, 0.696], [0.172, 1.797], [1.499, 5.139], [2.754, 5.977]]
+K1_blur - signspark_repro_blur paired 95% CI in order UB/L/R/Lmask/Rmask [[-0.811, -0.202], [-5.383, -3.062], [-4.481, -3.083], [-18.264, -12.403], [-18.645, -14.068]]

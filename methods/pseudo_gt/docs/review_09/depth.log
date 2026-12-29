@@ -1,0 +1,18 @@
+train before calibration 450 Counter({8: 335, 11: 66, 4: 32, 9: 15, 5: 2})
+train, calibration 401 49 videos 235 28 frames 59537
+train incl calib vs eval common videos 0
+NLF 127 [0.26127 0.57915 3.86095]
+NLF_SG7 127 [0.29681 0.59264 3.82329]
+kinv2_s0 127 [0.34844 0.6173  3.51774]
+kinv2_s1 127 [0.35204 0.62527 3.53705]
+kinv2_s2 127 [0.34581 0.61564 3.56509]
+kinv2_no_zmean 127 [0.32786 0.60954 3.60825]
+kinv2_no_nlf 127 [-0.02413  0.20837  4.19989]
+kinv2_shuffled_nlf_shuffled 127 [-0.27534 -0.10828  5.95368]
+kinv2_no_phys_w 127 [0.36246 0.62209 3.47155]
+kinv2_final_s1 127 [0.36305 0.62272 3.51552]
+kinv2_final_s2 127 [0.36134 0.63569 3.49375]
+Unaligned shoulder-relative wrist risk, N 12616
+x MAE cm, mean predicted, P(err<=d), rho, MAE quintiles [0.7369 0.7076 0.559  0.1962 0.5529 0.6837 0.7695 0.7855 0.8929]
+y MAE cm, mean predicted, P(err<=d), rho, MAE quintiles [0.7359 0.877  0.6692 0.2775 0.4907 0.6169 0.7418 0.8019 1.0282]
+z MAE cm, mean predicted, P(err<=d), rho, MAE quintiles [2.6161 3.2073 0.6689 0.0861 2.2257 2.4023 2.5645 2.9621 2.9261]

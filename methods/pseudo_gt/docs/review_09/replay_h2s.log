@@ -1,0 +1,56 @@
+
+=====================================================================================================================================================================
+TABLE A-3: HOW2SIGN 2-CAM UNSEEN 1-3 (EXACT 84 CLIPS / 127 TRACKS) — SIGNSPARK REPRO + ALL SLP PIPELINES
+=====================================================================================================================================================================
+===========================================================================================================================================================
+TABLE 2 (UNIFIED HOW2SIGN TWO-CAMERA UNSEEN 1-3 + HANDS + CONTACT + 3D INTERPENETRATION BENCHMARK)
+===========================================================================================================================================================
+
+[NSA/SOKE (official)] (84 clips / 127t)
+  Body: wrist expl=-1.570 (r=0.09) [L=-1.892 R=-1.149] | elbow=+0.109 | XY=2.33cm 3D=5.89cm | Jit>6Hz=0.298cm
+  Phys: Contact face/hand=1.03/1.11cm | 3D Penetration Head/Chest/H-H = 0.37% / 0.28% / 3.28%
+  Hands (camera-frame aligned) — NSA/SOKE (official)
+   near hand   2952 frames | palm facing off by   9.4 deg (over 45:  0.3 %), hand axis   7.9 deg | finger tips from the wrist, across/up/DEPTH: error 1.11 / 1.04 / 2.10 cm, correlation 0.97 / 0.98 / 0.79 | 3D 2.17 cm
+   far hand    1147 frames | palm facing off by  13.7 deg (over 45:  0.6 %), hand axis  10.5 deg | finger tips from the wrist, across/up/DEPTH: error 0.87 / 0.83 / 2.11 cm, correlation 0.97 / 0.98 / 0.81 | 3D 1.97 cm
+
+[signspark_repro] (84 clips / 127t)
+  Body: wrist expl=+0.222 (r=0.61) [L=+0.492 R=-0.132] | elbow=+0.627 | XY=2.08cm 3D=4.12cm | Jit>6Hz=0.198cm
+  Phys: Contact face/hand=1.43/1.29cm | 3D Penetration Head/Chest/H-H = 0.28% / 0.84% / 4.21%
+  Hands (camera-frame aligned) — signspark_repro
+   near hand   2952 frames | palm facing off by  10.6 deg (over 45:  0.3 %), hand axis   9.0 deg | finger tips from the wrist, across/up/DEPTH: error 1.30 / 1.03 / 2.20 cm, correlation 0.96 / 0.98 / 0.76 | 3D 2.25 cm
+   far hand    1147 frames | palm facing off by  13.5 deg (over 45:  0.2 %), hand axis   9.9 deg | finger tips from the wrist, across/up/DEPTH: error 0.95 / 0.82 / 1.76 cm, correlation 0.96 / 0.98 / 0.90 | 3D 1.91 cm
+
+[blanc_repro] (84 clips / 127t)
+  Body: wrist expl=-0.585 (r=0.10) [L=-0.624 R=-0.534] | elbow=+0.303 | XY=2.56cm 3D=5.53cm | Jit>6Hz=0.093cm
+  Phys: Contact face/hand=3.67/0.64cm | 3D Penetration Head/Chest/H-H = 0.00% / 0.19% / 3.00%
+  Hands (camera-frame aligned) — blanc_repro
+   near hand   2952 frames | palm facing off by  10.7 deg (over 45:  0.3 %), hand axis   9.5 deg | finger tips from the wrist, across/up/DEPTH: error 1.36 / 1.04 / 2.17 cm, correlation 0.96 / 0.98 / 0.77 | 3D 2.28 cm
+   far hand    1147 frames | palm facing off by  12.9 deg (over 45:  0.2 %), hand axis   9.6 deg | finger tips from the wrist, across/up/DEPTH: error 0.94 / 0.80 / 1.74 cm, correlation 0.96 / 0.98 / 0.90 | 3D 1.87 cm
+
+[m3t_repro] (84 clips / 127t)
+  Body: wrist expl=-1.290 (r=0.29) [L=-1.994 R=-0.370] | elbow=+0.167 | XY=2.14cm 3D=4.78cm | Jit>6Hz=0.591cm
+  Phys: Contact face/hand=0.81/1.19cm | 3D Penetration Head/Chest/H-H = 0.37% / 2.90% / 1.50%
+  Hands (camera-frame aligned) — m3t_repro
+   near hand   2952 frames | palm facing off by  10.8 deg (over 45:  0.3 %), hand axis   9.3 deg | finger tips from the wrist, across/up/DEPTH: error 1.30 / 1.05 / 2.21 cm, correlation 0.96 / 0.98 / 0.76 | 3D 2.27 cm
+   far hand    1147 frames | palm facing off by  13.3 deg (over 45:  0.2 %), hand axis   9.8 deg | finger tips from the wrist, across/up/DEPTH: error 0.94 / 0.83 / 1.79 cm, correlation 0.96 / 0.98 / 0.90 | 3D 1.93 cm
+
+[keepsign_repro] (84 clips / 127t)
+  Body: wrist expl=+0.093 (r=0.46) [L=+0.318 R=-0.200] | elbow=+0.588 | XY=2.17cm 3D=4.56cm | Jit>6Hz=0.016cm
+  Phys: Contact face/hand=0.90/1.94cm | 3D Penetration Head/Chest/H-H = 0.28% / 1.03% / 1.50%
+  Hands (camera-frame aligned) — keepsign_repro
+   near hand   2952 frames | palm facing off by  10.8 deg (over 45:  0.3 %), hand axis   9.6 deg | finger tips from the wrist, across/up/DEPTH: error 1.34 / 1.07 / 2.18 cm, correlation 0.96 / 0.98 / 0.77 | 3D 2.29 cm
+   far hand    1147 frames | palm facing off by  13.8 deg (over 45:  0.2 %), hand axis  10.2 deg | finger tips from the wrist, across/up/DEPTH: error 1.16 / 0.95 / 1.78 cm, correlation 0.95 / 0.97 / 0.90 | 3D 2.04 cm
+
+[ours_v4] (84 clips / 127t)
+  Body: wrist expl=+0.347 (r=0.60) [L=+0.470 R=+0.186] | elbow=+0.676 | XY=2.13cm 3D=4.78cm | Jit>6Hz=0.033cm
+  Phys: Contact face/hand=1.93/0.79cm | 3D Penetration Head/Chest/H-H = 0.09% / 2.34% / 4.96%
+  Hands (camera-frame aligned) — ours_v4
+   near hand   2952 frames | palm facing off by   8.0 deg (over 45:  0.2 %), hand axis   6.1 deg | finger tips from the wrist, across/up/DEPTH: error 1.26 / 0.84 / 2.03 cm, correlation 0.96 / 0.99 / 0.82 | 3D 2.10 cm
+   far hand    1147 frames | palm facing off by  13.5 deg (over 45:  0.0 %), hand axis  10.1 deg | finger tips from the wrist, across/up/DEPTH: error 1.01 / 0.82 / 1.66 cm, correlation 0.96 / 0.98 / 0.90 | 3D 1.86 cm
+
+[signgeofit_v5] (84 clips / 127t)
+  Body: wrist expl=+0.305 (r=0.60) [L=+0.401 R=+0.179] | elbow=+0.664 | XY=2.09cm 3D=4.67cm | Jit>6Hz=0.038cm
+  Phys: Contact face/hand=1.89/0.81cm | 3D Penetration Head/Chest/H-H = 0.09% / 1.97% / 3.84%
+  Hands (camera-frame aligned) — signgeofit_v5
+   near hand   2952 frames | palm facing off by   8.0 deg (over 45:  0.2 %), hand axis   6.1 deg | finger tips from the wrist, across/up/DEPTH: error 1.27 / 0.85 / 2.03 cm, correlation 0.96 / 0.99 / 0.82 | 3D 2.11 cm
+   far hand    1147 frames | palm facing off by  13.7 deg (over 45:  0.1 %), hand axis  10.1 deg | finger tips from the wrist, across/up/DEPTH: error 1.07 / 0.86 / 1.68 cm, correlation 0.96 / 0.98 / 0.90 | 3D 1.91 cm

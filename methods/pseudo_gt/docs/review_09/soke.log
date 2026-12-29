@@ -1,0 +1,13 @@
+train_nlf_clips Counter({8: 335, 11: 66, 4: 32, 9: 15, 5: 2})
+val_slp_clean Counter({8: 37, 3: 32, 2: 27, 1: 25, 5: 1})
+audit subset Counter({1: 21, 2: 19})
+target, model: sum/body, cm per step/body, sum/hand average, cm per step/hand average, [legacy root sum stride=3]
+ours_v3 nsa_flat_s0 [ 9.7923  6.2302 10.2572  6.3924  2.7222]
+ours_v3 v3_flat_s0 [ 6.6551  4.4176 10.3729  6.4476  1.8366]
+ours_v3 v3_hac_amb_s0 [ 6.4133  4.3079 10.4422  6.5049  1.7335]
+ours_v3 still [3.4065 2.0248 8.549  5.091  0.9728]
+NSA nsa_flat_s0 [ 7.2236  4.8154 10.4314  6.5477]
+NSA v3_flat_s0 [ 8.7827  5.7897 10.6208  6.6653]
+NSA v3_hac_amb_s0 [ 8.6625  5.794  10.6416  6.6913]
+NSA still [3.6763 2.2791 8.33   4.9572]
+ours_v3 wrist90 [ 0.043   0.0285 21.2269 13.8162]

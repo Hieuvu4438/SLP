@@ -1,0 +1,18 @@
+ours_v3 train {'doubt_face': 450, 'face_occ': 450, 'doubt_body': 450, 'doubt_hand': 450, 'hand_state': 450, 'hand_repaired': 450, 'trunk_M': 450}
+frame count 70124 body doubt>0 %, face occ>0.25 % 100.0 6.420055900975415
+state, hand frames, raw doubt median, HAC doubt median, mask fraction 0 3317 2.9218285 0.36522856 0.0
+state, hand frames, raw doubt median, HAC doubt median, mask fraction 1 134734 0.7800917 0.09751146 0.0
+state, hand frames, raw doubt median, HAC doubt median, mask fraction 2 1176 5.5011654 0.6876457 1.0
+state, hand frames, raw doubt median, HAC doubt median, mask fraction 3 1021 2.9361243 0.36701554 0.0
+ours_v3 val {'doubt_face': 123, 'face_occ': 123, 'doubt_body': 123, 'doubt_hand': 123, 'hand_state': 123, 'hand_repaired': 123, 'trunk_M': 123}
+frame count 18593 body doubt>0 %, face occ>0.25 % 100.0 7.879309417522723
+state, hand frames, raw doubt median, HAC doubt median, mask fraction 0 17 3.0186422 0.37733027 0.0
+state, hand frames, raw doubt median, HAC doubt median, mask fraction 1 36847 0.7267346 0.09084182 0.0
+state, hand frames, raw doubt median, HAC doubt median, mask fraction 2 307 5.3261805 0.66577256 1.0
+state, hand frames, raw doubt median, HAC doubt median, mask fraction 3 15 3.50885 0.43860626 0.0
+signgeofit_v5 val {'doubt': 123, 'doubt_hand': 123, 'doubt_face': 123, 'face_occ': 123, 'hand_state': 123, 'trunk_M': 123, 'focal_px': 123}
+frame count 18593 body doubt>0 %, face occ>0.25 % 0.0 7.879309417522723
+state, hand frames, raw doubt median, HAC doubt median, mask fraction 0 2066 0.0 0.0 0.0
+state, hand frames, raw doubt median, HAC doubt median, mask fraction 1 34573 1.0 0.125 0.0
+state, hand frames, raw doubt median, HAC doubt median, mask fraction 2 239 1.0 0.125 1.0
+state, hand frames, raw doubt median, HAC doubt median, mask fraction 3 308 1.0 0.125 0.0

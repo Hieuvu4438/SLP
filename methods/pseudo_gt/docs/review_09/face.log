@@ -1,0 +1,35 @@
+Supplied synthetic mask: False
+
+===================================================================================================================
+2. SGNIFY 54-CAM VICON & SGNIFY-FACEOCC (15-FRAME OCCLUSION CORRUPTING BOTH SMIRK & 2D LIPS!)
+===================================================================================================================
+  NLF-L_raw            | PA-V2V Face= 2.41 mm | 3D Mouth MAE= 3.14 mm | 3D Mouth r(med)=-0.023
+  SMPLer-X_raw         | PA-V2V Face= 1.97 mm | 3D Mouth MAE= 2.15 mm | 3D Mouth r(med)=+0.603
+  SMIRK_clean          | PA-V2V Face= 2.78 mm | 3D Mouth MAE= 7.26 mm | 3D Mouth r(med)=+0.732
+  fit_face_clean       | PA-V2V Face= 2.25 mm | 3D Mouth MAE= 3.66 mm | 3D Mouth r(med)=+0.828
+  Hybrid_clean         | PA-V2V Face= 2.17 mm | 3D Mouth MAE= 3.63 mm | 3D Mouth r(med)=+0.831
+  SMIRK_occ_corrupt    | PA-V2V Face= 7.31 mm | 3D Mouth MAE=30.95 mm | 3D Mouth r(med)=+0.259
+  Hybrid_occ_ungated   | PA-V2V Face= 6.91 mm | 3D Mouth MAE=31.84 mm | 3D Mouth r(med)=+0.385
+  Hybrid_occ_gated     | PA-V2V Face= 6.27 mm | 3D Mouth MAE=27.73 mm | 3D Mouth r(med)=+0.358
+Supplied synthetic mask: True
+
+===================================================================================================================
+2. SGNIFY 54-CAM VICON & SGNIFY-FACEOCC (15-FRAME OCCLUSION CORRUPTING BOTH SMIRK & 2D LIPS!)
+===================================================================================================================
+  NLF-L_raw            | PA-V2V Face= 2.41 mm | 3D Mouth MAE= 3.14 mm | 3D Mouth r(med)=-0.023
+  SMPLer-X_raw         | PA-V2V Face= 1.97 mm | 3D Mouth MAE= 2.15 mm | 3D Mouth r(med)=+0.603
+  SMIRK_clean          | PA-V2V Face= 2.78 mm | 3D Mouth MAE= 7.26 mm | 3D Mouth r(med)=+0.732
+  fit_face_clean       | PA-V2V Face= 2.25 mm | 3D Mouth MAE= 3.66 mm | 3D Mouth r(med)=+0.828
+  Hybrid_clean         | PA-V2V Face= 2.17 mm | 3D Mouth MAE= 3.63 mm | 3D Mouth r(med)=+0.831
+  SMIRK_occ_corrupt    | PA-V2V Face= 7.31 mm | 3D Mouth MAE=30.95 mm | 3D Mouth r(med)=+0.259
+  Hybrid_occ_ungated   | PA-V2V Face= 6.91 mm | 3D Mouth MAE=31.84 mm | 3D Mouth r(med)=+0.385
+  Hybrid_occ_gated     | PA-V2V Face= 2.05 mm | 3D Mouth MAE= 2.50 mm | 3D Mouth r(med)=+0.348
+===================================================================================================================
+1. EHF 100-SCAN 3D LASER BENCHMARK (Neutral vs SMPLer-X vs SMIRK raw vs 51-lmk fit_face vs Hybrid)
+===================================================================================================================
+Evaluated n=97/100 EHF 3D laser scans:
+  Neutral                  | PA-V2V Face= 3.28 mm | PA-V2V Mouth= 3.28 mm | 3D Mouth MAE= 4.04 mm | r=+0.000
+  SMPLer-X-H32             | PA-V2V Face= 3.23 mm | PA-V2V Mouth= 3.23 mm | 3D Mouth MAE= 3.23 mm | r=+0.292
+  SMIRK_raw_10D            | PA-V2V Face= 3.20 mm | PA-V2V Mouth= 3.42 mm | 3D Mouth MAE= 3.52 mm | r=+0.552
+  fit_face_51lmk           | PA-V2V Face= 3.51 mm | PA-V2V Mouth= 3.58 mm | 3D Mouth MAE= 4.83 mm | r=+0.174
+  Hybrid_SMIRK+51lmk       | PA-V2V Face= 3.21 mm | PA-V2V Mouth= 3.23 mm | 3D Mouth MAE= 2.09 mm | r=+0.510

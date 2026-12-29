@@ -1,0 +1,12 @@
+L/R edges, triangles 2315 2315 1538 1538
+on rebuild max delta body -f1_kdl050s_13-1-rgb_front 6.7427754e-07
+completed 20
+completed 40
+on rebuild max delta body 46Cwjrd4ua4_23-2-rgb_front 5.9604645e-07
+completed 60
+completed 80
+on rebuild max delta body bHdXYjk977I_4-3-rgb_front 7.748604e-07
+off 127 0.3448687190550007 4.709643572776885 head/chest/L-R/R-L/strict 3066 [ 14  47 185 178 424] [ 0.456621    1.53294194  6.03392042  5.80560992 13.82909328]
+on 127 0.30480767847227164 4.66990225334689 head/chest/L-R/R-L/strict 3066 [  8  31 131 125 417] [ 0.26092629  1.01108937  4.27266797  4.07697326 13.60078278]
+off->on novel flags [0 0 2 5 5] removed [ 6 16 56 58 12]
+strict on-off CI pp [-0.51743106  0.05816054]

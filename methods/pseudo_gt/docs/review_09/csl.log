@@ -1,0 +1,76 @@
+raw pairs 280
+all pairs / clips / unique 276 552 552
+signers Counter({0: 172, 3: 72, 7: 56, 6: 47, 2: 43, 8: 41, 9: 36, 4: 35, 1: 30, 5: 20})
+fold [0, 1]: 184/202 queries have same text in train
+fold [2, 3]: 115/115 queries have same text in train
+fold [4, 5]: 45/55 queries have same text in train
+fold [6, 7]: 103/103 queries have same text in train
+fold [8, 9]: 77/77 queries have same text in train
+total 524 552
+train-val text overlap (original official split) 1
+counts T!=SOKE ['SOKE', 'SS', 'blanc_repro', 'keepsign_repro', 'm3t_repro', 'ours_v4_csl', 'signgeofit_v5_csl'] [  0  22 552 552 552   0   0] steps Counter({('hands1', 2): 552, ('smirk', 2): 552, ('body', 3): 552})
+offset>0 463 corr min,median [0.28779021 0.98331936]
+v5 missing L/R [0.30192044 0.0067825 ] focal/maxsize [0.91050825 0.9751056  1.08951616]
+T-only R@1 with first-argmin tie breaking 0.7246376811594203
+depth raw_stride 4 A>B R1/R5, B>A R1/R5, tiesAB/BA
+/home/haipd/miniconda3/lib/python3.13/site-packages/numba/np/ufunc/parallel.py:373: NumbaWarning: The TBB threading layer requires TBB version 2021 update 6 or later i.e., TBB_INTERFACE_VERSION >= 12060. Found TBB_INTERFACE_VERSION = 12050. The TBB threading layer is disabled.
+  warnings.warn(problem)
+SOKE 9.78 19.57 7.25 21.01 0 0
+SS 19.2 30.43 18.84 32.25 0 0
+blanc_repro 15.22 30.43 14.49 23.91 0 0
+keepsign_repro 24.64 39.86 20.65 38.04 0 0
+m3t_repro 11.96 26.09 11.96 23.55 0 0
+ours_v4_csl 30.43 50.36 27.9 45.65 0 1
+signgeofit_v5_csl 25.72 46.38 25.72 43.48 0 0
+paired bidirectional v5 - SOKE 17.21 [12.68 21.74]
+paired bidirectional v5 - ours_v4_csl -3.44 [-5.43 -1.63]
+face68 raw_stride 4 A>B R1/R5, B>A R1/R5, tiesAB/BA
+SOKE 2.9 10.51 4.71 11.23 0 0
+SS 3.62 8.7 3.26 11.23 0 0
+blanc_repro 1.81 8.7 2.9 9.06 0 0
+keepsign_repro 1.45 6.16 1.45 4.71 0 0
+m3t_repro 0.36 5.07 1.09 5.07 0 0
+ours_v4_csl 2.54 6.52 1.81 6.16 0 0
+signgeofit_v5_csl 2.54 6.52 1.81 5.8 0 0
+paired bidirectional v5 - SOKE -1.63 [-3.62  0.36]
+paired bidirectional v5 - ours_v4_csl 0.0 [0. 0.]
+mouth raw_stride 4 A>B R1/R5, B>A R1/R5, tiesAB/BA
+SOKE 1.45 4.35 0.36 2.54 0 0
+SS 2.17 6.52 0.72 3.26 0 0
+blanc_repro 1.09 3.62 1.45 5.43 0 0
+keepsign_repro 2.17 7.25 3.26 6.88 0 0
+m3t_repro 2.54 6.52 2.17 6.16 0 0
+ours_v4_csl 2.17 6.16 0.36 6.16 0 0
+signgeofit_v5_csl 2.17 6.16 0.36 6.16 0 0
+paired bidirectional v5 - SOKE 0.36 [-0.91  1.63]
+paired bidirectional v5 - ours_v4_csl 0.0 [0. 0.]
+full71 raw_stride 4 A>B R1/R5, B>A R1/R5, tiesAB/BA
+SOKE 81.88 90.94 81.88 89.49 0 0
+SS 60.87 74.28 62.68 78.26 0 0
+blanc_repro 57.61 71.01 57.97 70.65 0 0
+keepsign_repro 57.25 70.29 57.61 71.74 0 0
+m3t_repro 58.7 71.38 55.8 71.74 0 0
+ours_v4_csl 76.09 86.59 78.99 88.41 0 0
+signgeofit_v5_csl 78.62 88.41 78.99 89.49 0 0
+paired bidirectional v5 - SOKE -3.08 [-6.52  0.18]
+paired bidirectional v5 - ours_v4_csl 1.27 [-0.91  3.44]
+manual63 raw_stride 4 A>B R1/R5, B>A R1/R5, tiesAB/BA
+SOKE 80.43 90.94 81.16 89.86 0 0
+SS 60.87 73.55 63.41 77.54 0 0
+blanc_repro 57.61 70.65 56.88 70.65 0 0
+keepsign_repro 57.25 69.93 56.88 72.1 0 0
+m3t_repro 58.33 71.74 55.07 71.74 0 0
+ours_v4_csl 76.45 86.96 78.26 88.41 0 0
+signgeofit_v5_csl 77.9 88.77 79.35 88.77 0 0
+paired bidirectional v5 - SOKE -2.17 [-5.62  1.09]
+paired bidirectional v5 - ours_v4_csl 1.27 [-0.91  3.26]
+manual63 raw_stride 2 A>B R1/R5, B>A R1/R5, tiesAB/BA
+SOKE 83.33 90.22 80.07 92.39 0 0
+SS 62.68 76.09 62.32 78.26 0 0
+blanc_repro 60.51 71.01 57.25 72.1 0 0
+keepsign_repro 58.7 69.93 57.61 72.1 0 0
+m3t_repro 59.78 74.64 58.33 74.28 0 0
+ours_v4_csl 76.45 89.13 78.99 89.86 0 0
+signgeofit_v5_csl 79.35 89.49 81.52 90.58 0 0
+paired bidirectional v5 - SOKE -1.27 [-4.53  1.99]
+paired bidirectional v5 - ours_v4_csl 2.72 [0.72 4.71]

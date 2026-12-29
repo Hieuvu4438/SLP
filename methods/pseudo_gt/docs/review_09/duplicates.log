@@ -1,0 +1,22 @@
+L/R edges, triangles 2315 2315 1538 1538
+3HCjTYIijec_14-2-rgb_front frame count 23 23 max per-frame mean absolute RGB delta 0.0
+{'status': 'few_synced_frames', 'n_sync': 23} wrists [] hands []
+valid contact candidates face/HH 0 0 0 jitter False
+3HCjTYIijec_9-2-rgb_front frame count 213 213 max per-frame mean absolute RGB delta 0.0
+{'status': 'ok', 'n_sync': 213, 'n_tracks': 5, 'scale': 0.9582762510523856} wrists [('left_near', 213), ('right_far', 213)] hands [(0, 74), (1, 123)]
+valid contact candidates face/HH 0 2 0 jitter True
+original 85 clean 83 source videos 48
+NSA Nclip Ntracks Nsamples expl explR wrist3D 66 127 12616 -1.5703438306902378 -1.1492973041521855 5.892628703491995
+subtract from 84-frame statistics 6 proxy [0 0 0 0] strict 0
+signspark_repro Nclip Ntracks Nsamples expl explR wrist3D 66 127 12616 0.22202578417812424 -0.13169436351033892 4.117183895431824
+subtract from 84-frame statistics 6 proxy [0 0 0 0] strict 0
+blanc_repro Nclip Ntracks Nsamples expl explR wrist3D 66 127 12616 -0.5851531296982799 -0.5338551771793054 5.531097183611893
+subtract from 84-frame statistics 6 proxy [0 0 0 0] strict 0
+m3t_repro Nclip Ntracks Nsamples expl explR wrist3D 66 127 12616 -1.2902354849820044 -0.36969379880493025 4.780401196656673
+subtract from 84-frame statistics 6 proxy [0 0 0 0] strict 0
+keepsign_repro Nclip Ntracks Nsamples expl explR wrist3D 66 127 12616 0.09337489018651723 -0.20029229394915293 4.564302056096311
+subtract from 84-frame statistics 6 proxy [0 0 0 0] strict 0
+ours_v4 Nclip Ntracks Nsamples expl explR wrist3D 66 127 12616 0.34691939641519676 0.18646565790317882 4.78388809203554
+subtract from 84-frame statistics 6 proxy [0 0 0 0] strict 0
+signgeofit_v5 Nclip Ntracks Nsamples expl explR wrist3D 66 127 12616 0.30480767847227164 0.17897808736947252 4.66990225334689
+subtract from 84-frame statistics 6 proxy [0 0 0 0] strict 0

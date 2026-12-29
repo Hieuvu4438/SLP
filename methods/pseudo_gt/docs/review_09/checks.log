@@ -1,0 +1,23 @@
+TR translation / PA proper similarity, reflection / DTW sum tests OK
+negative control for rank ties
+  all distances equal                                        R@1 100.0  R@5 100.0  AUC 100.0  same/other distance 1.000
+teacher train 11000 name match 10971
+teacher fields ['global_orient', 'body_pose', 'left_hand_pose', 'right_hand_pose', 'jaw_pose', 'betas', 'expression', 'transl', 'sample_indices', 'keypoints_2d', 'keypoint_scores', 'bboxes', 'image_size', 'fps']
+teacher val 1200 name match 1188
+teacher fields ['global_orient', 'body_pose', 'left_hand_pose', 'right_hand_pose', 'jaw_pose', 'betas', 'expression', 'transl', 'sample_indices', 'keypoints_2d', 'keypoint_scores', 'bboxes', 'image_size', 'fps']
+phoenix_sign train img Counter({'.png': 16232})
+phoenix_sign train meta Counter({'.json': 16232})
+phoenix_sign train smplx Counter({'.pkl': 6153})
+m3t_repro right hand crop count match Counter({(1,): 57})
+signspark_repro right hand crop count match Counter({(3,): 57})
+blanc_repro right hand crop count match Counter({(3,): 57})
+soke_repro right hand crop count match Counter({(3,): 57})
+m3t_repro_blur right hand crop count match Counter({(1,): 57})
+blanc_repro_blur right hand crop count match Counter({(1,): 57})
+soke_repro_blur right hand crop count match Counter({(1,): 57})
+signspark_repro_blur right hand crop count match Counter({(1,): 57})
+PHX SOKE dev N, acceleration, jumps naive, jumps geodesic, zero hand %, pooled as clip means 150 [ 3.69249487  9.0375751   8.87154594 11.35145461]
+PHX SOKE dev N, acceleration, jumps naive, jumps geodesic, zero hand %, pooled as clip means 519 [ 3.75332558  9.2803259   9.11146339 12.52039382]
+replay sgnify data lines 7 7 identical True
+replay blur data lines 6 6 identical True
+replay h2s data lines 28 28 identical True

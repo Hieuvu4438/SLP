@@ -1,0 +1,54 @@
+Python 3.13.5 {'torch': '2.11.0+cu128', 'numpy': '2.2.6', 'scipy': '1.17.1', 'numba': '0.67.0', 'smplx': '0.1.28', 'lmdb': '3.0.0'}
+csl train rows, unique, video, pose 18399 18399 18399 18399
+csl val rows, unique, video, pose 1077 1077 1077 1077
+how2sign train rows, unique, video, pose 30965 30965 30965 30965
+how2sign val rows, unique, video, pose 1724 1724 1724 1724
+how2sign_pair train rows, unique, video, pose 2818 2818 2818 2818
+how2sign_pair val rows, unique, video, pose 1724 1724 1724 1724
+Phoenix labels train 7092
+Phoenix labels dev 519
+How2Sign train {'points': 2818, 'body': 450, 'hands1': 450, 'gvhmr': 0, 'smirk': 0, 'two_camera': 1588}
+two camera signer counts Counter({8: 1151, 3: 181, 1: 77, 11: 75, 2: 45, 4: 33, 9: 20, 5: 6})
+How2Sign val {'points': 192, 'body': 123, 'hands1': 123, 'gvhmr': 123, 'smirk': 192, 'two_camera': 123}
+two camera signer counts Counter({8: 37, 3: 32, 2: 28, 1: 25, 5: 1})
+mv3d val 1711
+SGNify-MV [('front', 57), ('side', 57)]
+STS BVH 3690
+01_how2sign_2cam_0.5x 8 sheets
+01_signer1_bimanual_depth_0.5x.mp4 138 12.0
+02_signer1_mouth_occ_m3t_pump_0.5x.mp4 89 12.0
+03_signer1_long_occ_89pct_0.5x.mp4 256 12.0
+04_signer1_flatpalm_blanc_err_0.5x.mp4 38 12.0
+05_signer2_puffed_cheek_nmf_0.5x.mp4 72 12.0
+06_signer3_face_contact_0.5x.mp4 314 12.0
+07_signer3_hard_bimanual_0.5x.mp4 148 12.0
+08_signer4_fast_signing_0.5x.mp4 88 12.0
+02_sgnify_vicon_gt_0.5x 6 sheets
+01_Ablehnen_twohand_mouth_0.5x.mp4 58 15.0
+02_Auto_bimanual_palms_0.5x.mp4 78 15.0
+03_Arzt_wrist_contact_0.5x.mp4 81 15.0
+04_Sonne_high_arm_mouth_0.5x.mp4 73 15.0
+05_Operieren_precision_hands_0.5x.mp4 98 15.0
+06_Akzeptieren_chest_contact_0.5x.mp4 72 15.0
+03_csl_daily_zeroshot_0.5x 6 sheets
+01_pairA_signer0_S002439_P0000_T00_0.5x.mp4 86 15.0
+02_pairA_signer7_S002439_P0007_T00_0.5x.mp4 81 15.0
+03_pairB_signer1_S003545_P0001_T00_0.5x.mp4 73 15.0
+04_pairB_signer0_S003545_P0000_T00_0.5x.mp4 69 15.0
+05_pairC_signer3_S004350_P0003_T00_0.5x.mp4 78 15.0
+06_pairC_signer0_S004350_P0000_T00_0.5x.mp4 88 15.0
+slug, signer per corpus, front+side lengths/fps, estimated delay, valid frames, median/max absolute frame error
+01_signer1_bimanual_depth 1 138 24.0 138 24.0 3 135 3.0 3.0
+02_signer1_mouth_occ_m3t_pump 1 89 24.0 89 24.0 3 86 3.0 3.0
+03_signer1_long_occ_89pct 1 256 24.0 256 24.0 3 253 3.0 3.0
+04_signer1_flatpalm_blanc_err 1 38 24.0 38 24.0 3 35 3.0 3.0
+05_signer2_puffed_cheek_nmf 2 72 24.0 72 24.0 6 66 6.0 6.0
+06_signer3_face_contact 2 314 24.0 314 24.0 6 308 6.0 6.0
+07_signer3_hard_bimanual 1 148 24.0 148 24.0 7 141 7.0 7.0
+08_signer4_fast_signing 2 88 24.0 88 24.0 -4 84 4.0 4.0
+CSL gallery source (115, 30.0)
+train number compared 1588 median difference < 15px 0
+potential duplicate 3HCjTYIijec_14-2-rgb_front median pixel delta 0.0 equal points True
+potential duplicate 3HCjTYIijec_9-2-rgb_front median pixel delta 0.0 equal points True
+excluded 3HCjTYIijec_9-2-rgb_front median pixel delta 0.0
+val number compared 123 median difference < 15px 2
