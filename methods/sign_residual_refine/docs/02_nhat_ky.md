@@ -436,11 +436,23 @@ Log: `outputs/residual/logs/faithful_*.log`.
 
 **Đọc.**
 - **How2Sign: lợi nội dung là thật**, có nhân chứng hình học không học từ chữ, lặp lại ở hai hạt, và chỉ có khi hỏi `signed`. Điều này cũng giải được chỗ tưởng mâu thuẫn: Hand DTW-JPE tăng vì tay duỗi rõ và đi xa hơn nên khoảng cách tới *mọi* clip đều tăng, nhưng tới clip đúng câu thì tăng ít hơn.
-- **PHOENIX: thước này không xác nhận** +4,5 điểm của hai bộ đọc, giống như mắt nhìn. Lợi ở PHOENIX vì vậy là *chưa chắc*.
+- **PHOENIX: thước này không xác nhận** +4,5 điểm của hai bộ đọc, giống như mắt nhìn. Lợi ở PHOENIX còn thiếu nhân chứng độc lập (xem bảng từng khối: thước này mù với nội dung ở PHOENIX).
 - **CSL: ngang** ở bàn tay.
 - Residual và gói đều hơn MaDiS và SignNMFlow tái hiện ở cả ba bộ, khoảng tin cậy của mọi hiệu không chứa 0.
 
 **Giới hạn.** Chuyển động nhỏ và mờ được lợi trên thước này: trung bình của các cách ký đúng có thể thấp hơn cả người thật, như PHOENIX cho thấy. MaDiS và SignNMFlow có biên độ gần người thật hơn ta, nên một phần khoảng cách với họ có thể do vậy. Phép so gói với Residual không bị điều này, vì gói rõ và rộng hơn mà vẫn thấp hơn. Tham chiếu người thật của How2Sign và PHOENIX chỉ có khoảng 40 cặp, khoảng tin cậy rộng.
 
-**Dùng cho phiếu 6 (ghi lúc 10 giờ 15, `t6_writes` đang train, chưa có số).** Báo thêm phần lợi trên thước này (gói: −0,027 ở bàn tay How2Sign) như nhân chứng. Quy tắc quyết định đã viết không đổi.
+**Từng khối trên thước này (29/12, 10 giờ 26).** Các bản học lại cũ, độ dài V23 (thước không phụ thuộc độ dài). Bàn tay, tỷ số; trong ngoặc là chênh với Residual.
+
+| | PHOENIX | CSL-Daily | How2Sign |
+|---|---:|---:|---:|
+| `plain`: học tiếp V23, không dãy ký hiệu | 0,806 (−0,006 [−0,016; 0,003]) | 0,721 (+0,020 [0,013; 0,027]) | 0,961 (+0,027 [0,021; 0,032]) |
+| + dãy ký hiệu và neo | 0,799 (−0,013 [−0,023; −0,005]) | 0,706 (+0,005 [0,000; 0,010]) | 0,956 (+0,021 [0,016; 0,026]) |
+| + mẫu và dự đoán phần sửa = Residual | 0,812 | 0,701 | 0,934 |
+| + gói `signed` (độ dài tự đoán) | 0,806 so với 0,807 | 0,698 so với 0,700 | **0,914 so với 0,938** |
+
+- **How2Sign:** mẫu + phần sửa và gói mỗi thứ góp khoảng 0,02–0,03; neo một mình góp ít. **CSL:** neo góp nhiều nhất (0,015), mẫu thêm 0,005.
+- **PHOENIX: thước này mù với nội dung.** `plain` đọc được 27,6 % ký hiệu mà ngang Residual 39,2 %; `anchor` còn thấp hơn Residual. Vì vậy câu "không xác nhận" ở trên không phải bằng chứng *chống* +4,5 điểm; nó chỉ có nghĩa là PHOENIX còn thiếu nhân chứng độc lập.
+
+**Dùng cho phiếu 6 (ghi lúc 10 giờ 12, `t6_writes` đang train, chưa có số).** Báo thêm phần lợi trên thước này (gói: −0,027 ở bàn tay How2Sign) như nhân chứng. Quy tắc quyết định đã viết không đổi.
 
