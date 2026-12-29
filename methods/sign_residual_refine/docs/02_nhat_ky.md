@@ -313,7 +313,15 @@ BLEU-4 của người thật hơn mốc 10,11; câu tráo kém mốc 1,02.
 - *Giới hạn.* Một hạt giống, một bộ. Cách chia cần clip thật, nên chỉ dùng để chẩn đoán. Ở phần rõ nhất `signed` chỉ *ngang* mốc, không hơn.
 - **Quyết định theo phiếu:** không xây thêm module để chữa Hand của ký rõ. Đưa vào báo cáo điểm nghẽn.
 
-## Phiếu 5. Ký rõ chỉ tốn sai số ở chỗ người ký bỏ từ: có đúng trên hạt và bộ khác không? (viết 29/12/2026, 6 giờ 30, trước khi train)
+**Xem mù, How2Sign hạt 0, Residual và `signed` (29/12, 7 giờ 05).** `outputs/slp_review/h2s_told_v1_video`: 6 clip chọn theo ba nhóm độ dài trước khi xem, cùng tư thế máy quay, 24 khung/giây, có cận hai tay và clip thật. Nhận xét ghi vào `notes_before_key.md` trước khi mở khóa. Tôi xem trên dải phim cách 8 khung, không biết ngôn ngữ ký hiệu.
+- Chọn `signed` 6, Residual 0, ngang 0. Lý do lặp lại ở mọi clip: Residual giữ một dáng tay nửa nắm, `signed` có ngón trỏ, ngón cái, bàn tay xòe và hai tay phối hợp.
+- *Chưa đạt ở cả hai:* phần lớn hình tay rõ của `signed` không trùng hình tay của người thật trong clip đó (`clip_001`, `clip_002`, `clip_006`). Cả hai vẫn ký suốt đoạn người thật nghỉ (`clip_003`).
+- Được nói: tay rõ hơn. Chưa được nói: ký đúng hơn; phần đó dựa vào BLEU-4 và MRR.
+
+**Phiếu 4, How2Sign hạt 1 (29/12, 6 giờ 52).** `outputs/runs/t4_residual/sign_residual_refine/seed1_20261229-060652-151976`: 6,391 / 8,914, MRR 0,665, FGD 239 / 218, biên độ 1,02 / 0,89, ngón rõ 20,0 %, độ dài 0,991. So với hạt 0: Body +0,011 [−0,027; 0,050], Hand −0,055 [−0,083; −0,027], BLEU-4 −0,21 [−0,47; 0,05].
+Hai hạt của Residual lệch 0,01 Body và 0,06 Hand, dưới mức 0,10 đã viết. Các chữ "trượt" ở phiếu 2 và 3 đứng nguyên.
+
+## Phiếu 5. Ký rõ chỉ tốn sai số ở chỗ người ký bỏ từ: có đúng trên hạt và bộ khác không? (viết 29/12/2026, 6 giờ 20, trước khi train)
 
 **Vì sao mở lại sau khi phiếu 3 trượt.** Phiếu 3c là bằng chứng mới và cho dự đoán khác: cái giá của ký rõ phải tỷ lệ với phần từ bị bỏ của từng bộ. Phần này đã đo trước, không liên quan tới bản đang thử: z < 1 ở How2Sign 69 %, PHOENIX 54 %, CSL 14 % (vòng 38). Phiếu này **không** cứu kết luận của phiếu 3 và không đổi mạng, mức hỏi hay lịch train.
 **Thay đổi so với đối chứng.** Đúng gói của phiếu 3, lịch gốc, hỏi `signed`; cùng mạng hỏi mức thường gặp.
@@ -329,4 +337,3 @@ BLEU-4 của người thật hơn mốc 10,11; câu tráo kém mốc 1,02.
 - Cả ba bộ đạt: gói này thành *ứng viên*, trình người dùng cùng cái giá Hand ở How2Sign; người dùng quyết định nó có là hàng chính không. Sau đó mới tách `writes` và `evidence` và chạy ba hạt.
 - How2Sign đạt nhưng PHOENIX hoặc CSL trượt: chỉ là một phân tích và một nút chỉnh cho How2Sign, không vào phương pháp.
 - How2Sign trượt: phiếu 3 là may rủi của một hạt, bỏ hẳn.
-
