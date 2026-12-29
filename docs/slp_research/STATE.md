@@ -27,9 +27,10 @@
 - **Quyết định 4 (29/12, 9 giờ 45): gói của phiếu 3 đạt phiếu 5 ở cả ba bộ, thành *ứng viên*.** Chênh với Residual cùng hạt, ở cùng độ dài: How2Sign hạt 1 +0,05 / +0,21, MRR +0,20, BLEU-4 +3,16 [2,75; 3,58], FGD −52 %; PHOENIX hạt 1 −0,02 / −0,01, nội dung +4,5 điểm, FGD −25 %; CSL hạt 0 +0,01 / +0,07, nội dung −0,2, FGD −10 %. Số thô của CSL là −0,03 / +0,03 vì clip ngắn hơn 1,3 %. Xem mù: How2Sign 6 trên 6, PHOENIX không thấy khác. Gói **không** giảm DTW ở bộ nào, nên không đổi ô thắng thua với SEEL và SignNMFlow.
 - **Thước độc lập (29/12, 10 giờ 11), `audit/faithful.py`, theo arXiv 2606.01643:** khoảng cách tới clip đúng câu chia cho tới câu khác, không có mạng học từ chữ. Bàn tay How2Sign: Residual 0,938, gói 0,914 và 0,913 (hai hạt), người thật 0,882. Từng khối trên How2Sign: `plain` 0,961, neo 0,956, Residual 0,934, gói 0,914. Trên PHOENIX thước này mù với nội dung (`plain` ngang Residual), nên +4,5 điểm ở đó chưa có nhân chứng độc lập. Residual và gói hơn MaDiS (đầu ra phát hành) và SignNMFlow tái hiện ở cả ba bộ.
 - **Hạt giống của Residual:** How2Sign hạt 1 6,391 / 8,914, lệch hạt 0 +0,01 / −0,06; CSL hạt 1 5,373 / 6,903, lệch +0,02 / +0,03.
-- **Đang chạy, theo thứ tự:** phiếu 6 tách hai phần của gói (`t6_writes`, `t6_sure`, How2Sign rồi PHOENIX, hạt 1); rồi ba hạt còn lại của phiếu 4. Tổng khoảng 6 giờ GPU.
+- **Quyết định 5 (29/12, 11 giờ 50): giữ cả gói, phiếu 6.** How2Sign hạt 1: chỉ báo độ rõ được 56–68 % lợi (BLEU-4 +1,76), chỉ để mạng viết dáng không có lợi (−0,48), cả hai +3,16. Báo độ rõ là đóng góp; mạng viết dáng là điều kiện để báo tới dáng.
+- **Đang chạy, theo thứ tự:** hai nhánh phiếu 6 trên PHOENIX (cho bảng ablation); rồi phiếu 7, gói và Residual đủ ba hạt ở ba bộ. Tổng khoảng 7 giờ GPU.
 - **Dọn ổ 29/12:** 5,19 + 1,75 + 0,86 GiB, `outputs/residual/removed.jsonl`.
-- **Quyết định kế tiếp:** phiếu 6, giữ cả gói hay chỉ một phần. Sau đó chạy đủ ba hạt cho bản được chọn.
+- **Quyết định kế tiếp:** phiếu 7. Đạt thì khóa cấu hình và viết hồ sơ cho người dùng quyết định giá Hand và quyền mở test.
 
 ## Lưu trữ
 

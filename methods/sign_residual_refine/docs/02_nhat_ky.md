@@ -456,3 +456,34 @@ Log: `outputs/residual/logs/faithful_*.log`.
 
 **Dùng cho phiếu 6 (ghi lúc 10 giờ 12, `t6_writes` đang train, chưa có số).** Báo thêm phần lợi trên thước này (gói: −0,027 ở bàn tay How2Sign) như nhân chứng. Quy tắc quyết định đã viết không đổi.
 
+**Phiếu 6, How2Sign hạt 1 (29/12, 11 giờ 50): giữ cả gói.** `outputs/runs/t6_writes/sign_residual_refine/seed1_20261229-100149-841267`, `outputs/runs/t6_sure/sign_residual_refine/seed1_20261229-104835-197835`.
+
+| How2Sign hạt 1 | Body | Hand | MRR | BLEU-4 so với Residual | FGD | Ngón rõ % | Bàn tay, đúng câu / câu khác | Độ dài |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Residual (không W, không E) | 6,391 | 8,914 | 0,665 | – | 239 / 218 | 20,0 | 0,938 | 0,991 |
+| chỉ W, mạng viết dáng | 6,368 | 8,957 | 0,641 | −0,48 [−0,75; −0,22] | 242 / 228 | 20,3 | 0,943 | 0,984 |
+| chỉ E, báo độ rõ | 6,463 | 9,095 | 0,793 | +1,76 [1,44; 2,10] | 154 / 144 | 27,4 | 0,917 | 1,000 |
+| W + E, cả gói | 6,463 | 9,151 | 0,865 | +3,16 [2,75; 3,58] | 114 / 107 | 33,0 | 0,910 | 0,999 |
+
+- Phần lợi của chỉ E: MRR 64 %, BLEU-4 56 %, FGD 68 / 66 %, thước đúng câu 74 %. Của chỉ W: từ −15 % tới −2 %. Dự đoán (0 % và 50–70 %) đúng.
+- Theo quy tắc đã viết: *một cơ chế ở hai chỗ, giữ gói*. W một mình không có ích, còn hơi hại; nó chỉ có giá trị vì dáng do mạng viết mới đổi được theo mức rõ. Báo độ rõ ở neo cho khoảng hai phần ba lợi, báo thêm ở dáng xuất phát cho phần còn lại.
+- Giá Hand: E +0,18, gói +0,24. Mỗi 0,1 Hand mua được 1,0 điểm BLEU-4 ở E và 1,3 ở gói, nên gói là chỗ đổi tốt hơn trên cùng đường.
+- Được viết trong bài: "báo độ rõ" là đóng góp; "mạng viết dáng" là điều kiện để báo tới dáng, đồng thời bỏ bảng mẫu lưu sẵn. Không được viết W tự nó cải thiện.
+- PHOENIX hạt 1 của hai nhánh vẫn chạy để đủ bảng ablation; không đổi quyết định.
+
+## Phiếu 7. Gói có giữ được qua ba hạt ở cả ba bộ không? (viết 29/12/2026, 11 giờ 50, trước khi train)
+
+**Bằng chứng cũ.** How2Sign lặp ở hai hạt. PHOENIX và CSL mới một hạt. Trên PHOENIX nội dung của Residual lệch 1,6 điểm giữa hai hạt, nên +4,5 điểm cần lặp lại; thước hình học ở đó mù với nội dung.
+**Thay đổi.** Không. Cùng gói, cùng lịch, hỏi `signed`, đủ hạt 0, 1, 2 ở mỗi bộ, ghép với Residual cùng hạt. Mọi hạt được báo, không chọn hạt.
+**Tiêu chí, trung bình ba hiệu ghép cặp, Body và Hand tính ở cùng độ dài.**
+- How2Sign: BLEU-4 ≥ +2,0 và từng hạt có khoảng tin cậy trên 0; FGD giảm ≥ 40 %; thước đúng câu ở bàn tay thấp hơn ở từng hạt, khoảng tin cậy không chứa 0; Body ≤ +0,10, Hand ≤ +0,25.
+- PHOENIX: nội dung ≥ +2,0 điểm trung bình ở cả hai bộ đọc và dương ở từng hạt; Body, Hand ≤ +0,05; FGD không tăng.
+- CSL: nội dung ≥ −1,5; Body ≤ +0,05, Hand ≤ +0,08; FGD không tăng.
+- Mọi bộ: độ dài 0,98–1,02, biên độ mỗi tay giảm không quá 0,03.
+
+**Ngân sách.** Năm lượt gói và ba lượt Residual còn thiếu, khoảng 5,5 giờ GPU.
+**Quyết định.**
+- Cả ba bộ đạt: khóa cấu hình của gói làm ứng viên cuối, viết hồ sơ cho người dùng quyết định giá Hand và quyền mở test.
+- PHOENIX trượt nội dung: lợi chỉ được nói ở How2Sign; gói vẫn dùng chung một cấu hình ba bộ nếu Body và Hand đạt.
+- CSL trượt Hand, hoặc How2Sign trượt bất kỳ dòng nào: gói không thành phương pháp chính; viết báo cáo điểm nghẽn với Residual là bản chính.
+
