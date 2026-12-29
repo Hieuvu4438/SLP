@@ -67,3 +67,10 @@ methods/motion_alignment/docs/papers/
 # Generated local research previews and report build output
 /docs/slp_redesign/figures/*.mp4
 /report/SignRAE/B3/main.pdf
+
+# Rendered videos and contact sheets (show dataset signers; public repo)
+methods/*/output/
+
+# Downloaded third-party paper PDFs
+methods/*/docs/papers/
+methods/sign_residual_flow/bao_cao/*.pdf
