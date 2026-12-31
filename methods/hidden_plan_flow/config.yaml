@@ -1,0 +1,28 @@
+# Options under `train` are those of train.py, with "_" for "-".
+eval:
+  metrics: [soke_dtw_jpe_all, soke_dtw_jpe_body, soke_dtw_jpe_hand,
+            soke_dtw_pa_jpe_all, soke_dtw_pa_jpe_body, soke_dtw_pa_jpe_hand,
+            soke_dtw_pa_jpe_body_ua, soke_speed_ratio_body, soke_speed_ratio_hand]
+  primary_metric: soke_dtw_jpe_hand
+  higher_is_better: false
+
+method:
+  trained: null            # null = train; or a checkpoint, {corpus} is filled in: prediction only
+  plans: outputs/sign_residual_flow/plans/{corpus}.json   # gloss-free signs of the training and validation sentences, those of the reported method
+  more_plans: null         # signs of further sentences, {name: [sign, ...]}, made beforehand from the sentences alone
+  batch_size: 32           # at prediction
+  stretch: {phoenix: 1.0, csl: 1.092, how2sign: 1.058}    # factor on the clip lengths that the network tells, taken over from the reported method
+  hide: null               # null = sign with the plan | all = from the sentence alone, no plan and no prototypes
+  train:
+    hide: clip             # what is hidden in training: clip = the whole plan of a clip | sign = every sign by itself | never = the reported method
+    share: 0.5             # clip: share of the clips; sign: mean share of the signs, for every clip drawn between 0 and twice this
+    keeps: nothing         # what a hidden sign still gives: nothing | names (the token is told its sign) | moulds (the flow starts from its prototype)
+    unseen: 0.5            # phase 2: share of the clips shown the plan of a planner that has not seen the sentence (only CSL-Daily has such plans)
+    apart: false           # phase 2: the loss of phase 1 always reads the clip's own plan, also when the flow is unrolled with another one
+    aligned: 3000          # steps of phase 1: the time line of the signs is given
+    rollout: 1200          # steps of phase 2: all six steps of the flow, scored on the 3D body
+    batch: [32, 12]        # clips per step in phase 1 and phase 2
+    lr: [0.00009, 0.0003]  # language model, other parts
+    phases: 6              # frames of a sign prototype
+    spread: 0.3            # noise around the prototypes
+    memory: 20             # GB
