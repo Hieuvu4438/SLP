@@ -39,6 +39,11 @@ class Method(BaseMethod):
     def fit(self, train: Split, val: Split) -> None:
         """trains on the cached latents of the training clips; `val` gives only the names that its stored plans belong to"""
         hp, corpus = self.hparams, self.cfg["data"]["source"]
+        if hp["plans"] is None:  # control: signs from the sentence alone
+            self.plans = None
+            self.path = PROJECT_ROOT / hp["trained"] if hp["trained"] else train_network(parser().parse_args([corpus, "model", "--seed", str(self.ctx.seed), "--out", str(self.ctx.ckpt_dir), *options(hp["train"])]))
+            self.ctx.logger.info(f"network without plans {self.path}")
+            return
         plans, told = PROJECT_ROOT / hp["plans"].format(corpus=corpus), []
         if plans.is_dir():  # written by scripts/make_sign_plans.py
             self.planner = str(plans)
@@ -60,14 +65,14 @@ class Method(BaseMethod):
         self.ctx.logger.info(f"network {self.path}")
 
     def predict(self, inputs: list[dict]) -> list[np.ndarray]:
-        missing = [x for x in inputs if x["name"] not in self.plans]
+        missing = [] if self.plans is None else [x for x in inputs if x["name"] not in self.plans]
         if missing and self.planner is None:
             raise KeyError(f"{len(missing)} sentences have no sign plan (first: {missing[0]['name']}) and no planner is given, see docs/02_kien_truc.md")
         if missing:
             self.plans |= {x["name"]: q for x, q in zip(missing, SignPlanner.load(self.planner, "cuda" if torch.cuda.is_available() else "cpu")([x["text"] for x in missing]))}
         if self.generator is None:
             self.generator = Generator(self.path, corpus=self.cfg["data"]["source"])
-        out = self.generator(inputs, [self.plans[x["name"]] for x in inputs], batch=self.hparams["batch_size"], stretch=self.hparams["stretch"], sure=self.hparams["clear"], calm=self.hparams["calm"])
+        out = self.generator(inputs, None if self.plans is None else [self.plans[x["name"]] for x in inputs], batch=self.hparams["batch_size"], stretch=self.hparams["stretch"], sure=self.hparams["clear"], calm=self.hparams["calm"])
         np.savez_compressed(Path(self.ctx.ckpt_dir).parent / "predictions.npz", **{x["name"].replace("/", "__"): y for x, y in zip(inputs, out)})
         return out
 
