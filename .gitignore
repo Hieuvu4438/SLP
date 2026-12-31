@@ -62,6 +62,7 @@ third_party/MotionBERT/
 # Local reference PDFs (never commit large paper PDFs)
 methods/motion_alignment/docs/papers/
 /docs/slp_redesign/sources/*.pdf
+/docs/slp_research/papers/*.pdf
 /methods/chereme_anchor_flow/docs/52259_When_Frequency_Meets_Sig.pdf
 
 # Generated local research previews and report build output
