@@ -1,0 +1,26 @@
+# Options under `train` are those of train.py, with "_" for "-".
+eval:
+  metrics: [soke_dtw_jpe_all, soke_dtw_jpe_body, soke_dtw_jpe_hand,
+            soke_dtw_pa_jpe_all, soke_dtw_pa_jpe_body, soke_dtw_pa_jpe_hand,
+            soke_dtw_pa_jpe_body_ua, soke_speed_ratio_body, soke_speed_ratio_hand]
+  primary_metric: soke_dtw_jpe_hand
+  higher_is_better: false
+
+method:
+  trained: null            # null = train; or a checkpoint, {corpus} is filled in: prediction only
+  plans: outputs/sign_residual_flow/plans/{corpus}.json   # gloss-free signs of the training and validation sentences, those of the reported method
+  more_plans: null         # signs of further sentences, {name: [sign, ...]}, made beforehand from the sentences alone
+  batch_size: 32           # at prediction
+  stretch: {phoenix: 1.0, csl: 1.092, how2sign: 1.058}    # factor on the clip lengths that the network tells, taken over from the reported method
+  hide: null               # null = sign with the plan | all = what the lower layers say from the sentence alone (diagnosis)
+  train:
+    enter: 16              # layers of 28 that work without the plan; 0 = the plan is there from the start
+    tell: 16               # layer after which the motion tokens must say the whole motion
+    early: 1.0             # weight of that loss; 0 = not asked
+    unseen: 0.5            # phase 2: share of the clips shown the plan of a planner that has not seen the sentence (only CSL-Daily has such plans)
+    aligned: 3000          # steps of phase 1: the time line of the signs is given
+    rollout: 1200          # steps of phase 2: all six steps of the flow, scored on the 3D body
+    batch: [32, 12]        # clips per step in phase 1 and phase 2
+    lr: [0.00009, 0.0003]  # language model, other parts
+    phases: 6              # frames of a sign prototype
+    memory: 24             # GB
