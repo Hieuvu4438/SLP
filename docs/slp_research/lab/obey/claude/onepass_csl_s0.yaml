@@ -1,0 +1,31 @@
+id: onepass_csl_s0
+method: read_first_flow
+corpus: csl
+seed: 0
+purpose: candidate
+control: outputs/runs/report_residual_val/articulator_flow/seed0_20261226-004722-259527
+evidence: docs/slp_research/lab/obey/claude/design_one_pass.md
+design:
+  question: Hai bài ký chỉ từ câu và ký theo dãy có cần hai lượt qua mạng không, hay chỉ cần hai chỗ trong một lượt
+  intuition: Đếm clip mỗi bước cho thấy bài thứ hai có ích hơn thêm clip cho bài thứ nhất, và chia đôi clip cho hai bài thì mất phần lớn lợi. Mỗi clip phải dạy đủ cả hai. Ký từ câu là nửa đầu của ký từ câu có dãy sửa lại, nên xếp được theo độ sâu
+  core_change: Lớp 1-16 chỉ thấy câu và trạng thái flow, flow xuất phát từ nhiễu. Ở lớp 16 token chuyển động phải nói được cả động tác (khớp latent, mọi clip). Tên và khuôn ký hiệu vào từ lớp 17, đầu ra là khuôn cộng phần sửa
+  closest_work: Internal Guidance arXiv 2512.24176 (loss phụ lớp giữa), Prompt Reinjection arXiv 2602.06886 (đo quên câu lệnh theo độ sâu), MotionGPT3 arXiv 2506.24086 (nhánh chữ đông cứng)
+  novelty: Xếp hai bài học thấy điều kiện khác nhau theo độ sâu của một lượt. Loss lớp giữa và đưa điều kiện vào muộn đã có riêng lẻ, chưa thấy bài nào dùng chúng để thay hai lượt học chung
+  simple_control: Hai lô theo dãy ở gấp đôi phép tính (obey_csl_twice_s0r) và M0 ở cùng phép tính
+  decisive_ablation: Hai nhân hai học lại, dãy vào ở lớp 0 hay 16 và lớp 16 có phải tự nói hay không
+hypothesis: Ở cùng độ dài với Residual, dãy tự đoán tốt hơn ít nhất 0,060 ở cả hai cột, và với dãy đúng không quá 4,83 Body và 5,92 Hands
+alternative: Hai bài cần hai lượt riêng với hai nhiễu riêng. Khi đó mạng này chỉ ngang M0
+discriminator: lean.py ở độ dài của Residual, hàng dãy tự đoán, dãy đúng, và đầu ra lớp 16 khi không có dãy
+stop_if: Dãy tự đoán không hơn hai lô theo dãy (cả hai cột trên -0,045 và -0,052), hoặc dãy đúng quá 4,90 Body hay 6,05 Hands
+render_risk: Bỏ điểm xuất phát ở khuôn có thể làm hình bàn tay mờ. Kiểm biên độ tay và cận tay ở clip mù
+min_gain:
+  body: 0.036
+  hands: 0.041
+  siclip: 0.0
+panel_seed: 20261236
+per_bin: 3
+gpu_hours: 1.5
+overrides:
+- method.train.enter=16
+- method.train.tell=16
+- method.train.early=1.0

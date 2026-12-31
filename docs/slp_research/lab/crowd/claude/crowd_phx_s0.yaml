@@ -1,0 +1,29 @@
+id: crowd_phx_s0
+method: crowd_path_flow
+corpus: phoenix
+seed: 0
+purpose: candidate
+control: outputs/runs/report_residual_val/articulator_flow/seed0_20261225-233035-348299
+evidence: docs/slp_research/lab/crowd/claude/design.md
+design:
+  question: Có thể học đường đi của tay từ câu chưa ai ký, nhờ nhiều mạng đọc khác nhau cùng vẽ, mà vẫn giữ cách ký của người thật không
+  intuition: Mạng học thuộc từng bản ghi sau khoảng 4 lượt dữ liệu. Câu mới không có gì để thuộc, và chỗ sai của các mạng khác nhau nên phần chung đáng tin hơn. Câu văn chỉ quyết định phần chậm, nên đám đông chỉ được dạy phần đó
+  core_change: Mỗi bước thêm một lô câu mới do mô hình ngôn ngữ viết. Nhãn là đồng thuận dưới 1 Hz của năm mạng trong từng bước flow. Hai loss như với người nhưng cả hai vế qua lọc thông thấp. Độ dài, biên và biên độ chỉ học từ người
+  closest_work: S3LG arXiv 2406.08173 (tự gán gloss cho câu không nhãn), Fake it to make it arXiv 2404.19622 (học trước bằng cặp tổng hợp), He et al. arXiv 1909.13788 (self-training cho sinh chuỗi)
+  novelty: Thầy nào dạy dải tần nào được quyết định bằng phổ đo giữa hai người ký cùng câu. Dùng câu không nhãn và chưng cất tổ hợp không phải điểm mới
+  simple_control: Một thầy tự dạy mình trên cùng số câu, và gộp năm mạng lúc sinh
+  decisive_ablation: Cùng đám đông, cùng loss, cùng phép tính, nhưng nhãn cho chính những câu đã có người ký
+hypothesis: Độ dài tự đoán, Body giảm ít nhất 0,060 và Hands ít nhất 0,025 so với Residual cùng seed, SiCLIP tăng ít nhất 1 điểm, tốc độ cổ tay không dưới 0,70 người thật
+alternative: Học trò chỉ chép được nhãn trên câu mới mà không mang sang câu thật, hoặc phần tăng chỉ do ký nhỏ lại
+discriminator: So đôi ở độ dài tự đoán, cùng biên độ (anatomy.py), DTW lúc học trên câu của người, và tốc độ tay
+stop_if: Body trên -0,030 và Hands trên -0,010, hoặc SiCLIP giảm, hoặc tốc độ cổ tay dưới 0,65
+render_risk: Trung bình của nhiều mạng làm đường tay ngắn và chậm lại. Kiểm biên độ, tốc độ và clip mù
+min_gain:
+  body: 0.060
+  hands: 0.025
+  siclip: 1.0
+panel_seed: 20261237
+per_bin: 3
+gpu_hours: 2.5
+overrides:
+- method.train.long=[45,1]

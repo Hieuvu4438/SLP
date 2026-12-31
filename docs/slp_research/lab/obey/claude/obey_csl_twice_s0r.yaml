@@ -1,0 +1,25 @@
+id: obey_csl_twice_s0r
+method: accord_flow
+corpus: csl
+seed: 0
+purpose: ablation
+control: outputs/runs/accord_csl_s0r_plan_alone/accord_flow/seed0_20261230-014943-970554
+evidence: docs/slp_research/lab/obey/BRIEF.md
+design:
+  question: Vì sao học thêm cách ký chỉ từ câu, trong cùng trọng số, làm cách ký theo dãy tốt lên -0,089 / -0,102 dù lúc sinh không đổi gì. Do mạng bớt vâng lời dãy sai, hay do mỗi bước học gấp đôi số clip
+  intuition: Dãy tự đoán sai hoặc thiếu gần một nửa số ký hiệu. Mạng chỉ từng ký theo dãy thì coi dãy là lệnh. Mạng còn phải ký được khi không có dãy thì buộc phải đọc câu, và mang khả năng đó theo khi có dãy
+  core_change: Không có thay đổi mới. Đây là bản rút gọn, thay lô chỉ-câu bằng một lô theo dãy nữa. Cùng số clip mỗi bước, cùng số lượt qua Qwen, cùng số bước, cùng loss 3D
+  closest_work: Bỏ điều kiện ngẫu nhiên khi học (classifier-free guidance), conditioning augmentation trong khuếch tán nhiều tầng, RCDM arXiv 2408.02710 (học chung có và không điều kiện để chịu được điều kiện sai)
+  novelty: Chưa có claim. Phiếu này quyết định có hiện tượng để giải thích hay không
+  simple_control: Chính là phiếu này
+  decisive_ablation: Chính là phiếu này. Lô thứ hai theo dãy thay cho lô thứ hai chỉ từ câu
+hypothesis: Cách đọc theo dãy của accord_csl_s0r hơn bản hai lô theo dãy ít nhất hai phần ba mức nó hơn Residual
+alternative: Hai lô theo dãy đạt cùng mức. Khi đó phần lợi là do nhiều clip mỗi bước, và ý tưởng về dãy sai bị bác
+discriminator: Cùng độ dài với Residual, lợi của bản hai lô theo dãy so với Residual. Từ 0,059 / 0,068 trở lên là do phép tính, tới 0,030 / 0,034 là không do phép tính
+stop_if: Bản hai lô theo dãy đạt từ hai phần ba lợi trở lên ở cả Body và Hands. Khi đó đóng câu hỏi này, ghi cỡ lô thành mốc kỹ thuật
+render_risk: Không có rủi ro riêng, dùng để so cơ chế
+min_gain: {body: 0.037, hands: 0.041, siclip: -1.5}
+panel_seed: 20261231
+per_bin: 3
+gpu_hours: 2.0
+overrides: ["method.train.readings=[plan,plan]", "method.agree=never", "method.train.long=[45,1]"]

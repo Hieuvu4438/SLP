@@ -1,0 +1,30 @@
+id: obey_phx_both_s1
+method: accord_flow
+corpus: phoenix
+seed: 1
+purpose: candidate
+control: outputs/runs/own_length_residual_s1/sign_residual_refine/seed1_20261228-232940-372537
+evidence: docs/slp_research/lab/obey/claude/next_runs.md
+design:
+  question: Bộ sinh hai tầng điếc với câu có mất điểm cả khi dãy lấy thẳng từ từ của câu (PHOENIX) không
+  intuition: Dãy cho biết ký hiệu nào, câu cho biết cách nối, sắc thái và phần dãy bỏ qua. Khi dãy luôn có mặt lúc học, mạng thôi đọc câu. Giấu cả dãy ở nửa số clip buộc mạng vẫn học ký từ câu
+  core_change: Mỗi bước học hai lô, một lô ký theo câu và dãy (Residual), một lô ký chỉ từ câu, cùng trọng số, loss riêng. Lúc sinh chỉ dùng cách ký theo dãy, chi phí sinh bằng Residual
+  closest_work: Classifier-free guidance arXiv 2207.12598, ControlNet bỏ câu 50 % arXiv 2302.05543
+  novelty: Việc giấu điều kiện không mới. Phần cần kiểm là phép đo tầng hai điếc với câu trong sinh ký hiệu và tác dụng của việc chữa nó
+  simple_control: Hai lô đều theo dãy (readings plan, plan), cùng số clip và số lượt qua Qwen, chạy sau nếu lượt này đạt
+  decisive_ablation: Thay lô chỉ từ câu bằng lô theo dãy (obey_csl_twice_s0r đã chạy trên CSL)
+hypothesis: Trung bình seed 0 và seed 1 tốt hơn Residual cùng seed ít nhất 0,03 Body và 0,04 Hands, SiCLIP không giảm
+alternative: Lợi trên CSL chỉ đến từ dãy đoán sai ở pha 2. PHOENIX không có dãy đoán lúc học nên lợi gần 0
+discriminator: Lợi ở độ dài tự đoán và bảng tráo câu, tráo dãy của lean.py trên PHOENIX
+stop_if: Trung bình hai seed lợi dưới 0,015 Body và 0,02 Hands. Khi đó hẹp phạm vi về bộ có dãy đoán sai
+render_risk: Bàn tay nhỏ động tác lại. Kiểm biên độ và điểm ở cùng biên độ
+min_gain:
+  body: 0.03
+  hands: 0.04
+  siclip: 0.0
+panel_seed: 20261235
+per_bin: 3
+gpu_hours: 3.5
+overrides:
+- method.agree=never
+- method.train.long=[45,1]

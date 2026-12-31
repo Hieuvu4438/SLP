@@ -1,0 +1,31 @@
+id: read_csl_s0
+method: read_first_flow
+corpus: csl
+seed: 0
+purpose: candidate
+control: outputs/runs/report_residual_val/articulator_flow/seed0_20261226-004722-259527
+evidence: docs/slp_research/lab/obey/claude/design_read_first.md
+design:
+  question: Đặt dãy vào đúng độ sâu trong mạng, thay vì giấu nó theo xác suất, có cho mạng vừa đọc câu vừa dùng trọn dãy khi dãy đúng không
+  intuition: Dãy có mặt từ lớp đầu và luôn đúng lúc học nên không lớp nào cần hỏi câu. Nếu nửa đầu của mạng không thấy dãy và phải tự nói được động tác thì nó buộc phải hỏi câu, còn nửa sau vẫn học dùng dãy ở mọi clip
+  core_change: Lớp 1-16 chỉ thấy câu và trạng thái flow, flow xuất phát từ nhiễu. Ở lớp 16 token chuyển động phải nói được cả động tác (khớp latent, mọi clip). Tên và khuôn ký hiệu vào từ lớp 17, đầu ra là khuôn cộng phần sửa
+  closest_work: Internal Guidance arXiv 2512.24176 (loss phụ lớp giữa), Prompt Reinjection arXiv 2602.06886 (đo quên câu lệnh theo độ sâu), MotionGPT3 arXiv 2506.24086 (nhánh chữ đông cứng)
+  novelty: Dùng độ sâu thay cho bỏ ngẫu nhiên để một lượt dạy được cả đọc câu lẫn dùng kế hoạch, dựa trên phép đo kế hoạch luôn đúng làm bộ sinh thôi đọc câu. Loss lớp giữa và đưa điều kiện vào muộn đã có riêng lẻ
+  simple_control: M0 giấu cả dãy ở nửa số clip, cùng 1,0 lần phép tính
+  decisive_ablation: Hai nhân hai học lại, dãy vào ở lớp 0 hay 16 và lớp 16 có phải tự nói hay không
+hypothesis: Với dãy tự đoán tốt hơn Residual ít nhất 0,06 ở cả hai cột, và với dãy đúng vẫn không quá 4,83 Body và 5,92 Hands ở độ dài của Residual
+alternative: Mười hai lớp không đủ để dùng dãy, hoặc mạng vẫn phải đổi khả năng dùng dãy lấy khả năng đọc câu như M0
+discriminator: Bảng tráo câu, tráo dãy, dãy đúng của lean.py và mAP của token chuyển động ở lớp 16
+stop_if: Không hơn M0 ít nhất 0,02 ở một cột với dãy tự đoán và không hơn M0 ít nhất 0,05 Body với dãy đúng
+render_risk: Bỏ điểm xuất phát ở khuôn có thể làm hình bàn tay mờ. Kiểm biên độ tay và cận tay ở clip mù
+min_gain:
+  body: 0.036
+  hands: 0.041
+  siclip: 1.4
+panel_seed: 20261234
+per_bin: 3
+gpu_hours: 1.5
+overrides:
+- method.train.enter=16
+- method.train.tell=16
+- method.train.early=1.0

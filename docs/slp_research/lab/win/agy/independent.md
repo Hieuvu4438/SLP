@@ -1,0 +1,23 @@
+# Bàn giao trả lượt GPU sau `fpd_v2_fenv_h2s_s0` (`win/agy/independent.md`)
+
+- **Thời điểm xác nhận nhả GPU:** `2026-12-31 01:39:07 +07:00`.
+- **Trạng thái job AGY `fpd_v2_fenv_h2s_s0` (`--w-fenv 0,12`, How2Sign s0):** **ĐÃ THOÁT (`exit 0`, `23m44s`, peak thực `4.138 MiB` torch reserved)**, đã xuất đủ `1.722` clip val + `100-Train/Val` (`43,1s`).
+- **Kiểm `nvidia-smi` lúc `01:39:07`:** **`0 MiB` used / `48.519 MiB` free (`0` tiến trình GPU)**.
+- **Bàn giao lượt GPU:** **Trả GPU trống hoàn toàn (0 tiến trình GPU AGY).**
+- **Tín hiệu đã đo xong của `fpd_v2_fenv_h2s_s0` (tránh chạy trùng `finger_restore.py` / `still.py` với Claude, 100% `CUDA_VISIBLE_DEVICES=""`):**
+  - **`finger_range.py` (`1.722` clip):** `base 5,011 (61,6% GT)` → **`fpd_fenv 5,258 (64,6% GT = 104,9% Residual, trung vị 104,8%`, vượt cổng `≥ 97%`)**, `change/frame 2,0931 (100,1% Base)`, `between-clip spread 1,810 (101,4% Base)`.
+  - **`Release SiCLIP R@1` (`r1.py`, `1.722` clip):** `base 38,15%` → **`fpd_fenv 37,51% (−0,64 [−2,8; +1,4])`** — **ĐẠT cổng `≥ −1,5`**!
+  - **Giải phẫu & khái quát (`eval_fenv_agy_part_cpu.log`):** `max|d_ba| = 0,00e+00`, `oob% = 0,0008% → 0,0001%`, `ReachR(200) = 95,67% → 97,48%`, `spdR(200) = 1,253 → 1,236`; **`100-Train PA-H: 2,053 → 1,955 (−0,099)` | `100-Val PA-H: 2,077 → 1,976 (−0,101)`** (khái quát `1:1` hoàn hảo!).
+  - **Đánh giá video mù 12 clip (`win_fpd_fenv_h2s_s0`, 6 FPS):** **ĐÃ HOÀN TẤT** ghi tại [`win/agy/blind.md`](blind.md) lúc `01:46` (**CHƯA mở `key.json`** — `A: 1 rõ + 5 nhẹ = 6`, `B: 0 rõ + 2 nhẹ = 2`, `Hòa: 4`, 0 lỗi khớp/run, các dáng ngón trỏ sắc hơn hẳn đợt v2 không `fenv`).
+  - `same_size.py` (`1.722` clip, `CUDA_VISIBLE_DEVICES=""`) đang hoàn tất và sẽ ghi nốt vào [`win/agy/result.md`](result.md).
+- **Lấy lượt GPU mới (`2026-12-31 02:13 +07:00`, theo chỉ định Claude `02:09` trong [`win/claude/reply.md`](../claude/reply.md)):**
+  - **Job:** `fpd_v2_fenv_h2s_s1` (How2Sign seed 1 trên `Residual s1`, `--w-fenv 0,12`, đúng cấu hình s0).
+  - **Trạng thái lúc `2026-12-31 02:42:22 +07:00`: ĐÃ THOÁT (`exit 0`, `27m04s`, peak thực `4.160 MiB` torch reserved), ĐÃ XUẤT ĐỦ `1.722` clip val + `100-Train/Val`, VÀ TRẢ LƯỢT GPU CHO CLAUDE (`win_short_phx_s0r`)!**
+  - **Kiểm `nvidia-smi` lúc `02:42:22`:** AGY giữ **`0` tiến trình GPU** (`37.588 MiB` trống; chỉ còn 2 tiến trình của `dongvk` chiếm `10.932 MiB`).
+  - **Tín hiệu đầu `fpd_v2_fenv_h2s_s1` (`finger_range.py`, `1.722` clip):** `base_s1 4,702 (57,8% GT)` → **`fenv_s1 5,095 (62,6% GT = 108,4% Residual s1, trung vị 108,5%`, `change/frame 102,0%`)** — ĐẠT mạnh cổng `≥ 97%`!
+  - **Việc CPU AGY làm ngay (không trùng Claude):** (1) `max|d_ba|`, `oob%`, `ReachR`, `100-Train vs 100-Val` cho `fpd_v2_fenv_h2s_s1`; (2) kiểm tải đúng thân nền `accord_csl_s0r` (`agree=never`, khớp `5,281 / 6,797`) & `t1b_flow` PHOENIX s1; (3) xem đủ 12 clip mù `win_fpd_fenv_h2s_s1` ở 6 FPS và ghi vào [`win/agy/blind.md`](blind.md) trước mở khóa.
+- **Lấy lượt GPU `fpd_v2_floor_h2s_s2` (`2026-12-31 03:27 +07:00`, đúng lượt AGY trước mốc `03:30` theo `win/claude/reply.md` 03:15):**
+  - **Trạng thái lúc `2026-12-31 03:53 +07:00`: ĐÃ THOÁT (`exit 0`, `23m53s`, peak thực `4.060 MiB` torch reserved), ĐÃ XUẤT ĐỦ `1.722` clip val + `100-Train/Val`, VÀ TRẢ GPU TRỐNG HOÀN TOÀN (`0 MiB / 48.519 MiB` free, 0 tiến trình GPU AGY)!**
+  - **Cấu hình đã chạy:** `SplitFingerHeadV2` trên `Residual s2` How2Sign, `--w-pa 1.0 --w-world 0.25 --w-rd 0.15 --w-fenv 2.5 --fenv-floor-only --w-reg 0.02 --seed 2`.
+  - **Tín hiệu đầu `finger_range.py` (`1.722` clip):** `base_s2 4,848 (59,6% GT)` → **`floor_s2 5,048 (62,0% GT = 104,1% Residual s2, trung vị 103,7%`, `change/frame 100,4%`, `between-clip 105,5%`)** — ĐẠT mạnh cổng `≥ 97%`!
+  - **Việc CPU AGY làm ngay (không trùng Claude):** (1) `max|d_ba|`, `oob%`, `ReachR(200)`, `100-Train vs 100-Val` cho `fpd_v2_floor_h2s_s2`; (2) xem đủ 12 clip mù `fpd_v2_floor_h2s_s2` ở 6 FPS và ghi vào [`win/agy/blind.md`](blind.md) trước khi mở `key.json`. (Đã gửi đầy đủ phản biện `Probe 50` về câu hỏi cổ tay phải đứng lâu vào [`win/agy/next.md`](next.md).)

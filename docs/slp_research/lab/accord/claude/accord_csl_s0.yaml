@@ -1,0 +1,24 @@
+id: accord_csl_s0
+method: accord_flow
+corpus: csl
+seed: 0
+control: outputs/runs/report_residual_val/articulator_flow/seed0_20261226-004722-259527
+evidence: docs/slp_research/REVIEW_29.md
+design:
+  question: Bộ sinh đã gần clip thật ngang một người ký khác khi dãy ký hiệu đúng, nhưng với dãy tự đoán nó ký hết mình theo một cách đọc sai. Một mạng có giữ được nhiều cách đọc độc lập của một câu và chỉ cam kết với phần chung không
+  intuition: Hai người ký cùng câu chỉ giống nhau ở đường đi chậm của tay (67 % phương sai ở thành phần chậm, dưới 11 % từ khoảng 1,3 Hz). Sai ở phần chậm là đọc sai, và các cách đọc khác nhau sai khác nhau, nên phần chung đáng tin hơn. Phần nhanh là cách ký của một người, trung bình sẽ làm nhòe
+  core_change: Một Qwen3-0.6B học hai cách đọc với loss riêng và lô clip riêng (câu + dãy ký hiệu từ dáng mẫu, chỉ câu từ nhiễu). Lúc sinh hai flow chạy song song, ở mỗi bước phần chậm hơn 1 Hz của ước lượng sạch được thay bằng phần chậm của trung bình, phần nhanh giữ của từng cách đọc
+  closest_work: Cast3 arXiv 2605.01599 (trung bình tổ hợp nhiều mạng ràng buộc quy mô lớn khi khử nhiễu, thời tiết), MASF arXiv 2403.17870 (trung bình theo dải tần trên lịch sử của một mẫu), HyperDM arXiv 2402.03478 (tổ hợp giả từ một mạng để đo bất định), Free-T2M arXiv 2501.18232 (tần số thấp trước, một cách đọc)
+  novelty: Sau khi bỏ tổ hợp mạng và lọc tần đã biết, phần còn lại là một mạng giữ hai cách đọc một câu với loss tách rời, và dải đồng thuận lấy từ phổ hai người ký cùng câu. Kết luận từ vài lượt tìm, chưa phải tra cứu đầy đủ
+  simple_control: Hai mạng riêng Residual và V23 với cùng toán tử và cùng số lần gọi mạng, gấp đôi tham số (5,263 / 6,812 trên cùng clip). Residual một mình cùng seed là đối chứng chính
+  decisive_ablation: Học lại với một loss chung trên phần đồng thuận (together true), cùng năng lực và ngân sách. Nếu bằng hoặc hơn bản loss riêng thì bỏ claim về tính độc lập của các cách đọc
+hypothesis: Cùng trọng số nhưng khác điều kiện, khác điểm đầu và khác loss đủ để hai cách đọc sai khác nhau. Đồng thuận trong mạng này cải thiện cách đọc plan một mình ít nhất 0,05 Body và 0,03 Hands mà biên độ còn từ 0,79 và nhịp cổ tay từ 0,64
+alternative: Lợi của đồng thuận chỉ đến từ các bộ trọng số khác nhau hoặc từ việc ký nhỏ đi. Khi đó hai cách đọc chung trọng số sai giống nhau và đồng thuận gần như không đổi gì
+discriminator: Trong cùng một mạng, so plan một mình với plan có đồng thuận ở cùng độ dài, thêm điểm sau khi đưa về cùng biên độ với Residual (methods/accord_flow/audit/modes.py)
+stop_if: Lợi trong mạng nhỏ hơn 0,03 Body thì bác claim một mạng. Plan một mình kém Residual quá 0,05 / 0,06 thì học chung làm hại. Không cứu bằng đổi mốc tần, seed hay hệ số, chuyển sang câu hỏi hướng lòng bàn tay của AGY
+render_risk: Tay do dự ở chỗ hai cách đọc khác nhau, ký hiệu nhỏ lại, nhịp chuyển ký hiệu bị nhòe, hai tay lệch nhau vì lọc theo từng luồng
+min_gain: {body: 0.06, hands: 0.04, siclip: -1.5}
+panel_seed: 20261230
+per_bin: 3
+gpu_hours: 2.5
+overrides: []

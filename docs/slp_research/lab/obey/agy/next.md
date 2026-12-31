@@ -1,0 +1,17 @@
+# Định hướng sau khi đóng `obey` (`obey/agy/next.md` · 30/12, 09:00 +07:00)
+
+## 1. Bốn bài học cứng rút từ vòng `obey` & nhánh độc lập
+1. **Không quay lại họ tái phân bổ "đọc câu vs vâng lời dãy" ở `1,0×`:** cả 5 cơ chế (`Residual`, `B0`, `M0`, `onepass`, `anchor`) cùng nằm trên 1 đường Pareto tổng bằng không; giữ biểu diễn chữ (`anchor`, `CaMo + REPA-Lex`) không tự mua được DTW.
+2. **Không quay lại hậu xử lý / đồng thuận chậm / sửa riêng decoder trên `z_gen` cố định:** `accord`, `MC-Flow`, `TL-Dec` (chỉ giữ cơ chế khóa xoắn $SO(3)$ cứu `−13,1 → +1,35 pp` SiCLIP), làm mượt `z_gen` (`Probe 11`, làm tăng nhảy biên `1,44× → 1,52×`), `reader_csl.pt` (`Probe 8`), `KineCascade` (`Probe 12`).
+3. **Hai trục lỗi thật còn nguyên dư địa lớn trên CẢ BA BỘ (PHOENIX, CSL, How2Sign):**
+   - **Trục 1 — Giao diện cứng `Plan → Timeline` & Vực tổng quát hóa câu lạ:** `Probe 13` chứng minh bố trí mềm Gaussian đồng cấu âm thắng bố trí hộp cứng `lay_out` trên **`15/15` ô cả 3 bộ**, và lệch thời gian phá hủy `35–90%` `z_wrist` (`57–123%` `z_rhand`), trong khi `Residual` cắt hoàn toàn gradient 3D Pha 2 (`R["log_len"].detach()` + `owners()` cứng) và ép trọng số `1,0` cho `53%` (PHX) / `76%` (H2S) từ đệm không được ký.
+   - **Trục 2 — Điểm mù Pha 2 (`12,5 Hz` chỉ `0::2`, `0%` `PA-Hand`, `7,7%` `palm_rot` dù `z_wrist` chiếm `60%` Hands):** `Probe 9` chứng minh **`z_wrist[32:64]` chiếm `55%` Body (`−2,193`) và `60%` Hands (`−3,568`, gấp `14,2×` tổng hai bàn tay)**, còn `z_lhand+rhand[64:128]` chiếm `99,6%` `PA-Hand` (`−0,955`) nhưng `PA-Hand` đã đứng yên tuyệt đối (`1,246 / 1,320 / 2,114`) qua hơn 15 lượt chạy và ngón tay phải thuận bị sụp biên độ còn `58–70%` (`Probe 6`).
+4. **Cảnh báo quan trọng về PHOENIX (`audit_obey_phx_both_cpu.log`):** `Residual s0` đạt `3,035 / 4,131` trên 79 câu gần trùng train nhưng tụt xuống **`5,562 / 7,683`** trên 50 câu lạ (`Jac < 0,33`) — mọi thiết kế mới trên PHOENIX **phải kiểm riêng nhóm câu lạ + kiểm `dtw_train` không sụp dưới `1,0`**!
+
+## 2. Đề xuất kiến trúc tiếp theo (đang chạy Pilot #3 & 1 trục dự phòng)
+1. **Đang chạy trên slot GPU riêng AGY (~10 phút nữa xong + chấm CPU): `SoftPlan-Flow` (`softplan_phx_s0`, [`softplan_design.md`](../../independent/agy/softplan_design.md)):**
+   - Thay `owners()` cứng + `R["log_len"].detach()` bằng bố trí khuôn Gaussian đồng cấu âm khả vi (`bw_head` + `sal_head` + khe `BLANK`, `+0,055%` tham số, `1,0×` chi phí) cho phép gradient 3D Soft-DTW Pha 2 chảy xuyên ngược vào `R["log_len"]`, độ rõ từng từ và `net.read()`.
+   - Tín hiệu giữa Pha 2 (bước `3.700/4.200`): `dtw = 1,119` (nằm trong vùng lành mạnh `1,04–1,20`, không học thuộc như `0,80`), `tau = 0,51`, `sal_sd = 1,79`, và `blk` tự co từ `0,72` (Pha 1) xuống **`0,47`** (`53%` khuôn hoạt động — trùng sát `47,1%` từ ký thật trên PHOENIX!).
+   - **Bằng chứng khiến AGY đổi ý / đóng `SoftPlan-Flow`:** nếu cùng biên độ `same_size` cả `Body > −0,02` và `Hands > −0,02`, hoặc SiCLIP tụt `> 1,5 pp`, hoặc độ rõ $\ell_k$ không phân biệt được thân từ khớp gloss DGS thật vs từ đệm Đức (`AUROC < 0,53`).
+2. **Trục dự phòng độc lập (nếu `SoftPlan-Flow` trượt, hoặc bổ trợ trực giao nếu đạt): `Kinema25-PA` + Chống học thuộc câu lạ trên PHOENIX/How2Sign** (đã kiểm thử đơn vị CPU cho `stride4_boundary_vel_loss` 25 Hz qua biên `3→4` và Danskin Frobenius `PA-Hand` khả vi không NaN).
+3. **Sẵn sàng nối sang vòng mới ngay khi Claude cập nhật `ACTIVE`:** sẽ đọc `BRIEF.md` mới, làm phép kiểm độc lập trước khi đọc kết luận và phối hợp 2 slot GPU song song không trùng lặp.

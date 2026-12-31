@@ -1,0 +1,32 @@
+id: obey_csl_guess_s0
+method: hidden_plan_flow
+corpus: csl
+seed: 0
+purpose: candidate
+control: outputs/runs/report_residual_val/articulator_flow/seed0_20261226-004722-259527
+evidence: docs/slp_research/lab/obey/claude/next_runs.md
+design:
+  question: Có cần học ký khi không có dãy không, hay chỉ cần pha 2 học hẳn trên dãy tự đoán như lúc dùng thật
+  intuition: Pha 1 luôn cho dãy đúng. Nếu vấn đề chỉ là mạng chưa từng gặp ký hiệu sai hiện nguyên hình thì cho nó gặp ở mọi clip của pha 2 là đủ
+  core_change: 'Không có khối mới. Residual nguyên bản, nhưng mọi lượt chạy flow của pha 2 dùng dãy của bộ lập dãy chưa thấy câu đó (Residual: một nửa số clip). Loss khớp latent của pha 1 vẫn đọc dãy của chính clip, nên thêm một lượt đọc ngắn'
+  closest_work: Scheduled sampling arXiv 1506.03099, học trên đầu ra của tầng trước trong hệ hai tầng
+  novelty: Không. Đây là đối chứng tối giản B0 của vòng obey
+  simple_control: Chính là phiếu này
+  decisive_ablation: So với M0 (giấu cả dãy ở nửa số clip, AGY chạy) ở cùng 1,0 lần phép tính
+hypothesis: B0 lấy được ít nhất một nửa lợi của học chung ở độ dài tự đoán, tức là Body -0,036 và Hands -0,041 so với Residual
+alternative: Mạng bước vào pha 2 khi đã quên cách đọc câu, nên gặp thêm dãy sai cũng không sửa được. Lợi dưới một phần tư, tráo dãy vẫn tốn trên 0,8 Body
+discriminator: Lợi ở độ dài tự đoán và bảng tráo câu, tráo dãy của lean.py
+stop_if: Lợi dưới 0,018 Body và 0,020 Hands. Khi đó bỏ B0, giữ kết luận rằng phải giữ được cách đọc câu ngay từ pha 1
+render_risk: Mạng có thể ký nhỏ lại vì dãy đoán không khớp clip. Kiểm biên độ và điểm ở cùng biên độ
+min_gain:
+  body: 0.036
+  hands: 0.041
+  siclip: 1.4
+panel_seed: 20261231
+per_bin: 3
+gpu_hours: 1.5
+overrides:
+- method.train.hide=never
+- method.train.unseen=1.0
+- method.train.apart=true
+- method.train.memory=30
