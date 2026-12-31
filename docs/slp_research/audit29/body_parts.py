@@ -29,5 +29,5 @@ for n in names:
         M.append(x[a:e] + shift)
     r = body_hands(pairs(np.concatenate(X), np.concatenate(Y), np.array(off), b, h, o, np.arange(len(own)), k))
     q = body_hands(pairs(np.concatenate(M).astype(np.float32), y, p, b, h, o, np.arange(len(own)), k))
-    amp = np.mean([np.linalg.norm(x[p[u]:p[u + 1], -2:].std(0), axis=-1).mean() / max(1e-6, np.linalg.norm(b[o[v]:o[v + 1], -2:].std(0), axis=-1).mean()) for u, v in enumerate(k)])
+    amp = np.mean([np.linalg.norm(x[p[u]:p[u + 1], 5:7].std(0), axis=-1).mean() / max(1e-6, np.linalg.norm(b[o[v]:o[v + 1], 5:7].std(0), axis=-1).mean()) for u, v in enumerate(k)])
     print(f"{c} {n:22s} {len(own)} clips  Body {s[:, 0].mean():.3f} Hands {s[:, 1].mean():.3f} | length {L.sum() / T.sum():.3f}, median ratio {np.median(L / T):.3f} | at true length {r[:, 0].mean():.3f} {r[:, 1].mean():.3f} | posture given {q[:, 0].mean():.3f} | amplitude {amp:.2f}", flush=True)

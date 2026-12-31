@@ -1,6 +1,8 @@
 """Joint positions of every stored validation output, once, in a memory folder. (CPU, validation only)
 
 usage: kin.py <corpus> <system> ...      names as in docs/slp_redesign/audit/parts.outputs
+The 12 body joints are neck, shoulders (1, 2), elbows (3, 4), wrists (5, 6), ears, eyes, nose: the wrists are [5:7], NOT the last two. Until 30/12 0:37 the
+scripts of this folder took the last two (an eye and the nose) for the wrists, so the amplitudes and speeds in their older logs are those of the head.
 -> /dev/shm/review29/<corpus>_<system>.npz: off, body [T, 12, 3] from the pelvis (the joints of DTW-JPE Body), hand [T, 2, 21, 3] from the wrist (Hands)
 """
 import sys

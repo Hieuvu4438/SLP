@@ -91,12 +91,12 @@ if __name__ == "__main__":
     at = {int(i): u for u, i in enumerate(ids)}
     k, r = np.array([at[int(i)] for i in own]), np.arange(len(own))
     T = np.diff(o)[k]
-    real = np.array([np.linalg.norm(b[o[v]:o[v + 1], -2:].std(0), axis=-1) for v in k])
+    real = np.array([np.linalg.norm(b[o[v]:o[v + 1], 5:7].std(0), axis=-1) for v in k])
 
     def show(tag, B, H, off, base=None):
         s = body_hands(pairs(B, H, off, b, h, o, r, k))
-        amp = np.array([np.linalg.norm(B[off[u]:off[u + 1], -2:].std(0), axis=-1) for u in r])
-        fast = np.array([np.linalg.norm(np.diff(B[off[u]:off[u + 1], -2:], axis=0), axis=-1).mean() for u in r]) / np.array([np.linalg.norm(np.diff(b[o[v]:o[v + 1], -2:], axis=0), axis=-1).mean() for v in k])
+        amp = np.array([np.linalg.norm(B[off[u]:off[u + 1], 5:7].std(0), axis=-1) for u in r])
+        fast = np.array([np.linalg.norm(np.diff(B[off[u]:off[u + 1], 5:7], axis=0), axis=-1).mean() for u in r]) / np.array([np.linalg.norm(np.diff(b[o[v]:o[v + 1], 5:7], axis=0), axis=-1).mean() for v in k])
         t = f"  {tag:52s} {s[:, 0].mean():.3f} {s[:, 1].mean():.3f}"
         if base is not None:
             d = s - base
