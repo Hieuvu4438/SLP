@@ -1,6 +1,6 @@
 # Một quyết định thí nghiệm tại một thời điểm
 
-Chỉ áp dụng cho `outputs/residual/runner.py` của tab 0. Đọc [quy trình nhóm](lab/WORKFLOW.md). Giới hạn một lượt áp dụng cho mỗi lần gọi runner. Chương trình nghiên cứu đi qua nhiều lượt và nhiều hướng, không còn hạn 03 giờ 05 hay hạn tổng cộng một pilot. Sau mỗi phản biện, kết quả và quyết định, Claude chủ động mở phiếu tiếp có căn cứ theo [ACTIVE](lab/ACTIVE). Không xếp hàng loạt biến thể phụ thuộc. Kiểm CPU nhỏ của AGY trên dữ liệu sẵn có không cần qua runner. Không mở test.
+Chỉ áp dụng cho `outputs/residual/runner.py` của tab 0. Đọc [quy trình nhóm](lab/WORKFLOW.md). Giới hạn một lượt áp dụng cho mỗi lần gọi runner. Chương trình nghiên cứu đi qua nhiều lượt và nhiều hướng, không còn hạn 03 giờ 05 hay hạn tổng cộng một pilot. Sau mỗi phản biện, kết quả và quyết định, Claude chủ động mở phiếu tiếp có căn cứ theo [ACTIVE](lab/ACTIVE). Không xếp hàng loạt biến thể phụ thuộc. AGY có một tiến trình GPU riêng theo [nhiệm vụ độc lập](lab/INDEPENDENT.md). Claude xem VRAM thực và mức dự trù của AGY trước khi chạy. Không mở test.
 
 ## Trước khi train
 

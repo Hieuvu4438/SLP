@@ -43,8 +43,9 @@ original method has been verified. Read `docs/slp_research/lab/WORKFLOW.md`
 and `docs/slp_research/lab/ACTIVE` for the current brief. A failed idea,
 one pilot, an unanswered handoff or an overnight checkpoint does not end
 this assignment. After a decision Claude opens the next brief and updates
-ACTIVE so AGY can follow. Keep one reviewed GPU job at a time.
-Claude owns the method, GPU, queue and decisions. AGY owns independent
-review, alternative design and CPU verification. Check for their findings
+ACTIVE so AGY can follow. Keep one reviewed GPU job at a time for tab 0.
+Claude owns the main method and queue. AGY tab 2 pursues a parallel
+research track and may run one additional GPU process when memory allows.
+See docs/slp_research/lab/INDEPENDENT.md. Check for their findings
 before a pilot and before promotion. Record disagreements and the deciding
 evidence. Do not launch another agent or send keystrokes between sessions.
